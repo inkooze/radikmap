@@ -4,11 +4,11 @@ const BUILDINGS = {
   C: {
     name: 'Главный корпус',
     floors: {
-      0: 'data/floor0.svg',
-      1: 'data/floor1.svg',
-      2: 'data/floor2.svg',
-      3: 'data/floor3.svg',
-      4: 'data/floor4.svg'
+      0: 'data/floor0.svg?v=1.5.6',
+      1: 'data/floor1.svg?v=1.5.6',
+      2: 'data/floor2.svg?v=1.5.6',
+      3: 'data/floor3.svg?v=1.5.6',
+      4: 'data/floor4.svg?v=1.5.6'
     }
   }
 };
@@ -293,17 +293,40 @@ let userProfile = {
   favorites: (() => { try { return JSON.parse(localStorage.getItem('rsreu_user_favorites') || '[]'); } catch (e) { return []; } })(),
   recentViews: (() => { try { return JSON.parse(localStorage.getItem('rsreu_user_recent') || '{}'); } catch (e) { return {}; } })(),
   lessonNotes: (() => { try { return JSON.parse(localStorage.getItem('rsreu_user_notes') || '{}'); } catch (e) { return {}; } })(),
-  theme: localStorage.getItem('theme') || 'system'
+  localMarkers: [],
+  theme: localStorage.getItem('theme') || 'system',
+  networkMode: localStorage.getItem('radikmap_network_mode') === 'offline' ? 'offline' : 'normal'
 };
+let networkWeakSignalUntil = 0;
 let botUsername = 'rsreu_map_bot';
 let authPollTimer = null;
 let activeAuthSessionToken = '';
 const currentWeekStatusByEntityKey = new Map();
 
-// Сообщество (POI метки, отзывы о буфетах) и гибридный GPS
+// Двухрежимная визуализация многоэтажных маршрутов
+let routeViewMode = 'stages'; // 'stages' | 'stack3d'
+let activeRouteStageIdx = 0;
+let routeStackState = {
+  open: false,
+  rotX: 54,
+  rotZ: -18,
+  zoom: 1,
+  spacing: 112,
+  focusFloor: null
+};
+
+// Сообщество (POI метки, личные локальные метки, отзывы о буфетах) и гибридный GPS
 let poiLayerVisible = (() => {
   try {
     const saved = localStorage.getItem('radikmap_poi_layer');
+    return saved === null ? true : saved !== 'false';
+  } catch (e) {
+    return true;
+  }
+})();
+let localMarkersVisible = (() => {
+  try {
+    const saved = localStorage.getItem('radikmap_local_layer');
     return saved === null ? true : saved !== 'false';
   } catch (e) {
     return true;
@@ -316,6 +339,7 @@ let communityState = {
   gpsConfig: null
 };
 let poiLayer = null;
+let localMarkersLayer = null;
 let gpsLayer = null;
 let addingPoiMode = false;
 let gpsState = {
@@ -367,6 +391,7 @@ map.getPane('gpsPane').style.zIndex = 470;
 routeLayer = L.layerGroup().addTo(map);
 routePickLayer = L.layerGroup().addTo(map);
 poiLayer = L.layerGroup().addTo(map);
+localMarkersLayer = L.layerGroup().addTo(map);
 gpsLayer = L.layerGroup().addTo(map);
 
 function syncMapRotationTransform() {
@@ -410,10 +435,10 @@ map.on('dragstart', () => {
 // ================ СИНХРОНИЗАЦИЯ КНОПОК РЕЖИМОВ ================
 
 function closeUserDropdown() {
-  const dropdown = document.getElementById('user-dropdown');
+  const backdrop = document.getElementById('user-profile-backdrop');
   const btn = document.getElementById('user-menu-btn');
   const suggestions = document.getElementById('user-target-suggestions');
-  if (dropdown) dropdown.classList.add('hidden');
+  if (backdrop) backdrop.classList.add('hidden');
   if (btn) {
     btn.setAttribute('aria-expanded', 'false');
     btn.classList.remove('open-active');
@@ -430,12 +455,7 @@ function closeSearchDropdown() {
 
 function isMobileAiBarMode() {
   const panel = document.getElementById('panel');
-  return Boolean(
-    window.innerWidth <= 768 &&
-    panelMode === 'ai' &&
-    panel &&
-    panel.classList.contains('open')
-  );
+  return Boolean(window.innerWidth <= 768 && panelMode === 'ai' && panel && panel.classList.contains('open'));
 }
 
 function syncModeUI() {
@@ -446,47 +466,39 @@ function syncModeUI() {
   const clearBtn = document.getElementById('search-clear');
   const cornerTab = document.getElementById('schedule-corner-tab');
   const cornerTabLabel = document.getElementById('schedule-corner-label');
-  const cornerTabIcon = document.getElementById('schedule-corner-icon');
   const panel = document.getElementById('panel');
 
   const isRoute = panelMode === 'route';
   if (omniRouteBtn) omniRouteBtn.classList.toggle('active', isRoute);
 
-  // Кнопка «ИИ'шка» остаётся синей в режиме ИИ даже когда правая панель свёрнута язычком
-  const isAiActive = panelMode === 'ai';
+  const isPanelOpen = Boolean(panel && panel.classList.contains('open'));
+  const isAiActive = Boolean(panelMode === 'ai' && isPanelOpen);
   if (omniAiBtn) omniAiBtn.classList.toggle('active', isAiActive);
 
   if (cornerTab) {
     cornerTab.classList.toggle('active', scheduleViewOpen);
+    cornerTab.setAttribute('aria-label', scheduleViewOpen ? 'На карту' : 'Расписание');
   }
   if (cornerTabLabel) {
     cornerTabLabel.textContent = scheduleViewOpen ? 'На карту' : 'Расписание';
   }
-  if (cornerTabIcon) {
-    cornerTabIcon.className = scheduleViewOpen
-      ? 'mdi mdi-map-outline'
-      : 'mdi mdi-calendar-month-outline';
-  }
 
-  const isPanelOpen = Boolean(panel && panel.classList.contains('open'));
-  const isAiPanelOpen = Boolean(isAiActive && isPanelOpen);
   document.body.classList.toggle('panel-is-open', isPanelOpen);
   document.body.classList.toggle('route-mode-active', Boolean(isRoute && isPanelOpen));
-  document.body.classList.toggle('ai-mode-active', isAiPanelOpen);
+  document.body.classList.toggle('ai-mode-active', isAiActive);
   document.body.classList.toggle('schedule-is-open', scheduleViewOpen);
 
-  const mobileAi = window.innerWidth <= 768 && isAiPanelOpen;
+  const mobileAi = isMobileAiBarMode();
   if (omniAiSendBtn) {
     omniAiSendBtn.classList.toggle('hidden', !mobileAi);
     omniAiSendBtn.disabled = Boolean(aiLoading);
+    omniAiSendBtn.classList.toggle('has-text', Boolean(searchInput && searchInput.value.trim().length > 0));
   }
   if (searchInput) {
-    searchInput.placeholder = mobileAi
-      ? "Сообщение ИИ'шке..."
-      : 'Поиск и выбор мест';
+    searchInput.placeholder = mobileAi ? "Сообщение ИИ'шке..." : 'Поиск и выбор мест';
     const hasText = Boolean(searchInput.value.length > 0);
     if (clearBtn) clearBtn.classList.toggle('hidden', !hasText);
-    if (omniRouteBtn && !mobileAi) omniRouteBtn.classList.toggle('hidden', hasText);
+    if (omniRouteBtn) omniRouteBtn.classList.toggle('hidden', hasText || mobileAi);
   }
 }
 
@@ -517,19 +529,24 @@ function applyMobileSheetSnapMeasurement(panel, { preserveHeight = false } = {})
     if (panel) {
       panel.classList.remove('mobile-no-expand');
       panel.style.removeProperty('--mobile-base-snap');
-      if (window.innerWidth > 768) panel.style.height = '';
+      if (window.innerWidth > 768 || panelMode === 'ai') panel.style.height = '';
     }
     return;
   }
 
   requestAnimationFrame(() => {
-    if (!panel.classList.contains('open') || panelMode === 'ai') return;
+    if (!panel.classList.contains('open')) return;
     const dragBarEl = panel.querySelector('.panel-drag-bar');
     const fixedEl = panel.querySelector('.panel-fixed');
     const scrollEl = panel.querySelector('.panel-scroll');
 
     const dragH = dragBarEl ? dragBarEl.offsetHeight : 20;
-    const fixedH = fixedEl ? fixedEl.offsetHeight : 150;
+    let fixedH = fixedEl ? fixedEl.offsetHeight : 0;
+    if (fixedH === 0 && scrollEl) {
+      const hdrEl = scrollEl.querySelector('.panel-header');
+      const stEl = scrollEl.querySelector('.now-status');
+      fixedH = (hdrEl ? hdrEl.offsetHeight + 14 : 72) + (stEl ? stEl.offsetHeight + 10 : 54);
+    }
     const hasScrollContent = Boolean(
       scrollEl &&
       scrollEl.children.length > 0 &&
@@ -602,14 +619,17 @@ function openPanel() {
 }
 
 function closePanel() {
-  if (panelMode === 'ai' || document.body.classList.contains('ai-mode-active')) {
+  if (typeof closeRouteStack3d === 'function') {
+    closeRouteStack3d();
+  }
+  if (panelMode === 'ai' && window.innerWidth <= 768) {
     triggerAiModeClosingTransition();
   }
   const panel = document.getElementById('panel');
   panel.classList.remove('open', 'mobile-compact', 'mobile-expanded', 'mobile-minimized', 'mobile-no-expand');
   panel.style.height = '';
   panel.style.removeProperty('--mobile-base-snap');
-  document.body.classList.remove('panel-is-open', 'route-mode-active');
+  document.body.classList.remove('panel-is-open', 'route-mode-active', 'ai-mode-active');
   clearSelectedRoom();
   updateURL(null, { push: false });
   panelMode = null;
@@ -628,12 +648,12 @@ function closeRoomPanel() {
 }
 
 function collapseFreePanel() {
-  if (panelMode === 'ai' || document.body.classList.contains('ai-mode-active')) {
+  const panel = document.getElementById('panel');
+  if (panelMode === 'ai' && window.innerWidth <= 768) {
     triggerAiModeClosingTransition();
   }
-  const panel = document.getElementById('panel');
   panel.classList.remove('open');
-  document.body.classList.remove('panel-is-open', 'route-mode-active');
+  document.body.classList.remove('panel-is-open', 'route-mode-active', 'ai-mode-active');
   smoothInvalidateSize(260);
   updatePanelHandle();
   syncModeUI();
@@ -658,7 +678,7 @@ function disableFreeMode() {
   freePanelCollapsed = false;
   try { localStorage.setItem('free_mode', '0'); } catch (e) {}
   applyFreeHighlight();
-  if (panelMode === 'ai') {
+  if (panelMode === 'ai' && document.getElementById('panel')?.classList.contains('open')) {
     renderAiPanel();
   }
   updatePanelHandle();
@@ -672,7 +692,9 @@ async function toggleFreeMode() {
     try { localStorage.setItem('free_mode', '1'); } catch (e) {}
     await fetchFreeRooms();
     applyFreeHighlight();
-    if (panelMode === 'ai') renderAiPanel();
+    if (panelMode === 'ai' && document.getElementById('panel')?.classList.contains('open')) {
+      renderAiPanel();
+    }
     syncModeUI();
   } else {
     disableFreeMode();
@@ -680,7 +702,7 @@ async function toggleFreeMode() {
 }
 
 function isAnyCollapsiblePanelMode() {
-  if (scheduleViewOpen && panelMode !== 'ai') return false;
+  if (scheduleViewOpen) return false;
   return (
     panelMode === 'room' ||
     panelMode === 'route' ||
@@ -771,7 +793,7 @@ function setupMobilePanelSheet() {
     currentDeltaY = clientY - startY;
     const noExpand = panel.classList.contains('mobile-no-expand');
     const baseSnap = Number(panel.dataset.baseSnapPx) || startHeight;
-    const maxH = (noExpand && panelMode !== 'ai')
+    const maxH = noExpand
       ? Math.max(baseSnap, 140)
       : Math.max(240, window.innerHeight - 54);
     const minH = 54;
@@ -795,8 +817,6 @@ function setupMobilePanelSheet() {
     if (currentDeltaY > 36) {
       if (panel.classList.contains('mobile-expanded') && finalHeight > baseSnap * 0.85) {
         panel.classList.remove('mobile-expanded');
-      } else if (panelMode === 'ai') {
-        closeAiPanel();
       } else {
         panel.classList.remove('mobile-expanded');
         panel.classList.add('mobile-minimized');
@@ -812,8 +832,7 @@ function setupMobilePanelSheet() {
       if (!noExpand && finalHeight >= vh * 0.72) {
         panel.classList.add('mobile-expanded');
       } else if (finalHeight <= Math.min(130, baseSnap * 0.65)) {
-        if (panelMode === 'ai') closeAiPanel();
-        else panel.classList.add('mobile-minimized');
+        panel.classList.add('mobile-minimized');
       }
     }
 
@@ -825,6 +844,10 @@ function setupMobilePanelSheet() {
     if (window.innerWidth > 768) return;
     const dragHeader = e.target.closest('[data-panel-drag], .panel-header, .ai-panel-header');
     if (!dragHeader || e.target.closest('button, input, a, .share-icon')) return;
+    if (dragHeader.classList.contains('panel-header')) {
+      const scrollEl = panel.querySelector('.panel-scroll');
+      if (scrollEl && scrollEl.contains(dragHeader) && scrollEl.scrollTop > 2) return;
+    }
     activePointerId = e.pointerId;
     try { dragHeader.setPointerCapture(e.pointerId); } catch (err) {}
     beginDrag(e.clientY);
@@ -852,63 +875,6 @@ function setupMobilePanelSheet() {
 
   panel.addEventListener('touchend', finishDrag);
   panel.addEventListener('touchcancel', finishDrag);
-
-  // Свайп/перетаскивание вниз для закрытия окна профиля на мобильных (Touch + Pointer)
-  const userDropdown = document.getElementById('user-dropdown');
-  if (userDropdown) {
-    let udStartY = 0;
-    let udDeltaY = 0;
-    let udDragging = false;
-    let udPointerId = null;
-
-    const startUdDrag = (clientY) => {
-      udDragging = true;
-      udStartY = clientY;
-      udDeltaY = 0;
-      userDropdown.style.transition = 'none';
-    };
-    const moveUdDrag = (clientY) => {
-      if (!udDragging) return;
-      udDeltaY = Math.max(0, clientY - udStartY);
-      userDropdown.style.transform = `translateY(${udDeltaY}px)`;
-    };
-    const endUdDrag = () => {
-      if (!udDragging) return;
-      udDragging = false;
-      udPointerId = null;
-      userDropdown.style.transition = '';
-      userDropdown.style.transform = '';
-      if (udDeltaY > 52) closeUserDropdown();
-      udDeltaY = 0;
-    };
-
-    userDropdown.addEventListener('pointerdown', (e) => {
-      if (window.innerWidth > 768) return;
-      const handle = e.target.closest('.user-dropdown-drag-pill, .user-dropdown-header');
-      if (!handle || e.target.closest('button, input, a')) return;
-      udPointerId = e.pointerId;
-      try { handle.setPointerCapture(e.pointerId); } catch (err) {}
-      startUdDrag(e.clientY);
-    });
-    userDropdown.addEventListener('pointermove', (e) => {
-      if (!udDragging || (udPointerId !== null && e.pointerId !== udPointerId)) return;
-      moveUdDrag(e.clientY);
-    });
-    userDropdown.addEventListener('pointerup', endUdDrag);
-    userDropdown.addEventListener('pointercancel', endUdDrag);
-
-    userDropdown.addEventListener('touchstart', (e) => {
-      if (window.innerWidth > 768 || udDragging) return;
-      if (!e.target.closest('.user-dropdown-drag-pill, .user-dropdown-header') || e.target.closest('button, input, a')) return;
-      startUdDrag(e.touches[0].clientY);
-    }, { passive: true });
-    userDropdown.addEventListener('touchmove', (e) => {
-      if (!udDragging) return;
-      moveUdDrag(e.touches[0].clientY);
-    }, { passive: true });
-    userDropdown.addEventListener('touchend', endUdDrag);
-    userDropdown.addEventListener('touchcancel', endUdDrag);
-  }
 }
 
 // ================ ВЫДЕЛЕНИЕ ================
@@ -1014,7 +980,9 @@ async function refreshFreeMode() {
     pollCacheStatus();
   } else if (result.ok) {
     applyFreeHighlight();
-    if (panelMode === 'ai') renderAiPanel();
+    if (panelMode === 'ai' && document.getElementById('panel')?.classList.contains('open')) {
+      renderAiPanel();
+    }
   }
 }
 
@@ -1455,7 +1423,10 @@ function setupSearch() {
     const mobileAi = isMobileAiBarMode();
     if (clearBtn) clearBtn.classList.toggle('hidden', !hasText);
     if (omniRouteBtn) omniRouteBtn.classList.toggle('hidden', hasText || mobileAi);
-    if (omniAiSendBtn) omniAiSendBtn.classList.toggle('hidden', !mobileAi);
+    if (omniAiSendBtn) {
+      omniAiSendBtn.classList.toggle('hidden', !mobileAi);
+      omniAiSendBtn.classList.toggle('has-text', raw.length > 0);
+    }
     if (inlineAiBtn && inlineAiQuery) {
       if (raw.length >= 2 && !mobileAi) {
         inlineAiQuery.textContent = raw;
@@ -1681,7 +1652,7 @@ function setupSearch() {
       document.documentElement.style.setProperty('--vvh', `${Math.round(vvH)}px`);
     }
 
-    if (panelMode === 'ai') {
+    if (panelMode === 'ai' && document.getElementById('panel')?.classList.contains('open')) {
       const scrollContainer = document.getElementById('ai-chat-scroll');
       if (scrollContainer) {
         scrollContainer.scrollTop = scrollContainer.scrollHeight;
@@ -1942,49 +1913,55 @@ function buildAiFreeMenuHtml() {
 }
 
 function openAiPanel(initialQuery = null) {
-  // Не закрываем страницу расписания, чтобы ИИ-помощник мог открываться прямо поверх неё
+  if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
   const panel = document.getElementById('panel');
-  if (panelMode === 'ai' && !initialQuery) {
-    if (panel && !panel.classList.contains('open')) {
-      openPanel();
-      renderAiPanel();
-      syncModeUI();
-    } else {
-      closeAiPanel();
-    }
+  if (!panel) return;
+
+  if (panelMode === 'ai' && panel.classList.contains('open') && !initialQuery) {
+    closeAiPanel();
     return;
   }
+
   if (panelMode === 'route') clearRoute();
 
   panelMode = 'ai';
-  currentRoomPanelId = null;
   clearSelectedRoom();
-  if (panel) panel.classList.remove('mobile-compact');
+  panel.classList.remove('mobile-compact', 'mobile-expanded', 'mobile-no-expand', 'mobile-minimized');
+  panel.style.height = '';
+  panel.style.removeProperty('--mobile-base-snap');
+
   openPanel();
   renderAiPanel();
   syncModeUI();
 
   if (initialQuery && initialQuery.trim()) {
     submitAiQuery(initialQuery.trim());
+  } else if (window.innerWidth > 768) {
+    setTimeout(() => {
+      document.getElementById('ai-panel-input')?.focus();
+    }, 60);
   }
 }
 
 function closeAiPanel() {
-  triggerAiModeClosingTransition();
-  panelMode = null;
-  closePanel();
-  syncModeUI();
+  if (panelMode === 'ai') {
+    closePanel();
+  }
 }
 
 function renderAiPanel() {
   const panel = document.getElementById('panel');
+  if (!panel) return;
 
   const headerHtml = `
     ${getMobileDragBarHtml()}
     <div class="ai-panel-header">
       <div class="panel-header">
-        <button class="close" onclick="closeAiPanel()" title="Закрыть чат">✕</button>
-        <h2 class="ai-title-heading"><i class="mdi mdi-creation ai-title-sparkle" aria-hidden="true"></i><span>ИИ'шка</span></h2>
+        <h2 class="ai-title-heading">
+          <i class="mdi mdi-creation ai-title-sparkle" aria-hidden="true"></i>
+          <span>ИИ'шка</span>
+        </h2>
+        <button type="button" class="close" id="ai-close" aria-label="Закрыть чат" title="Закрыть чат">✕</button>
       </div>
     </div>
   `;
@@ -2109,6 +2086,11 @@ function renderAiPanel() {
 
   panel.innerHTML = `${headerHtml}<div class="ai-chat-scroll" id="ai-chat-scroll">${feedHtml}</div>${dockHtml}`;
 
+  const aiCloseBtn = document.getElementById('ai-close');
+  if (aiCloseBtn) {
+    aiCloseBtn.addEventListener('click', () => closeAiPanel());
+  }
+
   const strip = document.getElementById('ai-suggestions-strip');
   if (strip) {
     strip.addEventListener('wheel', (e) => {
@@ -2122,10 +2104,13 @@ function renderAiPanel() {
   const form = document.getElementById('ai-panel-form');
   const input = document.getElementById('ai-panel-input');
   const aiClearBtn = document.getElementById('ai-input-clear');
+  const aiPanelSendBtn = document.getElementById('ai-panel-send');
   if (form && input) {
     const syncAiClear = () => {
       if (aiClearBtn) aiClearBtn.classList.toggle('hidden', !input.value);
+      if (aiPanelSendBtn) aiPanelSendBtn.classList.toggle('has-text', input.value.trim().length > 0);
     };
+    syncAiClear();
     input.addEventListener('input', syncAiClear);
     if (aiClearBtn) {
       aiClearBtn.addEventListener('click', () => {
@@ -2139,7 +2124,7 @@ function renderAiPanel() {
       const q = input.value.trim();
       if (!q || aiLoading) return;
       input.value = '';
-      if (aiClearBtn) aiClearBtn.classList.add('hidden');
+      syncAiClear();
       submitAiQuery(q);
     });
   }
@@ -2174,7 +2159,10 @@ function renderAiPanel() {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       const roomId = el.dataset.freeRoomId;
-      if (roomId) focusRoomFromAi(roomId);
+      if (roomId) {
+        if (window.innerWidth <= 768) closeAiPanel();
+        focusRoomFromAi(roomId);
+      }
     });
   });
 
@@ -2187,6 +2175,7 @@ function renderAiPanel() {
       if (action === 'route') {
         startRouteToRoom(roomId);
       } else {
+        if (window.innerWidth <= 768) closeAiPanel();
         focusRoomFromAi(roomId);
       }
     });
@@ -2196,7 +2185,10 @@ function renderAiPanel() {
     card.addEventListener('click', (e) => {
       if (e.target.closest('.ai-room-btn')) return;
       const roomId = card.dataset.roomId;
-      if (roomId) focusRoomFromAi(roomId);
+      if (roomId) {
+        if (window.innerWidth <= 768) closeAiPanel();
+        focusRoomFromAi(roomId);
+      }
     });
   });
 
@@ -2215,6 +2207,7 @@ function renderAiPanel() {
       const type = btn.dataset.entityType;
       const name = btn.dataset.entityName;
       if (type && name) {
+        closeAiPanel();
         openEntitySchedule(type, name);
       }
     });
@@ -2225,7 +2218,6 @@ function renderAiPanel() {
     scrollContainer.scrollTop = scrollContainer.scrollHeight;
   }
 
-  updatePanelHandle();
   syncModeUI();
 }
 
@@ -2357,7 +2349,7 @@ async function submitAiQuery(query) {
     haptic('error');
   } finally {
     aiLoading = false;
-    if (panelMode === 'ai') {
+    if (panelMode === 'ai' && document.getElementById('panel')?.classList.contains('open')) {
       renderAiPanel();
     }
   }
@@ -2394,6 +2386,76 @@ function applyTheme(themePref) {
   document.querySelectorAll('[data-theme-val]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.themeVal === pref);
   });
+}
+
+function getBrowserConnectionInfo() {
+  if (typeof navigator === 'undefined') return null;
+  return navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+}
+
+function isWeakNetworkSignal() {
+  if (Date.now() < networkWeakSignalUntil) return true;
+  const conn = getBrowserConnectionInfo();
+  if (!conn) return false;
+  const eff = String(conn.effectiveType || '').toLowerCase();
+  if (eff === 'slow-2g' || eff === '2g') return true;
+  if (typeof conn.rtt === 'number' && conn.rtt >= 900) return true;
+  if (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink <= 0.45) return true;
+  if (conn.saveData === true) return true;
+  return false;
+}
+
+function isManualOfflineMode() {
+  return userProfile.networkMode === 'offline';
+}
+
+function isOfflineModeActive() {
+  if (userProfile.networkMode === 'offline') return true;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (isWeakNetworkSignal()) return true;
+  return false;
+}
+
+function markWeakNetworkSignal(durationMs = 90000) {
+  const wasOffline = isOfflineModeActive();
+  networkWeakSignalUntil = Math.max(networkWeakSignalUntil, Date.now() + durationMs);
+  syncOfflineModeUIState();
+  if (!wasOffline && isOfflineModeActive()) {
+    showToast('Слабый сигнал сети — включён офлайн-режим');
+  }
+}
+
+function clearWeakNetworkSignal() {
+  if (networkWeakSignalUntil > 0) {
+    networkWeakSignalUntil = 0;
+    syncOfflineModeUIState();
+  }
+}
+
+function syncOfflineModeUIState() {
+  const active = isOfflineModeActive();
+  document.documentElement.dataset.offlineMode = active ? 'true' : 'false';
+  document.querySelectorAll('[data-netmode-val]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.netmodeVal === (userProfile.networkMode === 'offline' ? 'offline' : 'normal'));
+  });
+  refreshOfflineBadgesInPlace();
+}
+
+function applyNetworkMode(modePref, { notify = false } = {}) {
+  const pref = modePref === 'offline' ? 'offline' : 'normal';
+  userProfile.networkMode = pref;
+  try { localStorage.setItem('radikmap_network_mode', pref); } catch (e) {}
+  syncOfflineModeUIState();
+  if (notify) {
+    if (pref === 'offline') {
+      showToast('Включён офлайн-режим');
+    } else if (isOfflineModeActive()) {
+      showToast('Обычный режим (активен авто-офлайн из-за слабого сигнала или отсутствия сети)');
+    } else {
+      showToast('Включён обычный режим');
+      precacheUserScheduleInBackground();
+    }
+  }
 }
 
 function saveUserProfileLocalCache() {
@@ -2445,7 +2507,13 @@ function mergeServerUserIntoProfile(srvUser) {
   } else {
     userProfile.lessonNotes = { ...localNotes, ...userProfile.lessonNotes };
   }
+  if (Array.isArray(srvUser.localMarkers)) {
+    userProfile.localMarkers = srvUser.localMarkers;
+  } else if (!Array.isArray(userProfile.localMarkers)) {
+    userProfile.localMarkers = [];
+  }
   saveUserProfileLocalCache();
+  try { renderLocalMarkers(); } catch (e) {}
 }
 
 async function syncUserProfileToServer(patch = {}) {
@@ -2482,6 +2550,8 @@ async function syncUserProfileToServer(patch = {}) {
 
 function updateUserMenuUI() {
   const menuBtn = document.getElementById('user-menu-btn');
+  const menuIcon = document.getElementById('user-menu-icon');
+  const menuInitial = document.getElementById('user-menu-initial');
   const statusDot = document.getElementById('user-status-dot');
   const nameEl = document.getElementById('user-dropdown-name');
   const subEl = document.getElementById('user-dropdown-sub');
@@ -2503,8 +2573,31 @@ function updateUserMenuUI() {
 
   const hasProfile = Boolean(isLinked);
   if (menuBtn) menuBtn.classList.toggle('active', hasProfile);
+  if (menuIcon && menuInitial) {
+    if (isLinked) {
+      const rawName = String(userProfile.firstName || userProfile.username || 'П').trim().replace(/^@+/, '');
+      const initialChar = rawName ? rawName.charAt(0).toUpperCase() : 'П';
+      menuInitial.textContent = initialChar;
+      menuInitial.classList.remove('hidden');
+      menuIcon.classList.add('hidden');
+    } else {
+      menuInitial.textContent = '';
+      menuInitial.classList.add('hidden');
+      menuIcon.classList.remove('hidden');
+    }
+  }
   if (statusDot) statusDot.classList.toggle('hidden', !hasProfile);
   if (logoutBtn) logoutBtn.classList.toggle('hidden', !isLinked);
+  const addPoiBtn = document.getElementById('map-add-poi-btn');
+  if (addPoiBtn) {
+    addPoiBtn.classList.toggle('hidden', !isLinked);
+    if (!isLinked && addingPoiMode) {
+      addingPoiMode = false;
+      addPoiBtn.classList.remove('active');
+      const mapEl = document.getElementById('map');
+      if (mapEl) mapEl.style.cursor = '';
+    }
+  }
 
   if (academicSec) {
     academicSec.classList.toggle('hidden', !isLinked);
@@ -2587,6 +2680,7 @@ function setupUserProfileAndTheme() {
   const logoutBtn = document.getElementById('user-logout-btn');
 
   applyTheme(localStorage.getItem('theme') || 'system');
+  applyNetworkMode(localStorage.getItem('radikmap_network_mode') || 'normal', { notify: false });
 
   if (window.matchMedia) {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -2637,10 +2731,11 @@ function setupUserProfileAndTheme() {
         activeAuthSessionToken = '';
         currentUserId = data.user.id;
         try { localStorage.setItem('rsreu_user_id', currentUserId); } catch (e) {}
-        Object.assign(userProfile, data.user);
+        mergeServerUserIntoProfile(data.user);
         userProfile.telegramLinked = true;
         if (feedbackEl) feedbackEl.classList.add('hidden');
         updateUserMenuUI();
+        renderLocalMarkers();
         if (scheduleViewOpen) {
           const view = document.getElementById('schedule-view');
           if (view) updateScheduleSidebarListInPlace(view);
@@ -2719,17 +2814,20 @@ function setupUserProfileAndTheme() {
     });
   }
 
+  const backdrop = document.getElementById('user-profile-backdrop');
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    const isHidden = dropdown.classList.contains('hidden');
+    const isHidden = backdrop ? backdrop.classList.contains('hidden') : dropdown.classList.contains('hidden');
     if (isHidden) {
       closeSearchDropdown();
       const panel = document.getElementById('panel');
       if (panel && panel.classList.contains('open')) {
         if (panelMode === 'room') closeRoomPanel();
+        else if (panelMode === 'ai') closeAiPanel();
         else collapseFreePanel();
       }
       dropdown.classList.remove('hidden');
+      if (backdrop) backdrop.classList.remove('hidden');
       btn.setAttribute('aria-expanded', 'true');
       btn.classList.add('open-active');
       document.body.classList.add('mobile-profile-open');
@@ -2742,11 +2840,13 @@ function setupUserProfileAndTheme() {
     }
   });
 
-  document.addEventListener('click', (e) => {
-    if (!wrap.contains(e.target)) {
-      closeUserDropdown();
-    }
-  });
+  if (backdrop) {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        closeUserDropdown();
+      }
+    });
+  }
 
   const renderTargetSuggestions = () => {
     if (!suggestions || !targetInput) return;
@@ -2922,6 +3022,13 @@ function setupUserProfileAndTheme() {
     });
   });
 
+  document.querySelectorAll('[data-netmode-val]').forEach(nBtn => {
+    nBtn.addEventListener('click', () => {
+      const nextMode = nBtn.dataset.netmodeVal === 'offline' ? 'offline' : 'normal';
+      applyNetworkMode(nextMode, { notify: true });
+    });
+  });
+
   if (codeSubmit && codeInput) {
     codeSubmit.addEventListener('click', async () => {
       const raw = codeInput.value.trim();
@@ -2953,11 +3060,12 @@ function setupUserProfileAndTheme() {
         }
         currentUserId = srvUser.id;
         try { localStorage.setItem('rsreu_user_id', currentUserId); } catch (e) {}
-        Object.assign(userProfile, srvUser);
+        mergeServerUserIntoProfile(srvUser);
         userProfile.telegramLinked = true;
         codeInput.value = '';
         if (feedbackEl) feedbackEl.classList.add('hidden');
         updateUserMenuUI();
+        renderLocalMarkers();
         showToast('Telegram успешно подключён!');
       } catch (e) {
         showToast('Ошибка соединения с сервером');
@@ -2985,6 +3093,7 @@ function setupUserProfileAndTheme() {
         favorites: [],
         recentViews: {},
         lessonNotes: {},
+        localMarkers: [],
         theme: userProfile.theme || 'system'
       };
       try {
@@ -3000,6 +3109,7 @@ function setupUserProfileAndTheme() {
         localStorage.removeItem('rsreu_user_notes');
       } catch (e) {}
       updateUserMenuUI();
+      renderLocalMarkers();
       if (scheduleViewOpen) {
         const view = document.getElementById('schedule-view');
         if (view) updateScheduleSidebarListInPlace(view);
@@ -3216,7 +3326,7 @@ async function showFloor(buildingCode, floorNum) {
   clearSelectedRoom();
   hoveredRoomId = null;
 
-  const svgText = await fetch(svgUrl).then(r => r.text());
+  const svgText = await fetch(svgUrl, { cache: 'no-cache' }).then(r => r.text());
   svgCache[svgUrl] = svgText;
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   const svgEl = doc.querySelector('svg');
@@ -3334,6 +3444,7 @@ async function showFloor(buildingCode, floorNum) {
   refreshRoutePickHighlight();
   placeLabels();
   try { renderCommunityPoiMarkers(); } catch (e) {}
+  try { renderLocalMarkers(); } catch (e) {}
   try { renderGpsPositionOnMap(); } catch (e) {}
 
   if (selectedRoomId && roomShapes[selectedRoomId]) selectRoom(selectedRoomId);
@@ -3834,21 +3945,23 @@ function attachRoomActionListeners(panel, id) {
 
 // ================ КЛИК ПО АУДИТОРИИ ================
 
-async function onRoomClick(id, { pushHistory = true } = {}) {
+async function onRoomClick(id, { pushHistory = true, forceReload = false } = {}) {
   const meta = roomsMeta[id];
   const panel = document.getElementById('panel');
 
-  if (currentRoomPanelId === id && panelMode === 'room') {
+  if (currentRoomPanelId === id && panelMode === 'room' && !forceReload) {
     closeRoomPanel();
     return;
   }
 
   const token = ++roomRequestToken;
 
-  // Если у помещения нет расписания (гардероб, буфет, туалет и т.д.), на мобилке открываем компактную панель
+  // Если у помещения нет расписания (гардероб, буфет, туалет и т.д.), на мобилке открываем компактную панель,
+  // а для аудитории с расписанием — разворачиваем панель полностью
   const isCompactRoom = !meta || !meta.building || !meta.classroom;
   panel.classList.toggle('mobile-compact', isCompactRoom);
-  panel.classList.remove('mobile-expanded', 'mobile-minimized');
+  panel.classList.remove('mobile-minimized');
+  panel.classList.toggle('mobile-expanded', !isCompactRoom && window.innerWidth <= 768);
 
   openPanel();
   panelMode = 'room';
@@ -3890,8 +4003,8 @@ async function onRoomClick(id, { pushHistory = true } = {}) {
   }
 
   panel.innerHTML = buildPanelLayout(
-    `${header}${descriptionBlock}${communityBlock}`,
-    `<p class="muted-text">Загрузка расписания…</p>`
+    '',
+    `${header}${descriptionBlock}${communityBlock}<p class="muted-text">Загрузка расписания…</p>`
   );
   attachRoomActionListeners(panel, id);
   applyMobileSheetSnapMeasurement(panel);
@@ -3915,22 +4028,105 @@ async function onRoomClick(id, { pushHistory = true } = {}) {
 
   const url = `/api/schedule?building=${encodeURIComponent(meta.building)}&classroom=${encodeURIComponent(meta.classroom)}&date=${isoDate}`;
 
+  const renderCachedRoomOffline = async (showNotice = false) => {
+    try {
+      const cachedHtml = localStorage.getItem(`radikmap_room_html_${id}_${isoDate}`) ||
+                         localStorage.getItem(`radikmap_room_html_${id}_latest`);
+      if (cachedHtml) {
+        const data = parseSchedule(cachedHtml);
+        if (data.empty) {
+          panel.classList.add('mobile-compact');
+          panel.classList.remove('mobile-expanded');
+          panel.innerHTML = buildPanelLayout(
+            `${header}${descriptionBlock}${communityBlock}`,
+            `<div class="no-schedule-msg">У этой аудитории нет расписания занятий</div>`
+          );
+          attachRoomActionListeners(panel, id);
+          applyMobileSheetSnapMeasurement(panel);
+          return true;
+        }
+        panel.classList.remove('mobile-compact');
+        renderSchedule(panel, title, data, header, `${descriptionBlock}${communityBlock}`, id, isoDate);
+        attachRoomActionListeners(panel, id);
+        applyMobileSheetSnapMeasurement(panel);
+        if (showNotice) showToast('Показано сохранённое расписание кабинета');
+        return true;
+      }
+
+      const offlineRoomEntry = await getRoomScheduleFromOfflineStorageAsync(id, isoDate, meta);
+      if (offlineRoomEntry) {
+        if (offlineRoomEntry.empty) {
+          panel.classList.add('mobile-compact');
+          panel.classList.remove('mobile-expanded');
+          panel.innerHTML = buildPanelLayout(
+            `${header}${descriptionBlock}${communityBlock}`,
+            `<div class="no-schedule-msg">У этой аудитории нет расписания занятий</div>`
+          );
+          attachRoomActionListeners(panel, id);
+          applyMobileSheetSnapMeasurement(panel);
+          return true;
+        }
+        panel.classList.remove('mobile-compact');
+        renderSchedule(panel, title, offlineRoomEntry, header, `${descriptionBlock}${communityBlock}`, id, isoDate);
+        attachRoomActionListeners(panel, id);
+        applyMobileSheetSnapMeasurement(panel);
+        if (showNotice) showToast('Показано сохранённое расписание кабинета');
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  const renderMissingRoomOfflinePlaceholder = () => {
+    panel.classList.remove('mobile-compact');
+    renderSchedule(
+      panel,
+      title,
+      {
+        empty: true,
+        missingOffline: isOfflineModeActive(),
+        days: [],
+        availableWeeks: availableScheduleWeeks
+      },
+      header,
+      `${descriptionBlock}${communityBlock}`,
+      id,
+      isoDate
+    );
+    attachRoomActionListeners(panel, id);
+    applyMobileSheetSnapMeasurement(panel);
+  };
+
+  if (isOfflineModeActive()) {
+    const shownOffline = await renderCachedRoomOffline(false);
+    if (shownOffline) return;
+    if (isManualOfflineMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      renderMissingRoomOfflinePlaceholder();
+      return;
+    }
+  }
+
   try {
-    const res = await fetch(url);
+    const reqStart = Date.now();
+    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
     if (token !== roomRequestToken) return;
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const html = await res.text();
-    try {
-      localStorage.setItem(`radikmap_room_html_${id}_${isoDate}`, html);
-      localStorage.setItem(`radikmap_room_html_${id}_latest`, html);
-    } catch (e) {}
+    const elapsed = Date.now() - reqStart;
+    if (elapsed > 2600) {
+      markWeakNetworkSignal();
+    } else if (elapsed < 1200) {
+      clearWeakNetworkSignal();
+    }
     const data = parseSchedule(html);
+    saveRoomScheduleToOfflineStorage(id, isoDate, html, data);
 
     if (token !== roomRequestToken) return;
     if (currentRoomPanelId !== id || panelMode !== 'room') return;
 
     if (data.empty) {
       panel.classList.add('mobile-compact');
+      panel.classList.remove('mobile-expanded');
       panel.innerHTML = buildPanelLayout(
         `${header}${descriptionBlock}${communityBlock}`,
         `<div class="no-schedule-msg">У этой аудитории нет расписания занятий</div>`
@@ -3940,7 +4136,7 @@ async function onRoomClick(id, { pushHistory = true } = {}) {
       return;
     }
     panel.classList.remove('mobile-compact');
-    renderSchedule(panel, title, data, header, `${descriptionBlock}${communityBlock}`, id);
+    renderSchedule(panel, title, data, header, `${descriptionBlock}${communityBlock}`, id, isoDate);
     attachRoomActionListeners(panel, id);
     applyMobileSheetSnapMeasurement(panel);
     haptic('success');
@@ -3948,28 +4144,11 @@ async function onRoomClick(id, { pushHistory = true } = {}) {
     if (token !== roomRequestToken) return;
     if (currentRoomPanelId !== id || panelMode !== 'room') return;
 
-    // Офлайн-откат для карточки аудитории
-    try {
-      const cachedHtml = localStorage.getItem(`radikmap_room_html_${id}_${isoDate}`) ||
-                         localStorage.getItem(`radikmap_room_html_${id}_latest`);
-      if (cachedHtml) {
-        const data = parseSchedule(cachedHtml);
-        panel.classList.remove('mobile-compact');
-        renderSchedule(panel, title, data, header, `${descriptionBlock}${communityBlock}`, id);
-        attachRoomActionListeners(panel, id);
-        applyMobileSheetSnapMeasurement(panel);
-        showToast('Показано сохранённое расписание кабинета');
-        return;
-      }
-    } catch (e) {}
+    markWeakNetworkSignal();
+    const shownOffline = await renderCachedRoomOffline(true);
+    if (shownOffline) return;
 
-    panel.innerHTML = buildPanelLayout(
-      `${header}${descriptionBlock}${communityBlock}`,
-      `<p style="color:#f87171">Ошибка загрузки: ${escapeHtml(err.message)}</p>`
-    );
-    attachRoomActionListeners(panel, id);
-    applyMobileSheetSnapMeasurement(panel);
-    haptic('error');
+    renderMissingRoomOfflinePlaceholder();
   }
 }
 
@@ -4245,11 +4424,17 @@ function parseSchedule(html) {
     day.lessons.sort((a, b) => a.time.localeCompare(b.time));
   });
 
-  const availableWeeks = dateOptions.map(o => ({
-    value: o.value,
-    label: o.textContent.trim(),
-    selected: o.selected
-  }));
+  const availableWeeks = dateOptions.map(o => {
+    const raw = o.textContent.trim();
+    const isCurrent = /текущ/i.test(raw);
+    return {
+      value: o.value,
+      rawLabel: raw,
+      label: stripCurrentWeekTag(raw) || raw,
+      isCurrent,
+      selected: o.selected
+    };
+  });
 
   return { empty: false, days, weekType, availableWeeks };
 }
@@ -4549,13 +4734,25 @@ function getMondayDDMMYYYY(dateObj = new Date()) {
   return `${dd}.${mm}.${yyyy}`;
 }
 
+function stripCurrentWeekTag(str) {
+  return String(str || '')
+    .replace(/\s*\([^)]*текущ[^)]*\)/gi, '')
+    .replace(/\s*\bтекущ(?:ая|ий|ее|ей)\b/gi, '')
+    .trim();
+}
+
 function getRoomWeekTriggerLabel(data) {
-  if (selectedRoomWeekDate && availableScheduleWeeks.length > 0) {
-    const found = availableScheduleWeeks.find(w => w.value === selectedRoomWeekDate || String(w.label || '').startsWith(selectedRoomWeekDate));
+  const dataWeeks = (data && Array.isArray(data.availableWeeks)) ? data.availableWeeks : [];
+  const sourceWeeks = dataWeeks.length > 0 ? dataWeeks : availableScheduleWeeks;
+  if (sourceWeeks.length > 0) {
+    const found = selectedRoomWeekDate
+      ? sourceWeeks.find(w => w.value === selectedRoomWeekDate || String(w.label || '').startsWith(selectedRoomWeekDate))
+      : (sourceWeeks.find(w => w.selected) || sourceWeeks.find(w => w.isCurrent || w.isDefault));
     if (found) {
-      const raw = String(found.label || found.value || '').trim();
+      const raw = String(found.rawLabel || found.label || found.value || '').trim();
       const m = raw.match(/(\d{2}\.\d{2}\.\d{4})/);
-      const datePart = m ? m[1] : raw;
+      const isoM = String(found.value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const datePart = m ? m[1] : (isoM ? `${isoM[3]}.${isoM[2]}.${isoM[1]}` : stripCurrentWeekTag(raw));
       const lower = raw.toLowerCase();
       let kind = '';
       if (lower.includes('знам')) kind = 'знаменатель';
@@ -4570,15 +4767,31 @@ function getRoomWeekTriggerLabel(data) {
   return getDefaultAcademicWeekDisplay();
 }
 
-function renderSchedule(panel, title, data, header, descriptionBlock = '', roomId = null) {
+function isRoomScheduleCachedOffline(roomId, isoDate = '') {
+  try {
+    if (!roomId) return false;
+    if (isoDate && (offlineRoomKeysSet.has(`${roomId}:${isoDate}`) || localStorage.getItem(`radikmap_room_html_${roomId}_${isoDate}`))) {
+      return true;
+    }
+    if (offlineRoomKeysSet.has(`${roomId}:latest`) || localStorage.getItem(`radikmap_room_html_${roomId}_latest`)) {
+      return true;
+    }
+    const meta = roomsMeta[roomId];
+    if (meta) {
+      const shortName = getRoomScheduleShortName(meta) || meta.classroom || '';
+      if (shortName && isEntityScheduleDownloadedOffline('classroom', shortName, selectedRoomWeekDate || isoDate)) {
+        return true;
+      }
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+function renderSchedule(panel, title, data, header, descriptionBlock = '', roomId = null, isoDate = '') {
   const targetId = roomId || currentRoomPanelId;
   const nowStatus = computeNowStatus(data);
-
-  const fixedHtml = `
-    ${header}
-    ${descriptionBlock}
-    ${renderNowStatus(nowStatus)}
-  `;
 
   const roomWeekTriggerLabel = getRoomWeekTriggerLabel(data);
   const weeks = (Array.isArray(data.availableWeeks) && data.availableWeeks.length > 0)
@@ -4589,14 +4802,27 @@ function renderSchedule(panel, title, data, header, descriptionBlock = '', roomI
     const isSelected = selectedRoomWeekDate
       ? w.value === selectedRoomWeekDate
       : Boolean(w.selected);
-    const isCurrentWeek = String(w.label || '').toLowerCase().includes('текущ');
+    const rawText = String(w.rawLabel || w.label || '');
+    const isCurrentWeek = Boolean(w.isCurrent || w.isDefault) || /текущ/i.test(rawText);
+    const cleanLabel = stripCurrentWeekTag(w.label || w.value) || String(w.value || '');
     return `
       <button type="button" class="schedule-week-option ${isSelected ? 'active' : ''}" data-room-week-val="${escapeHtml(w.value || '')}">
-        <span>${escapeHtml(w.label || w.value)}</span>
+        <span>${escapeHtml(cleanLabel)}</span>
         ${isCurrentWeek ? '<span class="schedule-week-option-tag">текущая</span>' : ''}
       </button>
     `;
   }).join('');
+
+  const showOfflineChip = isOfflineModeActive();
+  const isRoomSavedOffline = isRoomScheduleCachedOffline(targetId, isoDate);
+  const offlineBadgeHtml = !showOfflineChip
+    ? ''
+    : (isRoomSavedOffline
+        ? `<button type="button" class="schedule-offline-chip synced" id="room-offline-chip" title="Расписание сохранено офлайн" aria-label="Расписание сохранено офлайн"><i class="mdi mdi-cloud-outline"></i></button>`
+        : `<button type="button" class="schedule-offline-chip not-saved" id="room-offline-chip" title="Не сохранено офлайн — нажмите, чтобы скачать" aria-label="Не сохранено офлайн — нажмите, чтобы скачать"><i class="mdi mdi-cloud-off-outline"></i></button>`);
+
+  const hasRoomLessons = Array.isArray(data.days) && data.days.some(d => Array.isArray(d.lessons) && d.lessons.length > 0);
+  const isMissingOrEmpty = Boolean(data.missingOffline || data.empty || !hasRoomLessons);
 
   const roomToolbarHtml = `
     <div class="room-schedule-toolbar">
@@ -4609,15 +4835,37 @@ function renderSchedule(panel, title, data, header, descriptionBlock = '', roomI
           ${roomWeekOptionsHtml}
         </div>
       </div>
-      <button type="button" class="schedule-icon-btn-borderless schedule-export-right" id="room-export-png-btn" title="Скачать расписание аудитории в PNG" aria-label="Скачать расписание аудитории в PNG">
-        ${DOWNLOAD_SVG_ICON}
-      </button>
+      <div class="schedule-toolbar-actions">
+        ${offlineBadgeHtml}
+        ${!isMissingOrEmpty ? `
+          <button type="button" class="schedule-icon-btn-borderless schedule-export-right" id="room-export-png-btn" title="Скачать расписание аудитории в PNG" aria-label="Скачать расписание аудитории в PNG">
+            ${DOWNLOAD_SVG_ICON}
+          </button>
+        ` : ''}
+      </div>
     </div>
   `;
 
-  const tableHtml = buildWeeklyScheduleTableHtml(data.days || [], { mode: 'room' });
+  const emptyRoomText = (data.missingOffline || (showOfflineChip && !isRoomSavedOffline && !hasRoomLessons))
+    ? 'Расписание аудитории не сохранено в офлайн-памяти устройства'
+    : 'У этой аудитории нет расписания занятий';
+  const tableHtml = isMissingOrEmpty
+    ? `<div class="no-schedule-msg">${escapeHtml(emptyRoomText)}</div>`
+    : buildWeeklyScheduleTableHtml(data.days || [], { mode: 'room' });
+  const scrollContentHtml = `
+    ${header}
+    ${descriptionBlock}
+    ${renderNowStatus(nowStatus)}
+    ${roomToolbarHtml}
+    ${tableHtml}
+  `;
 
-  panel.innerHTML = buildPanelLayout(fixedHtml, `${roomToolbarHtml}${tableHtml}`);
+  if (window.innerWidth <= 768) {
+    panel.classList.remove('mobile-compact', 'mobile-minimized');
+    panel.classList.add('mobile-expanded');
+  }
+
+  panel.innerHTML = buildPanelLayout('', scrollContentHtml);
   if (targetId) {
     attachRoomActionListeners(panel, targetId);
   }
@@ -4643,9 +4891,19 @@ function renderSchedule(panel, title, data, header, descriptionBlock = '', roomI
         roomWeekTrig.classList.remove('open');
         roomWeekDd.classList.add('hidden');
         if (currentRoomPanelId) {
-          openRoom(currentRoomPanelId, { preserveView: true });
+          onRoomClick(currentRoomPanelId, { pushHistory: false, forceReload: true });
         }
       });
+    });
+  }
+
+  const roomOfflineChip = panel.querySelector('#room-offline-chip');
+  if (roomOfflineChip && targetId) {
+    roomOfflineChip.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (roomOfflineChip.classList.contains('not-saved') && !roomOfflineChip.classList.contains('syncing')) {
+        handleOfflineChipClickForRoom(roomOfflineChip, targetId, isoDate, title, header, descriptionBlock);
+      }
     });
   }
 
@@ -5031,28 +5289,214 @@ function buildEntityScheduleFromCampusCache(type, name, weekDate = selectedSched
 }
 
 const OFFLINE_SCHEDULE_CACHE_PREFIX = 'radikmap_offline_schedule_v2_';
+const OFFLINE_IDB_NAME = 'radikmap_offline_v1';
+const OFFLINE_IDB_VERSION = 1;
+
+let offlineIdbPromise = null;
+const offlineEntityKeysSet = new Set();
+const offlineRoomKeysSet = new Set();
+const offlineEntityMemMap = new Map();
+const offlineRoomMemMap = new Map();
+
+function openOfflineScheduleIDB() {
+  if (offlineIdbPromise) return offlineIdbPromise;
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  offlineIdbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(OFFLINE_IDB_NAME, OFFLINE_IDB_VERSION);
+      req.onupgradeneeded = (ev) => {
+        const db = ev.target.result;
+        if (!db.objectStoreNames.contains('entities')) {
+          db.createObjectStore('entities');
+        }
+        if (!db.objectStoreNames.contains('rooms')) {
+          db.createObjectStore('rooms');
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (e) {
+      resolve(null);
+    }
+  });
+  return offlineIdbPromise;
+}
+
+async function initOfflineScheduleDB() {
+  const db = await openOfflineScheduleIDB();
+  if (!db) return;
+  try {
+    await new Promise((resolve) => {
+      const tx = db.transaction(['entities', 'rooms'], 'readonly');
+      const entReq = tx.objectStore('entities').getAllKeys();
+      const roomReq = tx.objectStore('rooms').getAllKeys();
+      entReq.onsuccess = () => {
+        for (const k of (entReq.result || [])) offlineEntityKeysSet.add(String(k));
+      };
+      roomReq.onsuccess = () => {
+        for (const k of (roomReq.result || [])) offlineRoomKeysSet.add(String(k));
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch (e) {}
+}
+
+function idbPutBatch(storeName, entries) {
+  if (!entries || entries.length === 0) return Promise.resolve();
+  return openOfflineScheduleIDB().then(db => {
+    if (!db) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        for (const [k, v] of entries) {
+          store.put(v, k);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch (e) {
+        resolve();
+      }
+    });
+  });
+}
+
+function idbGetOne(storeName, key) {
+  return openOfflineScheduleIDB().then(db => {
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  });
+}
+
+function buildRoomScheduleDataFromDaysEntry(entry, isoDate = '') {
+  if (!entry) return null;
+  const parity = resolveWeekParity(isoDate);
+  const weekType = parity === 'znam' ? 'Знаменатель' : 'числитель';
+  const adaptedDays = (isoDate && Array.isArray(entry.days) && entry.days.length > 0 && entry.days[0]?.date !== isoDate)
+    ? adaptScheduleDaysToTargetMonday(entry.days, isoDate)
+    : (entry.days || []);
+  const formattedWeeks = availableScheduleWeeks.map(w => ({
+    ...w,
+    selected: isoDate ? w.value === isoDate : Boolean(w.isDefault || w.isCurrent)
+  }));
+  return {
+    empty: Boolean(entry.empty),
+    days: adaptedDays,
+    weekType: weekType.charAt(0).toUpperCase() + weekType.slice(1),
+    availableWeeks: formattedWeeks
+  };
+}
+
+function saveRoomScheduleToOfflineStorage(roomId, isoDate, html = '', parsedData = null) {
+  if (!roomId) return;
+  const now = Date.now();
+  const specificKey = `${roomId}:${isoDate || 'default'}`;
+  const latestKey = `${roomId}:latest`;
+  const payload = { html: html || '', data: parsedData || null, isoDate, savedAt: now };
+
+  offlineRoomKeysSet.add(specificKey);
+  offlineRoomKeysSet.add(latestKey);
+  offlineRoomMemMap.set(specificKey, payload);
+  offlineRoomMemMap.set(latestKey, payload);
+
+  idbPutBatch('rooms', [
+    [specificKey, payload],
+    [latestKey, payload]
+  ]);
+
+  if (html) {
+    try {
+      if (isoDate) localStorage.setItem(`radikmap_room_html_${roomId}_${isoDate}`, html);
+      localStorage.setItem(`radikmap_room_html_${roomId}_latest`, html);
+    } catch (e) {}
+  }
+}
+
+async function getRoomScheduleFromOfflineStorageAsync(roomId, isoDate = '', meta = null) {
+  if (!roomId) return null;
+  const keysToTry = [];
+  if (isoDate) keysToTry.push(`${roomId}:${isoDate}`);
+  keysToTry.push(`${roomId}:latest`);
+
+  for (const k of keysToTry) {
+    let payload = offlineRoomMemMap.get(k);
+    if (!payload) {
+      payload = await idbGetOne('rooms', k);
+      if (payload) offlineRoomMemMap.set(k, payload);
+    }
+    if (payload) {
+      if (payload.html) return parseSchedule(payload.html);
+      if (payload.data) return payload.data;
+      if (Array.isArray(payload.days)) return buildRoomScheduleDataFromDaysEntry(payload, isoDate);
+    }
+  }
+
+  if (meta) {
+    const shortName = getRoomScheduleShortName(meta) || meta.classroom || '';
+    if (shortName) {
+      const entityData = await getEntityScheduleFromOfflineStorageAsync('classroom', shortName, selectedRoomWeekDate || isoDate);
+      if (entityData && Array.isArray(entityData.days)) {
+        return buildRoomScheduleDataFromDaysEntry(entityData, isoDate);
+      }
+    }
+  }
+
+  if (campusScheduleCache && campusScheduleCache[roomId]) {
+    return buildRoomScheduleDataFromDaysEntry(campusScheduleCache[roomId], isoDate);
+  }
+  return null;
+}
 
 function saveEntityScheduleToOfflineStorage(type, name, weekDate, data) {
-  try {
-    const key = `${type}:${name}`;
-    const specificKey = `${OFFLINE_SCHEDULE_CACHE_PREFIX}${key}:${weekDate || 'default'}`;
-    const latestKey = `${OFFLINE_SCHEDULE_CACHE_PREFIX}${key}:latest`;
-    const curWeekVal = weekDate || data.selectedWeekDate || (data.selectedWeek && data.selectedWeek.value);
-    const parity = resolveWeekParity(curWeekVal, data.availableWeeks);
-    const parityKey = `${OFFLINE_SCHEDULE_CACHE_PREFIX}${key}:parity:${parity}`;
+  if (!type || !name || !data) return;
+  const key = `${type}:${name}`;
+  const specificKey = `${key}:${weekDate || 'default'}`;
+  const latestKey = `${key}:latest`;
+  const curWeekVal = weekDate || data.selectedWeekDate || (data.selectedWeek && data.selectedWeek.value) || '';
+  const parity = resolveWeekParity(curWeekVal, data.availableWeeks);
+  const parityKey = `${key}:parity:${parity}`;
+  const record = { data, savedAt: Date.now() };
 
-    const serialized = JSON.stringify({ data, savedAt: Date.now() });
-    localStorage.setItem(specificKey, serialized);
-    localStorage.setItem(latestKey, serialized);
-    localStorage.setItem(parityKey, serialized);
+  offlineEntityKeysSet.add(specificKey);
+  offlineEntityKeysSet.add(latestKey);
+  offlineEntityKeysSet.add(parityKey);
+  offlineEntityMemMap.set(specificKey, record);
+  offlineEntityMemMap.set(latestKey, record);
+  offlineEntityMemMap.set(parityKey, record);
+
+  idbPutBatch('entities', [
+    [specificKey, record],
+    [latestKey, record],
+    [parityKey, record]
+  ]);
+
+  try {
+    const serialized = JSON.stringify(record);
+    localStorage.setItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${specificKey}`, serialized);
+    localStorage.setItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${latestKey}`, serialized);
+    localStorage.setItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${parityKey}`, serialized);
   } catch (e) {
-    // Тихо игнорируем переполнение квоты
+    // Превышение квоты localStorage безопасно игнорируется — полные данные сохранены в IndexedDB
   }
 }
 
 function processAndStoreSemesterBundle(type, name, bundleData) {
   if (!bundleData) return;
   const weeksMap = bundleData.weeks;
+  const idbBatch = [];
+  const key = `${type}:${name}`;
+  const now = Date.now();
+
   if (weeksMap && typeof weeksMap === 'object') {
     for (const [wVal, wData] of Object.entries(weeksMap)) {
       if (!wData || !Array.isArray(wData.days)) continue;
@@ -5069,6 +5513,7 @@ function processAndStoreSemesterBundle(type, name, bundleData) {
         lessonsCount: wData.days.reduce((acc, d) => acc + (d.lessons ? d.lessons.length : 0), 0),
         nowStatus: bundleData.nowStatus,
         days: wData.days,
+        empty: Boolean(wData.empty),
         isCurrentWeek: Boolean(wData.isCurrentWeek),
         availableWeeks: bundleData.availableWeeks,
         selectedWeek: wData.selectedWeek,
@@ -5077,11 +5522,30 @@ function processAndStoreSemesterBundle(type, name, bundleData) {
         isOfflineCopy: true,
         cheatSheet: bundleData.cheatSheet
       };
-      saveEntityScheduleToOfflineStorage(type, name, wVal, singleWeekPayload);
+      const record = { data: singleWeekPayload, savedAt: now };
+      const specificKey = `${key}:${wVal || 'default'}`;
+      const parity = resolveWeekParity(wVal, bundleData.availableWeeks);
+      const parityKey = `${key}:parity:${parity}`;
+
+      offlineEntityKeysSet.add(specificKey);
+      offlineEntityKeysSet.add(parityKey);
+      offlineEntityKeysSet.add(`${key}:latest`);
+      offlineEntityMemMap.set(specificKey, record);
+      offlineEntityMemMap.set(parityKey, record);
+      offlineEntityMemMap.set(`${key}:latest`, record);
+
+      idbBatch.push([specificKey, record], [parityKey, record]);
+      if (wData.isCurrentWeek) {
+        idbBatch.push([`${key}:latest`, record]);
+      }
+    }
+
+    if (idbBatch.length > 0) {
+      idbPutBatch('entities', idbBatch);
     }
 
     if (typeof window !== 'undefined' && 'caches' in window) {
-      caches.open('rgrtu-map-v1.4.7').then(cache => {
+      caches.open('rgrtu-map-v1.5.6').then(cache => {
         for (const [wVal, wData] of Object.entries(weeksMap)) {
           if (!wData || !Array.isArray(wData.days)) continue;
           const targetUrl = `/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&date=${encodeURIComponent(wVal)}`;
@@ -5117,57 +5581,55 @@ function processAndStoreSemesterBundle(type, name, bundleData) {
   saveEntityScheduleToOfflineStorage(type, name, '', bundleData);
 }
 
+function hydrateOfflinePayloadForWeek(parsed, weekDate, isExact) {
+  if (!parsed || !parsed.data) return null;
+  if (isExact) {
+    return {
+      ...parsed.data,
+      isOfflineCopy: !navigator.onLine,
+      isGenuineRealWeek: true
+    };
+  }
+  const adaptedDays = adaptScheduleDaysToTargetMonday(parsed.data.days, weekDate);
+  return {
+    ...parsed.data,
+    days: adaptedDays,
+    selectedWeekDate: weekDate,
+    isOfflineCopy: true,
+    isParityAdapted: true
+  };
+}
+
 function getEntityScheduleFromOfflineStorage(type, name, weekDate) {
   try {
     const key = `${type}:${name}`;
-    const specificKey = `${OFFLINE_SCHEDULE_CACHE_PREFIX}${key}:${weekDate || 'default'}`;
+    const specificKey = `${key}:${weekDate || 'default'}`;
+    const targetParity = resolveWeekParity(weekDate);
+    const parityKey = `${key}:parity:${targetParity}`;
+    const latestKey = `${key}:latest`;
 
-    // 1. Точное совпадение по запрашиваемой неделе (ПОЛНОСТЬЮ АКТУАЛЬНОЕ И ПОДЛИННОЕ РАСПИСАНИЕ)
-    const exactRaw = localStorage.getItem(specificKey);
+    const memExact = offlineEntityMemMap.get(specificKey);
+    if (memExact) return hydrateOfflinePayloadForWeek(memExact, weekDate, true);
+    const exactRaw = localStorage.getItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${specificKey}`);
     if (exactRaw) {
       const parsed = JSON.parse(exactRaw);
-      if (parsed && parsed.data) {
-        return {
-          ...parsed.data,
-          isOfflineCopy: !navigator.onLine,
-          isGenuineRealWeek: true
-        };
-      }
+      if (parsed && parsed.data) return hydrateOfflinePayloadForWeek(parsed, weekDate, true);
     }
 
-    // 2. Если точной недели нет в кэше, находим сохранённую неделю нужной чётности
-    const targetParity = resolveWeekParity(weekDate);
-    const parityKey = `${OFFLINE_SCHEDULE_CACHE_PREFIX}${key}:parity:${targetParity}`;
-    const parityRaw = localStorage.getItem(parityKey);
+    const memParity = offlineEntityMemMap.get(parityKey);
+    if (memParity) return hydrateOfflinePayloadForWeek(memParity, weekDate, false);
+    const parityRaw = localStorage.getItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${parityKey}`);
     if (parityRaw) {
       const parsed = JSON.parse(parityRaw);
-      if (parsed && parsed.data) {
-        const adaptedDays = adaptScheduleDaysToTargetMonday(parsed.data.days, weekDate);
-        return {
-          ...parsed.data,
-          days: adaptedDays,
-          selectedWeekDate: weekDate,
-          isOfflineCopy: true,
-          isParityAdapted: true
-        };
-      }
+      if (parsed && parsed.data) return hydrateOfflinePayloadForWeek(parsed, weekDate, false);
     }
 
-    // 3. Последняя сохранённая неделя
-    const latestKey = `${OFFLINE_SCHEDULE_CACHE_PREFIX}${key}:latest`;
-    const latestRaw = localStorage.getItem(latestKey);
+    const memLatest = offlineEntityMemMap.get(latestKey);
+    if (memLatest) return hydrateOfflinePayloadForWeek(memLatest, weekDate, false);
+    const latestRaw = localStorage.getItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${latestKey}`);
     if (latestRaw) {
       const parsed = JSON.parse(latestRaw);
-      if (parsed && parsed.data) {
-        const adaptedDays = adaptScheduleDaysToTargetMonday(parsed.data.days, weekDate);
-        return {
-          ...parsed.data,
-          days: adaptedDays,
-          selectedWeekDate: weekDate,
-          isOfflineCopy: true,
-          isParityAdapted: true
-        };
-      }
+      if (parsed && parsed.data) return hydrateOfflinePayloadForWeek(parsed, weekDate, false);
     }
     return null;
   } catch (e) {
@@ -5175,49 +5637,468 @@ function getEntityScheduleFromOfflineStorage(type, name, weekDate) {
   }
 }
 
+async function getEntityScheduleFromOfflineStorageAsync(type, name, weekDate) {
+  const syncRes = getEntityScheduleFromOfflineStorage(type, name, weekDate);
+  if (syncRes) return syncRes;
+
+  const key = `${type}:${name}`;
+  const specificKey = `${key}:${weekDate || 'default'}`;
+  const targetParity = resolveWeekParity(weekDate);
+  const parityKey = `${key}:parity:${targetParity}`;
+  const latestKey = `${key}:latest`;
+
+  const exact = await idbGetOne('entities', specificKey);
+  if (exact && exact.data) {
+    offlineEntityMemMap.set(specificKey, exact);
+    return hydrateOfflinePayloadForWeek(exact, weekDate, true);
+  }
+  const parity = await idbGetOne('entities', parityKey);
+  if (parity && parity.data) {
+    offlineEntityMemMap.set(parityKey, parity);
+    return hydrateOfflinePayloadForWeek(parity, weekDate, false);
+  }
+  const latest = await idbGetOne('entities', latestKey);
+  if (latest && latest.data) {
+    offlineEntityMemMap.set(latestKey, latest);
+    return hydrateOfflinePayloadForWeek(latest, weekDate, false);
+  }
+  return null;
+}
+
+function isEntityScheduleDownloadedOffline(type, name, weekDate) {
+  try {
+    if (!type || !name) return false;
+    const key = `${type}:${name}`;
+    const specificKey = `${key}:${weekDate || 'default'}`;
+    const targetParity = resolveWeekParity(weekDate);
+    const parityKey = `${key}:parity:${targetParity}`;
+    const latestKey = `${key}:latest`;
+    if (
+      offlineEntityKeysSet.has(specificKey) ||
+      offlineEntityKeysSet.has(parityKey) ||
+      offlineEntityKeysSet.has(latestKey)
+    ) {
+      return true;
+    }
+    return Boolean(
+      localStorage.getItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${specificKey}`) ||
+      localStorage.getItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${parityKey}`) ||
+      localStorage.getItem(`${OFFLINE_SCHEDULE_CACHE_PREFIX}${latestKey}`)
+    );
+  } catch (e) {
+    return false;
+  }
+}
+
+function refreshOfflineBadgesInPlace() {
+  const showChip = isOfflineModeActive();
+
+  const schedToolbarActions = document.querySelector('#schedule-view .schedule-table-toolbar .schedule-toolbar-actions');
+  let schedChip = document.getElementById('schedule-offline-chip');
+  if (!showChip) {
+    if (schedChip) schedChip.remove();
+  } else if (schedToolbarActions && currentEntityData) {
+    const t = currentEntityData.entityType || currentEntitySchedule?.type || '';
+    const n = currentEntityData.name || currentEntitySchedule?.name || '';
+    const saved = isEntityScheduleDownloadedOffline(t, n, selectedScheduleWeekDate);
+    if (!schedChip) {
+      schedChip = document.createElement('button');
+      schedChip.type = 'button';
+      schedChip.id = 'schedule-offline-chip';
+      schedChip.className = `schedule-offline-chip ${saved ? 'synced' : 'not-saved'}`;
+      schedChip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (schedChip.classList.contains('not-saved') && !schedChip.classList.contains('syncing')) {
+          const curT = currentEntityData?.entityType || currentEntitySchedule?.type || '';
+          const curN = currentEntityData?.name || currentEntitySchedule?.name || '';
+          handleOfflineChipClickForEntity(schedChip, curT, curN, selectedScheduleWeekDate);
+        }
+      });
+      schedToolbarActions.insertBefore(schedChip, schedToolbarActions.firstChild);
+    }
+    if (!schedChip.classList.contains('syncing')) {
+      schedChip.classList.toggle('synced', saved);
+      schedChip.classList.toggle('not-saved', !saved);
+      schedChip.title = saved ? 'Расписание сохранено офлайн' : 'Не сохранено офлайн — нажмите, чтобы скачать';
+      schedChip.setAttribute('aria-label', schedChip.title);
+      schedChip.innerHTML = `<i class="mdi ${saved ? 'mdi-cloud-outline' : 'mdi-cloud-off-outline'}"></i>`;
+    }
+  }
+
+  const roomToolbarActions = document.querySelector('#panel .room-schedule-toolbar .schedule-toolbar-actions');
+  let roomChip = document.getElementById('room-offline-chip');
+  if (!showChip) {
+    if (roomChip) roomChip.remove();
+  } else if (roomToolbarActions && currentRoomPanelId && panelMode === 'room') {
+    const saved = isRoomScheduleCachedOffline(currentRoomPanelId, selectedRoomWeekDate);
+    if (!roomChip) {
+      roomChip = document.createElement('button');
+      roomChip.type = 'button';
+      roomChip.id = 'room-offline-chip';
+      roomChip.className = `schedule-offline-chip ${saved ? 'synced' : 'not-saved'}`;
+      roomChip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (roomChip.classList.contains('not-saved') && !roomChip.classList.contains('syncing') && currentRoomPanelId) {
+          onRoomClick(currentRoomPanelId, { pushHistory: false, forceReload: true });
+        }
+      });
+      roomToolbarActions.insertBefore(roomChip, roomToolbarActions.firstChild);
+    }
+    if (!roomChip.classList.contains('syncing')) {
+      roomChip.classList.toggle('synced', saved);
+      roomChip.classList.toggle('not-saved', !saved);
+      roomChip.title = saved ? 'Расписание сохранено офлайн' : 'Не сохранено офлайн — нажмите, чтобы скачать';
+      roomChip.setAttribute('aria-label', roomChip.title);
+      roomChip.innerHTML = `<i class="mdi ${saved ? 'mdi-cloud-outline' : 'mdi-cloud-off-outline'}"></i>`;
+    }
+  }
+}
+
+function buildMissingEntitySchedulePlaceholder(type, name, weekDate = '') {
+  let meta = {
+    entityType: type,
+    name,
+    shortName: name,
+    fullName: type === 'group' ? `Группа ${name}` : (type === 'classroom' ? `Аудитория ${name}` : name),
+    regalia: '',
+    department: '',
+    faculty: '',
+    facultyCode: ''
+  };
+  if (type === 'group') {
+    const g = (scheduleDirectory.groups || []).find(x => String(x.name || '').toLowerCase() === String(name || '').toLowerCase());
+    if (g) {
+      meta.name = g.name;
+      meta.faculty = g.faculty || '';
+      meta.facultyCode = g.facultyCode || '';
+    }
+  } else if (type === 'lecturer') {
+    const l = (scheduleDirectory.lecturers || []).find(
+      x => String(x.name || '').toLowerCase() === String(name || '').toLowerCase() ||
+           String(x.fullName || '').toLowerCase() === String(name || '').toLowerCase()
+    );
+    if (l) {
+      meta.name = l.name;
+      meta.shortName = l.shortName || l.name;
+      meta.fullName = l.fullName || l.name;
+      meta.regalia = l.regalia || '';
+      meta.department = l.department || '';
+    }
+  } else if (type === 'classroom') {
+    const c = (scheduleDirectory.classrooms || []).find(
+      x => String(x.name || '').toLowerCase() === String(name || '').toLowerCase() ||
+           String(x.shortName || '').toLowerCase() === String(name || '').toLowerCase()
+    );
+    if (c) {
+      meta.name = c.name;
+      meta.shortName = c.shortName || c.name;
+      meta.fullName = c.fullName || `Аудитория ${c.name}`;
+      meta.regalia = `${c.floor != null ? c.floor + ' этаж · ' : ''}${c.buildingName || 'Главный корпус'}`;
+    }
+  }
+  return {
+    ...meta,
+    rooms: [],
+    lessonsCount: 0,
+    days: [],
+    empty: true,
+    missingOffline: isOfflineModeActive(),
+    availableWeeks: availableScheduleWeeks.length > 0 ? availableScheduleWeeks : undefined,
+    selectedWeekDate: weekDate,
+    isOfflineCopy: true
+  };
+}
+
+async function handleOfflineChipClickForEntity(btn, type, name, weekDate) {
+  if (!btn || !type || !name) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    showToast('Нет подключения к сети для скачивания расписания');
+    return;
+  }
+  btn.classList.add('syncing');
+  btn.innerHTML = '<i class="mdi mdi-loading mdi-spin"></i>';
+  try {
+    const bundleUrl = `/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&bundle=1`;
+    const res = await fetch(bundleUrl);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (data.weeks && typeof data.weeks === 'object') {
+      processAndStoreSemesterBundle(type, name, data);
+    } else {
+      saveEntityScheduleToOfflineStorage(type, name, weekDate, data);
+    }
+
+    if (weekDate) {
+      try {
+        const wRes = await fetch(`/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&date=${encodeURIComponent(weekDate)}`);
+        if (wRes.ok) {
+          const wData = await wRes.json();
+          saveEntityScheduleToOfflineStorage(type, name, weekDate, wData);
+          if (currentEntitySchedule && currentEntitySchedule.type === type && currentEntitySchedule.name === name) {
+            currentEntityData = wData;
+          }
+        }
+      } catch (err) {}
+    } else if (currentEntitySchedule && currentEntitySchedule.type === type && currentEntitySchedule.name === name) {
+      currentEntityData = data;
+    }
+
+    renderScheduleWorkspace();
+    showToast('Расписание сохранено для офлайн-доступа');
+    haptic('success');
+  } catch (e) {
+    btn.classList.remove('syncing');
+    btn.innerHTML = '<i class="mdi mdi-cloud-off-outline"></i>';
+    showToast('Не удалось скачать расписание — проверьте подключение');
+    haptic('error');
+  }
+}
+
+async function handleOfflineChipClickForRoom(btn, roomId, isoDate, title, header, descriptionBlock) {
+  const meta = roomsMeta[roomId];
+  if (!btn || !meta || !meta.building || !meta.classroom) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    showToast('Нет подключения к сети для скачивания расписания');
+    return;
+  }
+  btn.classList.add('syncing');
+  btn.innerHTML = '<i class="mdi mdi-loading mdi-spin"></i>';
+  try {
+    const targetIso = isoDate || getDefaultWeekMondayISO();
+    const url = `/api/schedule?building=${encodeURIComponent(meta.building)}&classroom=${encodeURIComponent(meta.classroom)}&date=${encodeURIComponent(targetIso)}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const html = await res.text();
+    const data = parseSchedule(html);
+    saveRoomScheduleToOfflineStorage(roomId, targetIso, html, data);
+
+    const shortName = getRoomScheduleShortName(meta) || meta.classroom;
+    if (shortName) {
+      try {
+        const bRes = await fetch(`/api/entity-schedule?type=classroom&name=${encodeURIComponent(shortName)}&bundle=1`);
+        if (bRes.ok) {
+          const bData = await bRes.json();
+          processAndStoreSemesterBundle('classroom', shortName, bData);
+        }
+      } catch (err) {}
+    }
+
+    const panel = document.getElementById('panel');
+    if (panel && currentRoomPanelId === roomId && panelMode === 'room') {
+      renderSchedule(panel, title, data, header, descriptionBlock, roomId, targetIso);
+    } else {
+      refreshOfflineBadgesInPlace();
+    }
+    showToast('Расписание аудитории сохранено офлайн');
+    haptic('success');
+  } catch (e) {
+    btn.classList.remove('syncing');
+    btn.innerHTML = '<i class="mdi mdi-cloud-off-outline"></i>';
+    showToast('Не удалось скачать расписание аудитории');
+    haptic('error');
+  }
+}
+
+function getDefaultWeekMondayISO() {
+  const today = new Date();
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const shift = today.getDay() === 0 ? 1 : 1 - today.getDay();
+  monday.setDate(today.getDate() + shift);
+  return `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+}
+
+async function storeUniversityOfflineBundleInIDB(bundle) {
+  if (!bundle || typeof bundle !== 'object') return;
+  const weeksList = Array.isArray(bundle.availableWeeks) && bundle.availableWeeks.length > 0
+    ? bundle.availableWeeks
+    : availableScheduleWeeks;
+  if (weeksList.length > 0 && availableScheduleWeeks.length === 0) {
+    availableScheduleWeeks = weeksList;
+  }
+
+  const now = Date.now();
+  const roomEntries = [];
+  if (bundle.rooms && typeof bundle.rooms === 'object') {
+    for (const [roomId, rEntry] of Object.entries(bundle.rooms)) {
+      if (!rEntry || !Array.isArray(rEntry.days)) continue;
+      const iso = rEntry.isoDate || bundle.defaultWeek || '';
+      const payload = { days: rEntry.days, empty: Boolean(rEntry.empty), isoDate: iso, savedAt: now };
+      const k1 = `${roomId}:${iso || 'default'}`;
+      const k2 = `${roomId}:latest`;
+      offlineRoomKeysSet.add(k1);
+      offlineRoomKeysSet.add(k2);
+      offlineRoomMemMap.set(k1, payload);
+      offlineRoomMemMap.set(k2, payload);
+      roomEntries.push([k1, payload], [k2, payload]);
+    }
+  }
+
+  const entityEntries = [];
+  if (bundle.entities && typeof bundle.entities === 'object') {
+    for (const [eKey, eBucket] of Object.entries(bundle.entities)) {
+      if (!eBucket || !eBucket.weeks) continue;
+      const meta = eBucket.meta || {};
+      const firstColon = eKey.indexOf(':');
+      const eType = meta.entityType || (firstColon > 0 ? eKey.slice(0, firstColon) : '');
+      const eName = meta.name || (firstColon > 0 ? eKey.slice(firstColon + 1) : '');
+      if (!eType || !eName) continue;
+
+      for (const [wVal, wData] of Object.entries(eBucket.weeks)) {
+        if (!wData || !Array.isArray(wData.days)) continue;
+        const singleWeekPayload = {
+          entityType: eType,
+          name: eName,
+          shortName: meta.shortName || eName,
+          fullName: meta.fullName || eName,
+          regalia: meta.regalia || '',
+          department: meta.department || '',
+          faculty: meta.faculty || '',
+          facultyCode: meta.facultyCode || '',
+          rooms: meta.rooms || [],
+          lessonsCount: wData.days.reduce((acc, d) => acc + (d.lessons ? d.lessons.length : 0), 0),
+          days: wData.days,
+          empty: Boolean(wData.empty),
+          isCurrentWeek: Boolean(wData.isCurrentWeek),
+          availableWeeks: weeksList,
+          selectedWeekDate: wVal,
+          isGenuineRealWeek: true,
+          isOfflineCopy: true
+        };
+        const record = { data: singleWeekPayload, savedAt: now };
+        const specificKey = `${eType}:${eName}:${wVal}`;
+        const parity = resolveWeekParity(wVal, weeksList);
+        const parityKey = `${eType}:${eName}:parity:${parity}`;
+        const latestKey = `${eType}:${eName}:latest`;
+
+        offlineEntityKeysSet.add(specificKey);
+        offlineEntityKeysSet.add(parityKey);
+        offlineEntityKeysSet.add(latestKey);
+        offlineEntityMemMap.set(specificKey, record);
+        offlineEntityMemMap.set(parityKey, record);
+
+        entityEntries.push([specificKey, record], [parityKey, record]);
+        if (wData.isCurrentWeek || !offlineEntityMemMap.has(latestKey)) {
+          offlineEntityMemMap.set(latestKey, record);
+          entityEntries.push([latestKey, record]);
+        }
+      }
+    }
+  }
+
+  // Записываем батчами в IndexedDB (быстро и без перегрузки UI)
+  const CHUNK = 400;
+  for (let i = 0; i < roomEntries.length; i += CHUNK) {
+    await idbPutBatch('rooms', roomEntries.slice(i, i + CHUNK));
+  }
+  for (let i = 0; i < entityEntries.length; i += CHUNK) {
+    await idbPutBatch('entities', entityEntries.slice(i, i + CHUNK));
+  }
+  refreshOfflineBadgesInPlace();
+}
+
 let isSchedulePrecacheRunning = false;
+let universitySyncFollowupTimer = null;
+
 async function precacheUserScheduleInBackground() {
   if (isSchedulePrecacheRunning) return;
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  if (isManualOfflineMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
   isSchedulePrecacheRunning = true;
 
   try {
-    const targetsToPrecache = [];
+    await initOfflineScheduleDB();
+
+    // 1. Приоритетные расписания пользователя (полный семестр 17 недель)
+    const priorityTargets = [];
     const targetName = (userProfile.targetName || '').trim();
     const role = userProfile.role || 'student';
     if (targetName) {
-      targetsToPrecache.push({ type: role === 'lecturer' ? 'lecturer' : 'group', name: targetName });
+      priorityTargets.push({ type: role === 'lecturer' ? 'lecturer' : 'group', name: targetName });
     }
-
     if (Array.isArray(userProfile.favorites)) {
       for (const fav of userProfile.favorites.slice(0, 4)) {
         const [fType, fName] = String(fav).split(':');
-        if (fType && fName && !targetsToPrecache.some(t => t.type === fType && t.name === fName)) {
-          targetsToPrecache.push({ type: fType, name: fName });
+        if (fType && fName && !priorityTargets.some(t => t.type === fType && t.name === fName)) {
+          priorityTargets.push({ type: fType, name: fName });
         }
       }
     }
 
-    if (targetsToPrecache.length === 0) {
-      targetsToPrecache.push({ type: 'group', name: '546' });
-    }
-
-    for (const target of targetsToPrecache) {
+    for (const target of priorityTargets) {
       try {
-        // Загружаем полный семестр (все 17 недель) одним сжатым запросом (~3-5 КБ)
         const res = await fetch(`/api/entity-schedule?type=${encodeURIComponent(target.type)}&name=${encodeURIComponent(target.name)}&bundle=1`, { priority: 'low' });
         if (res.ok) {
           const data = await res.json();
           processAndStoreSemesterBundle(target.type, target.name, data);
         }
-      } catch (e) {
-        // ignore
-      }
+      } catch (e) {}
     }
+
+    // 2. Загрузка полного сжатого пакета расписаний ВСЕГО вуза (группы, преподаватели, аудитории)
+    try {
+      const bundleRes = await fetch('/api/offline-university-bundle', { priority: 'low' });
+      if (bundleRes.ok) {
+        const bundle = await bundleRes.json();
+        await storeUniversityOfflineBundleInIDB(bundle);
+
+        if (bundle.serverSync && !bundle.serverSync.complete && !isManualOfflineMode() && typeof navigator !== 'undefined' && navigator.onLine) {
+          if (universitySyncFollowupTimer) clearTimeout(universitySyncFollowupTimer);
+          universitySyncFollowupTimer = setTimeout(() => {
+            precacheUserScheduleInBackground();
+          }, 22000);
+        } else {
+          await syncRemainingDirectoryEntitiesInBackground();
+        }
+      }
+    } catch (e) {}
   } catch (e) {
     // ignore
   } finally {
     isSchedulePrecacheRunning = false;
+  }
+}
+
+async function syncRemainingDirectoryEntitiesInBackground() {
+  if (isManualOfflineMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+  const missing = [];
+  for (const g of (scheduleDirectory.groups || [])) {
+    if (g?.name && !isEntityScheduleDownloadedOffline('group', g.name, '')) {
+      missing.push({ type: 'group', name: g.name });
+    }
+  }
+  for (const l of (scheduleDirectory.lecturers || [])) {
+    if (l?.name && !isEntityScheduleDownloadedOffline('lecturer', l.name, '')) {
+      missing.push({ type: 'lecturer', name: l.name });
+    }
+  }
+  for (const c of (scheduleDirectory.classrooms || [])) {
+    const cName = c?.name || c?.shortName;
+    if (cName && !isEntityScheduleDownloadedOffline('classroom', cName, '')) {
+      missing.push({ type: 'classroom', name: cName });
+    }
+  }
+  if (missing.length === 0) return;
+
+  const BATCH = 4;
+  for (let i = 0; i < missing.length; i += BATCH) {
+    if (isManualOfflineMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) break;
+    const chunk = missing.slice(i, i + BATCH);
+    await Promise.all(chunk.map(async (item) => {
+      try {
+        const res = await fetch(`/api/entity-schedule?type=${encodeURIComponent(item.type)}&name=${encodeURIComponent(item.name)}&bundle=1`, { priority: 'low' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.weeks && typeof data.weeks === 'object') {
+            processAndStoreSemesterBundle(item.type, item.name, data);
+          } else {
+            saveEntityScheduleToOfflineStorage(item.type, item.name, '', data);
+          }
+        }
+      } catch (e) {}
+    }));
+    refreshOfflineBadgesInPlace();
+    if (i + BATCH < missing.length) {
+      await new Promise(r => setTimeout(r, 150));
+    }
   }
 }
 
@@ -5227,18 +6108,26 @@ async function selectScheduleEntity(type, name, { switchMobileToDetail = true, w
   if (switchMobileToDetail) scheduleMobileStep = 'detail';
   entityError = null;
 
-  // 1. Моментальная подача из локального хранилища или общего кэша кампуса (0 мс задержки)
+  // 1. Моментальная подача из локального хранилища (память / localStorage / IndexedDB) или кэша кампуса
   const cachedOffline = getEntityScheduleFromOfflineStorage(type, name, weekDate) ||
+                         (await getEntityScheduleFromOfflineStorageAsync(type, name, weekDate)) ||
                          buildEntityScheduleFromCampusCache(type, name, weekDate);
   if (cachedOffline) {
-    currentEntityData = { ...cachedOffline, isOfflineCopy: !navigator.onLine };
+    currentEntityData = { ...cachedOffline, isOfflineCopy: isOfflineModeActive() };
     entityLoading = false;
     updateScheduleURL({ push: false });
     renderScheduleWorkspace();
-    // Если интернета нет, сразу выходим с готовым расписанием
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    // Если включён офлайн-режим (вручную, без интернета или при слабом сигнале), сразу выходим с готовым расписанием
+    if (isOfflineModeActive()) {
       return;
     }
+  } else if (isManualOfflineMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    currentEntityData = buildMissingEntitySchedulePlaceholder(type, name, weekDate);
+    entityLoading = false;
+    entityError = null;
+    updateScheduleURL({ push: false });
+    renderScheduleWorkspace();
+    return;
   } else {
     entityLoading = true;
     updateScheduleURL({ push: false });
@@ -5251,18 +6140,15 @@ async function selectScheduleEntity(type, name, { switchMobileToDetail = true, w
       ? `/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&date=${encodeURIComponent(weekDate)}`
       : `/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&bundle=1`;
 
-    const res = await fetch(apiUrl);
+    const reqStart = Date.now();
+    const res = await fetch(apiUrl, { signal: AbortSignal.timeout(4500) });
     if (!res.ok) throw new Error('Расписание не найдено');
     const data = await res.json();
-
-    if (data.weeks && typeof data.weeks === 'object') {
-      processAndStoreSemesterBundle(type, name, data);
-    } else {
-      saveEntityScheduleToOfflineStorage(type, name, weekDate, data);
-      fetch(`/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&bundle=1`, { priority: 'low' })
-        .then(r => r.ok ? r.json() : null)
-        .then(bData => { if (bData) processAndStoreSemesterBundle(type, name, bData); })
-        .catch(() => {});
+    const elapsed = Date.now() - reqStart;
+    if (elapsed > 2600) {
+      markWeakNetworkSignal();
+    } else if (elapsed < 1200) {
+      clearWeakNetworkSignal();
     }
 
     currentEntityData = data;
@@ -5282,6 +6168,29 @@ async function selectScheduleEntity(type, name, { switchMobileToDetail = true, w
     } else if (data.selectedWeekDate) {
       selectedScheduleWeekDate = data.selectedWeekDate;
     }
+
+    const effectiveWeekForSave = weekDate || selectedScheduleWeekDate;
+    if (data.weeks && typeof data.weeks === 'object') {
+      processAndStoreSemesterBundle(currentEntitySchedule.type, currentEntitySchedule.name, data);
+      if (type !== currentEntitySchedule.type || name !== currentEntitySchedule.name) {
+        processAndStoreSemesterBundle(type, name, data);
+      }
+    } else {
+      saveEntityScheduleToOfflineStorage(currentEntitySchedule.type, currentEntitySchedule.name, effectiveWeekForSave, data);
+      if (type !== currentEntitySchedule.type || name !== currentEntitySchedule.name) {
+        saveEntityScheduleToOfflineStorage(type, name, effectiveWeekForSave, data);
+      }
+      fetch(`/api/entity-schedule?type=${encodeURIComponent(currentEntitySchedule.type)}&name=${encodeURIComponent(currentEntitySchedule.name)}&bundle=1`, { priority: 'low' })
+        .then(r => r.ok ? r.json() : null)
+        .then(bData => {
+          if (bData) {
+            processAndStoreSemesterBundle(currentEntitySchedule.type, currentEntitySchedule.name, bData);
+            refreshOfflineBadgesInPlace();
+          }
+        })
+        .catch(() => {});
+    }
+
     if (!userProfile.recentViews || typeof userProfile.recentViews !== 'object') {
       userProfile.recentViews = {};
     }
@@ -5293,10 +6202,13 @@ async function selectScheduleEntity(type, name, { switchMobileToDetail = true, w
     };
     syncUserProfileToServer({ recentViews: userProfile.recentViews });
     entityLoading = false;
+    entityError = null;
     renderScheduleWorkspace();
     haptic('success');
   } catch (e) {
+    markWeakNetworkSignal();
     const fallback = getEntityScheduleFromOfflineStorage(type, name, weekDate) ||
+                     (await getEntityScheduleFromOfflineStorageAsync(type, name, weekDate)) ||
                      buildEntityScheduleFromCampusCache(type, name, weekDate);
     if (fallback) {
       currentEntityData = { ...fallback, isOfflineCopy: true };
@@ -5305,8 +6217,9 @@ async function selectScheduleEntity(type, name, { switchMobileToDetail = true, w
       renderScheduleWorkspace();
       showToast('Загружено из офлайн-базы расписания РГРТУ');
     } else {
+      currentEntityData = buildMissingEntitySchedulePlaceholder(type, name, weekDate);
       entityLoading = false;
-      entityError = e.message || 'Ошибка загрузки расписания';
+      entityError = null;
       renderScheduleWorkspace();
     }
   }
@@ -5722,17 +6635,23 @@ function renderScheduleMainPane() {
     const isSelected = selectedScheduleWeekDate
       ? w.value === selectedScheduleWeekDate
       : Boolean(w.selected);
-    const isCurrentWeek = String(w.label || '').toLowerCase().includes('текущ');
+    const rawText = String(w.rawLabel || w.label || '');
+    const isCurrentWeek = Boolean(w.isCurrent || w.isDefault) || /текущ/i.test(rawText);
+    const cleanLabel = stripCurrentWeekTag(w.label || w.value) || String(w.value || '');
     return `
       <button type="button" class="schedule-week-option ${isSelected ? 'active' : ''}" data-week-val="${escapeHtml(w.value || '')}">
-        <span>${escapeHtml(w.label || w.value)}</span>
+        <span>${escapeHtml(cleanLabel)}</span>
         ${isCurrentWeek ? '<span class="schedule-week-option-tag">текущая</span>' : ''}
       </button>
     `;
   }).join('');
 
+  const days = data.days || [];
+  const hasEntityLessons = Array.isArray(days) && days.length > 0 && days.some(d => Array.isArray(d.lessons) && d.lessons.length > 0);
+  const isMissingOrEmpty = Boolean(data.missingOffline || data.empty || !hasEntityLessons);
+
   const st = computeClientEntityNowStatus(data);
-  const statusCardHtml = `
+  const statusCardHtml = isMissingOrEmpty ? '' : `
     <div class="now-status ${st.type === 'busy' ? 'busy' : 'free'} schedule-hero-status">
       <div class="now-body">
         <div class="now-top-row">
@@ -5750,15 +6669,23 @@ function renderScheduleMainPane() {
     </div>
   `;
 
-  const days = data.days || [];
-  const tableMode = isClassroom ? 'room' : (isGroup ? 'group' : 'lecturer');
-  const tableHtml = buildWeeklyScheduleTableHtml(days, { mode: tableMode });
+  const entityTypeForCache = data.entityType || currentEntitySchedule?.type || '';
+  const entityNameForCache = data.name || currentEntitySchedule?.name || '';
+  const showOfflineChip = isOfflineModeActive();
+  const isSavedOffline = isEntityScheduleDownloadedOffline(entityTypeForCache, entityNameForCache, selectedScheduleWeekDate);
+  const offlineBadgeHtml = !showOfflineChip
+    ? ''
+    : (isSavedOffline
+        ? `<button type="button" class="schedule-offline-chip synced" id="schedule-offline-chip" title="Расписание сохранено офлайн" aria-label="Расписание сохранено офлайн"><i class="mdi mdi-cloud-outline"></i></button>`
+        : `<button type="button" class="schedule-offline-chip not-saved" id="schedule-offline-chip" title="Не сохранено офлайн — нажмите, чтобы скачать" aria-label="Не сохранено офлайн — нажмите, чтобы скачать"><i class="mdi mdi-cloud-off-outline"></i></button>`);
 
-  const isOfflineMode = (typeof navigator !== 'undefined' && !navigator.onLine) || Boolean(data && data.isOfflineCopy);
-  const isGenuineReal = Boolean(data && data.isGenuineRealWeek);
-  const offlineBadgeHtml = isOfflineMode
-    ? `<span class="schedule-offline-chip active" title="Точное расписание недели из офлайн-памяти"><i class="mdi mdi-cloud-check-outline"></i> Офлайн (${isGenuineReal ? 'сохранено' : 'копия'})</span>`
-    : `<span class="schedule-offline-chip synced" title="Все 17 недель семестра сохранены офлайн со всеми парами, зачётами и консультациями"><i class="mdi mdi-check-circle-outline"></i> Все 17 недель офлайн</span>`;
+  const tableMode = isClassroom ? 'room' : (isGroup ? 'group' : 'lecturer');
+  const emptyScheduleMsg = (data.missingOffline || (showOfflineChip && !isSavedOffline && !hasEntityLessons))
+    ? 'Расписание не сохранено в памяти устройства для работы офлайн'
+    : 'Расписание занятий для выбранного объекта отсутствует';
+  const tableHtml = isMissingOrEmpty
+    ? `<div class="no-schedule-msg">${escapeHtml(emptyScheduleMsg)}</div>`
+    : buildWeeklyScheduleTableHtml(days, { mode: tableMode });
 
   const toolbarHtml = `
     <div class="schedule-table-toolbar">
@@ -5771,11 +6698,13 @@ function renderScheduleMainPane() {
           ${weekOptionsHtml}
         </div>
       </div>
-      <div class="schedule-toolbar-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto">
+      <div class="schedule-toolbar-actions">
         ${offlineBadgeHtml}
-        <button type="button" class="schedule-icon-btn-borderless schedule-export-right" id="schedule-export-png-btn" title="Скачать расписание в PNG" aria-label="Скачать расписание в PNG">
-          ${DOWNLOAD_SVG_ICON}
-        </button>
+        ${!isMissingOrEmpty ? `
+          <button type="button" class="schedule-icon-btn-borderless schedule-export-right" id="schedule-export-png-btn" title="Скачать расписание в PNG" aria-label="Скачать расписание в PNG">
+            ${DOWNLOAD_SVG_ICON}
+          </button>
+        ` : ''}
       </div>
     </div>
   `;
@@ -6457,6 +7386,18 @@ function attachScheduleWorkspaceListeners(view) {
     csBtn.addEventListener('click', openCheatSheetModal);
   }
 
+  const offlineChipBtn = view.querySelector('#schedule-offline-chip');
+  if (offlineChipBtn && currentEntityData) {
+    offlineChipBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (offlineChipBtn.classList.contains('not-saved') && !offlineChipBtn.classList.contains('syncing')) {
+        const t = currentEntityData.entityType || currentEntitySchedule?.type || '';
+        const n = currentEntityData.name || currentEntitySchedule?.name || '';
+        handleOfflineChipClickForEntity(offlineChipBtn, t, n, selectedScheduleWeekDate);
+      }
+    });
+  }
+
   const pngBtn = view.querySelector('#schedule-export-png-btn');
   if (pngBtn) {
     pngBtn.addEventListener('click', exportScheduleToPng);
@@ -6572,7 +7513,7 @@ function attachScheduleWorkspaceListeners(view) {
 
 async function loadGraph() {
   try {
-    const res = await fetch('data/graph.json');
+    const res = await fetch('data/graph.json?v=1.5.6', { cache: 'no-cache' });
     if (!res.ok) throw new Error('graph.json не найден');
     const data = await res.json();
     graph = {
@@ -6692,7 +7633,7 @@ async function fetchSvgCentroid(building, floor, roomId) {
 
   try {
     if (!svgCache[svgUrl]) {
-      const svgText = await fetch(svgUrl).then(r => r.text());
+      const svgText = await fetch(svgUrl, { cache: 'no-cache' }).then(r => r.text());
       svgCache[svgUrl] = svgText;
     }
 
@@ -6814,6 +7755,156 @@ function smoothPath(latlngs, iterations = 2) {
   return pts.map(p => [p.lat, p.lng]);
 }
 
+function computeRouteStages(path) {
+  if (!path || path.length === 0) return [];
+  const rawGroups = [];
+  for (let i = 0; i < path.length; i++) {
+    const nodeId = path[i];
+    const n = graph.nodes[nodeId];
+    if (!n) continue;
+    const prevG = rawGroups[rawGroups.length - 1];
+    if (prevG && prevG.building === n.building && prevG.floor === n.floor) {
+      prevG.nodeIds.push(nodeId);
+    } else {
+      rawGroups.push({ building: n.building, floor: n.floor, nodeIds: [nodeId] });
+    }
+  }
+  if (!rawGroups.length) return [];
+
+  const isGpsFrom = routeState.fromRoomId === '__GPS__';
+  const fromMeta = isGpsFrom ? null : roomsMeta[routeState.fromRoomId];
+  const toMeta = roomsMeta[routeState.toRoomId];
+  const fromTitle = isGpsFrom ? 'Моё местоположение (GPS)' : (fromMeta ? formatRoomName(fromMeta.name) : 'Начальная точка');
+  const toTitle = toMeta ? formatRoomName(toMeta.name) : 'Пункт назначения';
+
+  const meaningfulGroups = [];
+  for (let i = 0; i < rawGroups.length; i++) {
+    const g = rawGroups[i];
+    const isPassThroughStair =
+      i > 0 &&
+      i < rawGroups.length - 1 &&
+      g.nodeIds.length <= 2 &&
+      g.nodeIds.every(nid => graph.nodes[nid]?.type === 'stairs');
+    if (!isPassThroughStair) {
+      meaningfulGroups.push(g);
+    }
+  }
+  if (!meaningfulGroups.length) meaningfulGroups.push(rawGroups[0]);
+
+  const stages = [];
+  for (let i = 0; i < meaningfulGroups.length; i++) {
+    const g = meaningfulGroups[i];
+    const bName = BUILDINGS[g.building]?.name || '';
+    let title = '';
+    let meta = '';
+    if (meaningfulGroups.length === 1) {
+      title = `${fromTitle} → ${toTitle}`;
+      meta = `${g.floor} этаж · весь путь на одном этаже`;
+    } else if (i === 0) {
+      const nextG = meaningfulGroups[i + 1];
+      title = `От «${fromTitle}» к лестнице`;
+      meta = `${g.floor} этаж${bName ? ' · ' + bName : ''} → на ${nextG.floor} эт.`;
+    } else if (i === meaningfulGroups.length - 1) {
+      title = `До «${toTitle}»`;
+      meta = `${g.floor} этаж · финальный участок`;
+    } else {
+      title = `Переход по ${g.floor} этажу`;
+      meta = `${g.floor} этаж · участок между лестницами`;
+    }
+
+    stages.push({
+      kind: 'walk',
+      building: g.building,
+      floor: g.floor,
+      nodeIds: g.nodeIds,
+      title,
+      meta
+    });
+
+    if (i < meaningfulGroups.length - 1) {
+      const nextG = meaningfulGroups[i + 1];
+      const delta = nextG.floor - g.floor;
+      const dirWord = delta > 0 ? 'Поднимитесь по лестнице' : (delta < 0 ? 'Спуститесь по лестнице' : 'Перейдите');
+      const spans = Math.abs(delta);
+      const fromNodeId = g.nodeIds[g.nodeIds.length - 1];
+      const toNodeId = nextG.nodeIds[0];
+      stages.push({
+        kind: 'stairs',
+        building: nextG.building,
+        floor: nextG.floor,
+        fromBuilding: g.building,
+        fromFloor: g.floor,
+        toBuilding: nextG.building,
+        toFloor: nextG.floor,
+        fromNodeId,
+        toNodeId,
+        title: `${dirWord} на ${nextG.floor} этаж`,
+        meta: spans > 1
+          ? `с ${g.floor} на ${nextG.floor} этаж (${spans} марша без остановок)`
+          : `переход с ${g.floor} на ${nextG.floor} этаж`
+      });
+    }
+  }
+  return stages;
+}
+
+function collectPortalsForCurrentFloor(path) {
+  const portals = [];
+  const seen = new Set();
+  const stages = computeRouteStages(path);
+
+  stages.forEach((st, idx) => {
+    if (st.kind !== 'stairs') return;
+    if (st.fromBuilding === currentBuilding && Number(st.fromFloor) === Number(currentFloor) && st.fromNodeId && !seen.has(st.fromNodeId)) {
+      seen.add(st.fromNodeId);
+      portals.push({
+        nodeId: st.fromNodeId,
+        targetBuilding: st.toBuilding,
+        targetFloor: st.toFloor,
+        isForward: true,
+        dirUp: st.toFloor > st.fromFloor,
+        targetStageIdx: Math.min(stages.length - 1, idx + 1)
+      });
+    } else if (st.toBuilding === currentBuilding && Number(st.toFloor) === Number(currentFloor) && st.toNodeId && !seen.has(st.toNodeId)) {
+      seen.add(st.toNodeId);
+      portals.push({
+        nodeId: st.toNodeId,
+        targetBuilding: st.fromBuilding,
+        targetFloor: st.fromFloor,
+        isForward: false,
+        dirUp: st.fromFloor > st.toFloor,
+        targetStageIdx: Math.max(0, idx - 1)
+      });
+    }
+  });
+
+  // Если пользователь сам открыл транзитный этаж с одной точкой лестницы — показываем, куда ведёт лестница
+  for (let i = 0; i < path.length; i++) {
+    const nid = path[i];
+    const n = graph.nodes[nid];
+    if (!n || n.building !== currentBuilding || Number(n.floor) !== Number(currentFloor)) continue;
+    if (seen.has(nid)) continue;
+    if (n.type === 'stairs') {
+      const forwardStage = stages.find(st =>
+        st.kind === 'stairs' &&
+        ((n.floor >= st.fromFloor && n.floor <= st.toFloor) || (n.floor <= st.fromFloor && n.floor >= st.toFloor))
+      );
+      if (forwardStage) {
+        seen.add(nid);
+        portals.push({
+          nodeId: nid,
+          targetBuilding: forwardStage.toBuilding,
+          targetFloor: forwardStage.toFloor,
+          isForward: true,
+          dirUp: forwardStage.toFloor > currentFloor,
+          targetStageIdx: Math.min(stages.length - 1, stages.indexOf(forwardStage) + 1)
+        });
+      }
+    }
+  }
+  return portals;
+}
+
 function drawRoute(path) {
   if (!routeLayer) return;
   routeLayer.clearLayers();
@@ -6823,7 +7914,7 @@ function drawRoute(path) {
   const routeColor = getComputedStyle(document.documentElement).getPropertyValue('--route-color').trim() || '#22c55e';
   const startColor = getComputedStyle(document.documentElement).getPropertyValue('--route-start').trim() || '#22c55e';
   const endColor = getComputedStyle(document.documentElement).getPropertyValue('--route-end').trim() || '#ef4444';
-  const stairColor = '#a855f7';
+  const stairColor = '#7c3aed';
 
   let currentSegment = [];
   const allSegments = [];
@@ -6833,7 +7924,7 @@ function drawRoute(path) {
     const n = graph.nodes[nodeId];
     if (!n) continue;
 
-    if (n.building === currentBuilding && n.floor === currentFloor) {
+    if (n.building === currentBuilding && Number(n.floor) === Number(currentFloor)) {
       currentSegment.push({ id: nodeId, latlng: [H - n.y, n.x], node: n });
     } else {
       if (currentSegment.length > 0) {
@@ -6850,7 +7941,11 @@ function drawRoute(path) {
     const smooth = smoothPath(latlngs, 2);
     L.polyline(smooth, {
       pane: 'routePane',
-      color: routeColor, weight: 3, opacity: 0.92, lineCap: 'round', lineJoin: 'round'
+      color: routeColor, weight: 4.5, opacity: 0.92, lineCap: 'round', lineJoin: 'round'
+    }).addTo(routeLayer);
+    L.polyline(smooth, {
+      pane: 'routePane',
+      color: '#ffffff', weight: 2, opacity: 0.72, dashArray: '6, 12', className: 'route-flow-anim', lineCap: 'round'
     }).addTo(routeLayer);
   });
 
@@ -6859,53 +7954,75 @@ function drawRoute(path) {
     : roomsMeta[routeState.fromRoomId];
   const toMeta = roomsMeta[routeState.toRoomId];
 
-  if (fromMeta && fromMeta.building === currentBuilding && fromMeta.floor === currentFloor) {
+  if (fromMeta && fromMeta.building === currentBuilding && Number(fromMeta.floor) === Number(currentFloor)) {
     const startNode = graph.nodes[path[0]];
-    if (startNode && startNode.building === currentBuilding && startNode.floor === currentFloor) {
+    if (startNode && startNode.building === currentBuilding && Number(startNode.floor) === Number(currentFloor)) {
       const centroid = fromMeta.isGps
         ? (gpsState.snapped || gpsState.lastSvgPos)
         : getShapeCentroidSvg(routeState.fromRoomId);
       if (centroid) {
         L.polyline([[H - centroid.y, centroid.x], [H - startNode.y, startNode.x]], {
-          pane: 'routePane', color: startColor, weight: 2, dashArray: '4, 4', opacity: 0.82
+          pane: 'routePane', color: startColor, weight: 2.5, dashArray: '4, 4', opacity: 0.85
         }).addTo(routeLayer);
 
         L.circleMarker([H - centroid.y, centroid.x], {
-          pane: 'routePane', radius: 6, color: '#ffffff', weight: 2, fillColor: startColor, fillOpacity: 1
+          pane: 'routePane', radius: 6.5, color: '#ffffff', weight: 2.5, fillColor: startColor, fillOpacity: 1
         }).addTo(routeLayer);
       }
     }
   }
 
-  if (toMeta && toMeta.building === currentBuilding && toMeta.floor === currentFloor) {
+  if (toMeta && toMeta.building === currentBuilding && Number(toMeta.floor) === Number(currentFloor)) {
     const endNode = graph.nodes[path[path.length - 1]];
-    if (endNode && endNode.building === currentBuilding && endNode.floor === currentFloor) {
+    if (endNode && endNode.building === currentBuilding && Number(endNode.floor) === Number(currentFloor)) {
       const centroid = getShapeCentroidSvg(routeState.toRoomId);
       if (centroid) {
         L.polyline([[H - centroid.y, centroid.x], [H - endNode.y, endNode.x]], {
-          pane: 'routePane', color: endColor, weight: 2, dashArray: '4, 4', opacity: 0.82
+          pane: 'routePane', color: endColor, weight: 2.5, dashArray: '4, 4', opacity: 0.85
         }).addTo(routeLayer);
 
         L.circleMarker([H - centroid.y, centroid.x], {
-          pane: 'routePane', radius: 6, color: '#ffffff', weight: 2, fillColor: endColor, fillOpacity: 1
+          pane: 'routePane', radius: 6.5, color: '#ffffff', weight: 2.5, fillColor: endColor, fillOpacity: 1
         }).addTo(routeLayer);
       }
     }
   }
 
-  path.forEach(id => {
-    const node = graph.nodes[id];
-    if (node && node.type === 'stairs' && node.building === currentBuilding && node.floor === currentFloor) {
-      const isTransition = path.some(otherId => {
-        const other = graph.nodes[otherId];
-        return other && other.type === 'stairs' && other.floor !== currentFloor;
-      });
-      if (isTransition) {
-        L.circleMarker([H - node.y, node.x], {
-          pane: 'routePane', radius: 5.5, color: '#fff', weight: 2, fillColor: stairColor, fillOpacity: 1
-        }).addTo(routeLayer);
+  // Интерактивные порталы лестниц (вместо непонятной фиолетовой точки)
+  const portals = collectPortalsForCurrentFloor(path);
+  portals.forEach(portal => {
+    const node = graph.nodes[portal.nodeId];
+    if (!node) return;
+    const latlng = [H - node.y, node.x];
+
+    L.circleMarker(latlng, {
+      pane: 'routePane', radius: 6.5, color: '#ffffff', weight: 2.5, fillColor: stairColor, fillOpacity: 1
+    }).addTo(routeLayer);
+
+    const arrowIcon = portal.dirUp ? 'mdi-arrow-up-bold' : 'mdi-arrow-down-bold';
+    const badgeLabel = portal.isForward
+      ? `На ${portal.targetFloor} эт.`
+      : `Обратно: ${portal.targetFloor} эт.`;
+
+    const portalMarker = L.marker(latlng, {
+      pane: 'poiPane',
+      icon: L.divIcon({
+        className: 'route-portal-wrap',
+        html: `<button type="button" class="route-portal-badge" title="Переключиться на ${portal.targetFloor} этаж"><i class="mdi ${arrowIcon}"></i><span>${escapeHtml(badgeLabel)}</span></button>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      })
+    });
+
+    portalMarker.on('click', async (e) => {
+      L.DomEvent.stopPropagation(e);
+      activeRouteStageIdx = portal.targetStageIdx;
+      await showFloor(portal.targetBuilding, portal.targetFloor);
+      if (panelMode === 'route' && routeState.path) {
+        renderRoutePanel();
       }
-    }
+    });
+    portalMarker.addTo(routeLayer);
   });
 }
 
@@ -6915,7 +8032,10 @@ function redrawRoute() {
 
 function clearRoute() {
   routeState = { fromRoomId: null, toRoomId: null, path: null };
+  activeRouteStageIdx = 0;
+  routeViewMode = 'stages';
   if (routeLayer) routeLayer.clearLayers();
+  if (typeof closeRouteStack3d === 'function') closeRouteStack3d();
   refreshRoutePickHighlight();
 }
 
@@ -7034,11 +8154,19 @@ function renderRoutePanel() {
   const toValue = toMeta ? formatRoomName(toMeta.name) : '';
 
   const shareIconHtml = `<i class="mdi mdi-share share-icon" id="route-share-btn" title="Поделиться ссылкой на маршрут"></i>`;
+  const switcherHtml = routeState.path ? `
+    <div class="route-view-switcher" role="tablist" aria-label="Перспектива маршрута">
+      <button type="button" class="route-view-btn ${routeViewMode === 'stages' ? 'active' : ''}" data-route-view="stages">2D</button>
+      <button type="button" class="route-view-btn ${routeViewMode === 'stack3d' ? 'active' : ''}" data-route-view="stack3d">2.5D</button>
+    </div>
+  ` : '';
   const header = `
-    <div class="panel-header">
-      <button class="close" onclick="closeRoutePanel()" title="Закрыть и сбросить маршрут">✕</button>
-      <div class="panel-crumbs">${BUILDINGS[currentBuilding]?.name || ''} · ${currentFloor} этаж</div>
+    <div class="panel-header route-panel-header">
       <h2>Маршрут${shareIconHtml}</h2>
+      <div class="route-header-actions">
+        ${switcherHtml}
+        <button class="close" onclick="closeRoutePanel()" title="Закрыть и сбросить маршрут">✕</button>
+      </div>
     </div>
   `;
 
@@ -7108,11 +8236,37 @@ function renderRoutePanel() {
 
   panel.querySelectorAll('.step-floor-link').forEach(btn => {
     btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const target = e.currentTarget;
       const b = target.dataset.building;
       const f = parseInt(target.dataset.floor, 10);
       if (b && !isNaN(f)) {
+        closeRouteStack3d();
         showFloor(b, f);
+      }
+    });
+  });
+
+  panel.querySelectorAll('.route-view-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.routeView;
+      if (!mode || mode === routeViewMode) return;
+      routeViewMode = mode;
+      if (mode === 'stack3d' && routeState.path) {
+        openRouteStack3d(routeState.path);
+      } else {
+        closeRouteStack3d();
+      }
+      renderRoutePanel();
+    });
+  });
+
+  panel.querySelectorAll('.route-step.is-stage[data-stage-idx]').forEach(item => {
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('.step-floor-link')) return;
+      const idx = parseInt(item.dataset.stageIdx, 10);
+      if (!isNaN(idx)) {
+        goToRouteStage(idx);
       }
     });
   });
@@ -7308,9 +8462,30 @@ async function onBuildRouteClick() {
     return;
   }
 
+  const visitedFloorKeys = new Set();
+  for (const nid of path) {
+    const n = graph.nodes[nid];
+    if (n) visitedFloorKeys.add(`${n.building}:${n.floor}`);
+  }
+  const isMultiFloorRoute = visitedFloorKeys.size > 1;
+
   routeState.path = path;
+  activeRouteStageIdx = 0;
+  routeViewMode = isMultiFloorRoute ? 'stack3d' : 'stages';
   drawRoute(path);
+  if (routeViewMode === 'stack3d') {
+    openRouteStack3d(path);
+  } else {
+    closeRouteStack3d();
+  }
   renderRoutePanel();
+  if (window.innerWidth <= 768) {
+    panel.classList.remove('mobile-expanded');
+    panel.classList.add('mobile-minimized');
+    smoothInvalidateSize(260);
+  } else {
+    collapseFreePanel();
+  }
   haptic('success');
 }
 
@@ -7361,106 +8536,374 @@ function calculateRouteMetricsClient(path) {
   return { meters, seconds, timeText, stairsCount: stairsTransitions, floorsVisited, calories, calorieJoke };
 }
 
-function renderRouteResult(path) {
-  const metrics = calculateRouteMetricsClient(path);
+async function goToRouteStage(targetIdx) {
+  if (!routeState.path) return;
+  const stages = computeRouteStages(routeState.path);
+  if (!stages.length) return;
+  const clamped = Math.max(0, Math.min(stages.length - 1, targetIdx));
+  activeRouteStageIdx = clamped;
+  const stage = stages[clamped];
 
-  let currentFloorGroup = [];
-  const floorGroups = [];
+  closeRouteStack3d();
 
-  for (let i = 0; i < path.length; i++) {
-    const nodeId = path[i];
-    const n = graph.nodes[nodeId];
-    if (!n) continue;
+  if (stage.building !== currentBuilding || Number(stage.floor) !== Number(currentFloor)) {
+    await showFloor(stage.building, stage.floor);
+  }
 
-    if (currentFloorGroup.length === 0) {
-      currentFloorGroup.push({ id: nodeId, node: n, index: i });
-    } else {
-      const lastItem = currentFloorGroup[currentFloorGroup.length - 1];
-      if (lastItem.node.floor === n.floor && lastItem.node.building === n.building) {
-        currentFloorGroup.push({ id: nodeId, node: n, index: i });
-      } else {
-        floorGroups.push(currentFloorGroup);
-        currentFloorGroup = [{ id: nodeId, node: n, index: i }];
+  const { H } = currentSvgViewBox;
+  if (map && H) {
+    if (stage.kind === 'walk' && Array.isArray(stage.nodeIds) && stage.nodeIds.length > 0) {
+      const pts = stage.nodeIds
+        .map(nid => graph.nodes[nid])
+        .filter(Boolean)
+        .map(n => L.latLng(H - n.y, n.x));
+      if (pts.length > 1) {
+        map.flyToBounds(L.latLngBounds(pts), { padding: [70, 70], maxZoom: 1.5, duration: 0.45 });
+      } else if (pts.length === 1) {
+        map.flyTo(pts[0], Math.max(map.getZoom(), 0.5), { duration: 0.45 });
+      }
+    } else if (stage.kind === 'stairs') {
+      const targetNode = graph.nodes[stage.toNodeId] || graph.nodes[stage.fromNodeId];
+      if (targetNode) {
+        map.flyTo(L.latLng(H - targetNode.y, targetNode.x), Math.max(map.getZoom(), 0.75), { duration: 0.45 });
       }
     }
   }
-  if (currentFloorGroup.length > 0) floorGroups.push(currentFloorGroup);
 
-  const isGpsFrom = routeState.fromRoomId === '__GPS__';
-  const fromMeta = isGpsFrom ? null : roomsMeta[routeState.fromRoomId];
-  const toMeta = roomsMeta[routeState.toRoomId];
-  const fromTitle = isGpsFrom ? '📍 Моё местоположение (GPS)' : (fromMeta ? formatRoomName(fromMeta.name) : 'Начальная точка');
-  const toTitle = toMeta ? formatRoomName(toMeta.name) : 'Конечная точка';
-  const fromFloor = isGpsFrom ? (gpsState.floor ?? currentFloor) : (fromMeta?.floor ?? floorGroups[0]?.[0]?.node?.floor ?? currentFloor);
-  const toFloor = toMeta?.floor ?? floorGroups[floorGroups.length - 1]?.[0]?.node?.floor ?? currentFloor;
+  renderRoutePanel();
+}
 
-  let milestonesHtml = `
-    <li class="route-step route-milestone start">
-      <span class="step-num start-dot">A</span>
-      <div class="step-body">
-        <div class="step-title">${escapeHtml(fromTitle)}</div>
-        <div class="step-meta">${fromFloor} этаж · старт маршрута</div>
+function closeRouteStack3d() {
+  routeStackState.open = false;
+  const overlay = document.getElementById('route-stack-overlay');
+  if (overlay) {
+    overlay.classList.add('hidden');
+    overlay.setAttribute('aria-hidden', 'true');
+  }
+}
+
+async function openRouteStack3d(path) {
+  const overlay = document.getElementById('route-stack-overlay');
+  if (!overlay || !path || !path.length) return;
+
+  routeStackState.open = true;
+  overlay.classList.remove('hidden');
+  overlay.setAttribute('aria-hidden', 'false');
+  overlay.innerHTML = `<div style="margin:auto;color:var(--text-muted);font-weight:600;font-size:13px">Собираем 2.5D-стек этажей…</div>`;
+
+  // Собираем все посещённые этажи маршрута и сортируем снизу вверх
+  const floorMap = new Map();
+  for (let i = 0; i < path.length; i++) {
+    const n = graph.nodes[path[i]];
+    if (!n) continue;
+    const key = `${n.building}:${n.floor}`;
+    if (!floorMap.has(key)) {
+      floorMap.set(key, { building: n.building, floor: Number(n.floor), segments: [], allNodes: [] });
+    }
+    floorMap.get(key).allNodes.push(n);
+  }
+
+  let curSeg = null;
+  for (let i = 0; i < path.length; i++) {
+    const n = graph.nodes[path[i]];
+    if (!n) continue;
+    const key = `${n.building}:${n.floor}`;
+    if (!curSeg || curSeg.key !== key) {
+      curSeg = { key, nodes: [n] };
+      floorMap.get(key).segments.push(curSeg.nodes);
+    } else {
+      curSeg.nodes.push(n);
+    }
+  }
+
+  const floorEntries = Array.from(floorMap.values()).sort((a, b) => a.floor - b.floor);
+  if (!floorEntries.length) {
+    closeRouteStack3d();
+    return;
+  }
+
+  // Загружаем SVG для каждого посещённого этажа
+  const svgEntries = await Promise.all(floorEntries.map(async (entry) => {
+    const svgUrl = BUILDINGS[entry.building]?.floors?.[entry.floor];
+    let svgText = '';
+    let W = 2374;
+    let H = 790;
+    if (svgUrl) {
+      try {
+        if (!svgCache[svgUrl]) {
+          svgCache[svgUrl] = await fetch(svgUrl, { cache: 'no-cache' }).then(r => r.text());
+        }
+        svgText = svgCache[svgUrl];
+        const mVb = svgText.match(/viewBox=["']([^"']+)["']/i);
+        if (mVb) {
+          const parts = mVb[1].trim().split(/\s+/).map(Number);
+          if (parts.length >= 4 && parts[2] > 0 && parts[3] > 0) {
+            W = parts[2];
+            H = parts[3];
+          }
+        }
+      } catch (e) {}
+    }
+    const sanitizedSvg = svgText
+      ? svgText.replace(/\bid="([^"]+)"/g, `data-stack-id="${entry.building}_${entry.floor}_$1"`)
+      : '';
+    return { ...entry, svgUrl, sanitizedSvg, W, H };
+  }));
+
+  if (!routeStackState.open) return;
+
+  const baseW = window.innerWidth <= 768 ? 330 : 620;
+  const maxRatio = Math.max(...svgEntries.map(e => e.H / e.W));
+  const planeH = Math.max(150, Math.round(baseW * maxRatio));
+  const spacing = window.innerWidth <= 768 ? 78 : 112;
+  routeStackState.spacing = spacing;
+
+  const stages = computeRouteStages(path);
+  const startNode = graph.nodes[path[0]];
+  const endNode = graph.nodes[path[path.length - 1]];
+
+  const nFloors = svgEntries.length;
+  const floorZByKey = new Map();
+  svgEntries.forEach((e, idx) => {
+    floorZByKey.set(`${e.building}:${e.floor}`, (idx - (nFloors - 1) / 2) * spacing);
+  });
+
+  const planesHtml = svgEntries.map((entry, idx) => {
+    const key = `${entry.building}:${entry.floor}`;
+    const zOff = floorZByKey.get(key) || 0;
+
+    const segPathsHtml = entry.segments
+      .filter(seg => seg.length >= 2)
+      .map(seg => {
+        const pts = seg.map(n => `${n.x},${n.y}`).join(' ');
+        return `
+          <polyline points="${pts}" fill="none" stroke="#22c55e" stroke-width="4.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>
+          <polyline points="${pts}" fill="none" stroke="#ffffff" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-dasharray="7 7" stroke-linecap="round" class="route-flow-anim"/>
+        `;
+      }).join('');
+
+    const stairDotsHtml = entry.allNodes
+      .filter(n => n.type === 'stairs')
+      .map(n => `<circle cx="${n.x}" cy="${n.y}" r="12" fill="#7c3aed" stroke="#ffffff" stroke-width="3.5"/>`)
+      .join('');
+
+    const svgScale = Math.min(baseW / entry.W, planeH / entry.H);
+    const svgOx = (baseW - entry.W * svgScale) / 2;
+    const svgOy = (planeH - entry.H * svgScale) / 2;
+
+    let endMarkersHtml = '';
+    let pins3dHtml = '';
+    if (startNode && startNode.building === entry.building && Number(startNode.floor) === Number(entry.floor)) {
+      endMarkersHtml += `<circle cx="${startNode.x}" cy="${startNode.y}" r="18" fill="#16a34a" stroke="#ffffff" stroke-width="5"/>`;
+      const sx = svgOx + startNode.x * svgScale;
+      const sy = svgOy + startNode.y * svgScale;
+      pins3dHtml += `
+        <div class="route-stack-pin" style="left:${sx.toFixed(1)}px;top:${sy.toFixed(1)}px;transform:translateZ(2px);">
+          <div class="route-stack-pin-stem is-start" style="transform:translateZ(10px) rotateX(90deg) rotateY(${-routeStackState.rotZ}deg);"></div>
+          <div class="route-stack-pin-billboard is-start" style="transform:translateZ(20px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(-50%, -100%);">Отсюда</div>
+        </div>
+      `;
+    }
+    if (endNode && endNode.building === entry.building && Number(endNode.floor) === Number(entry.floor)) {
+      endMarkersHtml += `<circle cx="${endNode.x}" cy="${endNode.y}" r="18" fill="#dc2626" stroke="#ffffff" stroke-width="5"/>`;
+      const ex = svgOx + endNode.x * svgScale;
+      const ey = svgOy + endNode.y * svgScale;
+      pins3dHtml += `
+        <div class="route-stack-pin" style="left:${ex.toFixed(1)}px;top:${ey.toFixed(1)}px;transform:translateZ(2px);">
+          <div class="route-stack-pin-stem is-end" style="transform:translateZ(10px) rotateX(90deg) rotateY(${-routeStackState.rotZ}deg);"></div>
+          <div class="route-stack-pin-billboard is-end" style="transform:translateZ(20px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(-50%, -100%);">Сюда</div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="route-stack-plane"
+           data-stack-building="${escapeHtml(entry.building)}"
+           data-stack-floor="${entry.floor}"
+           style="width:${baseW}px;height:${planeH}px;transform:translateZ(${zOff}px);"
+           title="Нажмите, чтобы открыть ${entry.floor} этаж в 2D">
+        <div class="route-stack-floor-tag">
+          ${entry.floor} этаж
+        </div>
+        <div class="route-stack-plane-svg">${entry.sanitizedSvg}</div>
+        <svg class="route-stack-route-svg" viewBox="0 0 ${entry.W} ${entry.H}" preserveAspectRatio="xMidYMid meet">
+          ${segPathsHtml}
+          ${stairDotsHtml}
+          ${endMarkersHtml}
+        </svg>
+        ${pins3dHtml}
       </div>
-      ${fromFloor !== currentFloor ? `
-        <button type="button" class="step-floor-link" data-building="${escapeHtml(fromMeta?.building || currentBuilding)}" data-floor="${fromFloor}">
-          ${fromFloor} эт.
-        </button>
-      ` : ''}
-    </li>
+    `;
+  }).join('');
+
+  // Вертикальные 3D-шахты лестничных переходов между этажами
+  const shaftsHtml = stages
+    .filter(st => st.kind === 'stairs')
+    .map(st => {
+      const fromN = graph.nodes[st.fromNodeId];
+      const toN = graph.nodes[st.toNodeId];
+      if (!fromN || !toN) return '';
+      const entryA = svgEntries.find(e => e.building === st.fromBuilding && e.floor === st.fromFloor);
+      const entryB = svgEntries.find(e => e.building === st.toBuilding && e.floor === st.toFloor);
+      if (!entryA || !entryB) return '';
+      const zA = floorZByKey.get(`${st.fromBuilding}:${st.fromFloor}`) ?? 0;
+      const zB = floorZByKey.get(`${st.toBuilding}:${st.toFloor}`) ?? 0;
+      const dz = Math.abs(zB - zA);
+      if (dz < 2) return '';
+      const zMid = (zA + zB) / 2;
+      const px = ((fromN.x + toN.x) / 2 / entryA.W) * baseW;
+      const py = ((fromN.y + toN.y) / 2 / entryA.H) * planeH;
+      const dirClass = Number(st.toFloor) < Number(st.fromFloor) ? 'is-down' : 'is-up';
+      return `
+        <div class="route-stack-shaft-bar ${dirClass}"
+             data-px="${px.toFixed(1)}" data-py="${py.toFixed(1)}" data-zmid="${zMid.toFixed(1)}" data-dz="${dz.toFixed(1)}"
+             style="left:${px.toFixed(1)}px;top:${py.toFixed(1)}px;height:${dz.toFixed(1)}px;margin-top:${(-dz / 2).toFixed(1)}px;transform:translateZ(${zMid.toFixed(1)}px) rotateX(90deg) rotateY(${-routeStackState.rotZ}deg);">
+        </div>
+      `;
+    }).join('');
+
+  overlay.innerHTML = `
+    <div class="route-stack-viewport" id="route-stack-viewport">
+      <div class="route-stack-stage" id="route-stack-stage" style="width:${baseW}px;height:${planeH}px;">
+        ${planesHtml}
+        ${shaftsHtml}
+      </div>
+    </div>
   `;
 
-  floorGroups.forEach((group, groupIdx) => {
-    if (groupIdx > 0) {
-      const prevNode = floorGroups[groupIdx - 1][floorGroups[groupIdx - 1].length - 1].node;
-      const currNode = group[0].node;
-      const dir = currNode.floor > prevNode.floor ? 'Поднимитесь по лестнице' : 'Спуститесь по лестнице';
+  const stageEl = overlay.querySelector('#route-stack-stage');
+  const viewportEl = overlay.querySelector('#route-stack-viewport');
+  const applyStageTransform = () => {
+    if (!stageEl) return;
+    stageEl.style.transform = `scale(${routeStackState.zoom}) rotateX(${routeStackState.rotX}deg) rotateZ(${routeStackState.rotZ}deg)`;
+    stageEl.querySelectorAll('.route-stack-shaft-bar').forEach(bar => {
+      const zMid = bar.dataset.zmid || '0';
+      bar.style.transform = `translateZ(${zMid}px) rotateX(90deg) rotateY(${-routeStackState.rotZ}deg)`;
+    });
+    stageEl.querySelectorAll('.route-stack-pin-stem').forEach(stem => {
+      stem.style.transform = `translateZ(10px) rotateX(90deg) rotateY(${-routeStackState.rotZ}deg)`;
+    });
+    stageEl.querySelectorAll('.route-stack-pin-billboard').forEach(bb => {
+      bb.style.transform = `translateZ(20px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(-50%, -100%)`;
+    });
+  };
+  applyStageTransform();
 
-      milestonesHtml += `
-        <li class="route-step route-milestone stairs">
-          <span class="step-num stairs-dot">↕</span>
+  let dragActive = false;
+  let dragMoved = false;
+  let startX = 0;
+  let startY = 0;
+  let baseRotX = routeStackState.rotX;
+  let baseRotZ = routeStackState.rotZ;
+
+  if (viewportEl) {
+    viewportEl.addEventListener('pointerdown', (e) => {
+      dragActive = true;
+      dragMoved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      baseRotX = routeStackState.rotX;
+      baseRotZ = routeStackState.rotZ;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragActive || !routeStackState.open) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) > 5) dragMoved = true;
+      routeStackState.rotZ = Math.round(baseRotZ - dx * 0.35);
+      routeStackState.rotX = Math.max(20, Math.min(78, Math.round(baseRotX - dy * 0.28)));
+      applyStageTransform();
+    });
+    window.addEventListener('pointerup', () => {
+      dragActive = false;
+    });
+    viewportEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -0.08 : 0.08;
+      routeStackState.zoom = Math.max(0.55, Math.min(1.85, Number((routeStackState.zoom + delta).toFixed(2))));
+      applyStageTransform();
+    }, { passive: false });
+  }
+
+  overlay.querySelectorAll('.route-stack-plane').forEach(plane => {
+    plane.addEventListener('click', async () => {
+      if (dragMoved) return;
+      const b = plane.dataset.stackBuilding;
+      const f = parseInt(plane.dataset.stackFloor, 10);
+      if (!b || isNaN(f)) return;
+      routeViewMode = 'stages';
+      const walkStageIdx = stages.findIndex(s => s.kind === 'walk' && s.building === b && Number(s.floor) === f);
+      if (walkStageIdx !== -1) activeRouteStageIdx = walkStageIdx;
+      closeRouteStack3d();
+      await showFloor(b, f);
+      renderRoutePanel();
+    });
+  });
+}
+
+function renderRouteResult(path) {
+  const metrics = calculateRouteMetricsClient(path);
+  const stages = computeRouteStages(path);
+  if (activeRouteStageIdx >= stages.length) activeRouteStageIdx = 0;
+
+  const stepsHtml = stages.map((st, idx) => {
+    const isActive = routeViewMode === 'stages' && idx === activeRouteStageIdx;
+    const isStart = idx === 0 && st.kind === 'walk';
+    const isFinish = idx === stages.length - 1 && st.kind === 'walk';
+
+    if (st.kind === 'stairs') {
+      return `
+        <li class="route-step route-milestone stairs is-stage is-stair-stage ${isActive ? 'active-stage' : ''}" data-stage-idx="${idx}">
+          <span class="step-num stairs-dot">${st.toFloor > st.fromFloor ? '↑' : '↓'}</span>
           <div class="step-body">
-            <div class="step-title">${dir} на ${currNode.floor} этаж</div>
-            <div class="step-meta">переход с ${prevNode.floor} на ${currNode.floor} этаж</div>
+            <div class="step-title">${escapeHtml(st.title)}</div>
+            <div class="step-meta">${escapeHtml(st.meta)}</div>
           </div>
-          <button type="button" class="step-floor-link" data-building="${escapeHtml(currNode.building)}" data-floor="${currNode.floor}">
-            Показать ${currNode.floor} эт.
+          <button type="button" class="step-floor-link" data-building="${escapeHtml(st.toBuilding)}" data-floor="${st.toFloor}">
+            ${st.toFloor} эт.
           </button>
         </li>
       `;
     }
-  });
 
-  milestonesHtml += `
-    <li class="route-step route-milestone finish">
-      <span class="step-num finish-dot">B</span>
-      <div class="step-body">
-        <div class="step-title">${escapeHtml(toTitle)}</div>
-        <div class="step-meta">${toFloor} этаж · пункт назначения</div>
-      </div>
-      ${toFloor !== currentFloor ? `
-        <button type="button" class="step-floor-link" data-building="${escapeHtml(toMeta?.building || currentBuilding)}" data-floor="${toFloor}">
-          ${toFloor} эт.
-        </button>
-      ` : ''}
-    </li>
-  `;
+    const dotClass = isFinish && !isStart ? 'finish-dot' : (isStart ? 'start-dot' : '');
+    const dotText = isFinish && !isStart ? 'B' : (isStart ? 'A' : String(idx + 1));
+    const itemClass = isFinish && !isStart ? 'route-milestone finish' : (isStart ? 'route-milestone start' : '');
+    const needFloorBtn = Number(st.floor) !== Number(currentFloor) || st.building !== currentBuilding;
+
+    return `
+      <li class="route-step ${itemClass} is-stage ${isActive ? 'active-stage' : ''}" data-stage-idx="${idx}">
+        <span class="step-num ${dotClass}">${dotText}</span>
+        <div class="step-body">
+          <div class="step-title">${escapeHtml(st.title)}</div>
+          <div class="step-meta">${escapeHtml(st.meta)}</div>
+        </div>
+        ${needFloorBtn ? `
+          <button type="button" class="step-floor-link" data-building="${escapeHtml(st.building)}" data-floor="${st.floor}">
+            ${st.floor} эт.
+          </button>
+        ` : ''}
+      </li>
+    `;
+  }).join('');
+
+  const compactTime = String(metrics.timeText || '').replace(/\s+/g, '');
 
   return `
     <div class="route-summary">
       <div class="metric">
-        <span class="metric-value">~${metrics.meters} м</span>
-        <span class="metric-label">расстояние</span>
+        <span class="metric-value">~${metrics.meters}м</span>
       </div>
+      <span class="route-summary-sep" aria-hidden="true"></span>
       <div class="metric">
-        <span class="metric-value">${metrics.timeText}</span>
-        <span class="metric-label">пешком${metrics.stairsCount > 0 ? ' (с лестницей)' : ''}</span>
+        <span class="metric-value is-time">${compactTime}</span>
       </div>
+      <span class="route-summary-sep" aria-hidden="true"></span>
       <div class="metric" title="${escapeHtml(metrics.calorieJoke)}">
-        <span class="metric-value" style="color:#f97316">~${metrics.calories} ккал</span>
-        <span class="metric-label">сгорит 🔥 (${escapeHtml(metrics.calorieJoke)})</span>
+        <span class="metric-value is-cal">~${metrics.calories}ккал</span>
       </div>
     </div>
-    <ol class="route-steps">${milestonesHtml}</ol>
+    <ol class="route-steps">${stepsHtml}</ol>
   `;
 }
 
@@ -7472,8 +8915,13 @@ function setupHotkeys() {
     const isInput = tag === 'input' || tag === 'textarea';
 
     if (e.key === 'Escape') {
-      const dropdown = document.getElementById('user-dropdown');
-      if (dropdown && !dropdown.classList.contains('hidden')) {
+      const communityModal = document.getElementById('community-modal-backdrop');
+      if (communityModal && !communityModal.classList.contains('hidden')) {
+        communityModal.classList.add('hidden');
+        return;
+      }
+      const profileBackdrop = document.getElementById('user-profile-backdrop');
+      if (profileBackdrop && !profileBackdrop.classList.contains('hidden')) {
         closeUserDropdown();
         return;
       }
@@ -7490,7 +8938,6 @@ function setupHotkeys() {
       if (document.getElementById('panel').classList.contains('open')) {
         if (panelMode === 'room') closeRoomPanel();
         else if (panelMode === 'route') closeRoutePanel();
-        else if (panelMode === 'ai') closeAiPanel();
         else closePanel();
       }
       return;
@@ -7544,12 +8991,8 @@ function setMapBearing(deg, pivotContainerPt = null) {
   document.documentElement.style.setProperty('--map-counter-rotation', `${-mapBearingDeg}deg`);
 
   const compassBtn = document.getElementById('map-compass-btn');
-  const compassIcon = document.getElementById('map-compass-icon');
   if (compassBtn) {
     compassBtn.classList.toggle('hidden', mapBearingDeg === 0);
-  }
-  if (compassIcon) {
-    compassIcon.style.transform = `rotate(${mapBearingDeg}deg)`;
   }
 }
 
@@ -7633,6 +9076,29 @@ const POI_CATEGORY_META = {
   info:   { emoji: 'ℹ️', label: 'Полезное место' }
 };
 
+const LOCAL_MARKER_ICONS = [
+  { icon: 'mdi-map-marker-outline',   category: 'info',    label: 'Ориентир' },
+  { icon: 'mdi-power-plug-outline',   category: 'socket',  label: 'Розетка / зарядка' },
+  { icon: 'mdi-coffee-outline',       category: 'coffee',  label: 'Кофе / перекус' },
+  { icon: 'mdi-wifi',                 category: 'wifi',    label: 'Точка Wi-Fi' },
+  { icon: 'mdi-sofa-outline',         category: 'info',    label: 'Зона отдыха' },
+  { icon: 'mdi-printer-outline',      category: 'info',    label: 'Принтер / печать' },
+  { icon: 'mdi-book-open-variant',    category: 'info',    label: 'Учебное место' },
+  { icon: 'mdi-star-outline',         category: 'info',    label: 'Избранное место' },
+  { icon: 'mdi-lock-outline',         category: 'info',    label: 'Шкафчик / камера' },
+  { icon: 'mdi-alert-circle-outline', category: 'blocked', label: 'Предупреждение' }
+];
+const ALLOWED_LOCAL_ICON_SET = new Set(LOCAL_MARKER_ICONS.map(i => i.icon));
+
+function getPoiIconHtml(markerObj) {
+  const ico = markerObj && typeof markerObj.icon === 'string' ? markerObj.icon.trim() : '';
+  if (ico && ALLOWED_LOCAL_ICON_SET.has(ico)) {
+    return `<i class="mdi ${escapeHtml(ico)}"></i>`;
+  }
+  const cat = POI_CATEGORY_META[markerObj?.category] || POI_CATEGORY_META.info;
+  return cat.emoji;
+}
+
 async function loadCommunityState() {
   try {
     const uid = currentUserId || (typeof ensureUserId === 'function' ? ensureUserId() : '');
@@ -7655,13 +9121,50 @@ async function loadCommunityState() {
 }
 
 function updatePoiToggleBtnUI() {
-  const toggleBtn = document.getElementById('map-toggle-poi-btn');
-  if (toggleBtn) {
-    toggleBtn.classList.toggle('active', poiLayerVisible);
-    toggleBtn.title = poiLayerVisible
-      ? 'Слой полезных меток включён (нажмите, чтобы скрыть)'
-      : 'Слой полезных меток выключен (нажмите, чтобы показать)';
+  const poiLayerCheck = document.getElementById('modal-layer-toggle-poi');
+  if (poiLayerCheck) {
+    poiLayerCheck.checked = Boolean(poiLayerVisible);
   }
+  const localLayerCheck = document.getElementById('modal-layer-toggle-local');
+  if (localLayerCheck) {
+    localLayerCheck.checked = Boolean(localMarkersVisible);
+  }
+}
+
+function openMapLayersModal() {
+  const isLinked = Boolean(userProfile.telegramLinked || userProfile.isTelegramLinked || userProfile.telegramId);
+  openCommunityModal(
+    `<span>Слои карты</span>`,
+    `
+      <div class="layers-modal-list">
+        <label class="layers-modal-row" for="modal-layer-toggle-poi">
+          <span class="user-layer-switch-text">Полезные метки (POI)</span>
+          <input type="checkbox" id="modal-layer-toggle-poi" class="user-layer-checkbox" ${poiLayerVisible ? 'checked' : ''}>
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+        <label class="layers-modal-row ${isLinked ? '' : 'hidden'}" id="modal-layer-toggle-local-row" for="modal-layer-toggle-local">
+          <span class="user-layer-switch-text">Мои локальные метки</span>
+          <input type="checkbox" id="modal-layer-toggle-local" class="user-layer-checkbox" ${localMarkersVisible ? 'checked' : ''}>
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+      </div>
+      ${isLinked ? '' : '<div style="font-size:11.5px;color:var(--text-muted)">Войдите через Telegram в профиле, чтобы создавать и отображать личные метки.</div>'}
+    `,
+    (bodyEl) => {
+      const poiCheck = bodyEl.querySelector('#modal-layer-toggle-poi');
+      const localCheck = bodyEl.querySelector('#modal-layer-toggle-local');
+      if (poiCheck) {
+        poiCheck.addEventListener('change', () => {
+          togglePoiLayer(poiCheck.checked);
+        });
+      }
+      if (localCheck) {
+        localCheck.addEventListener('change', () => {
+          toggleLocalMarkersLayer(localCheck.checked);
+        });
+      }
+    }
+  );
 }
 
 function togglePoiLayer(forcedState = null) {
@@ -7672,6 +9175,16 @@ function togglePoiLayer(forcedState = null) {
   updatePoiToggleBtnUI();
   renderCommunityPoiMarkers();
   showToast(poiLayerVisible ? 'Слой полезных меток включён' : 'Слой полезных меток скрыт');
+}
+
+function toggleLocalMarkersLayer(forcedState = null) {
+  localMarkersVisible = forcedState !== null ? Boolean(forcedState) : !localMarkersVisible;
+  try {
+    localStorage.setItem('radikmap_local_layer', localMarkersVisible ? 'true' : 'false');
+  } catch (e) {}
+  updatePoiToggleBtnUI();
+  renderLocalMarkers();
+  showToast(localMarkersVisible ? 'Слой локальных меток включён' : 'Слой локальных меток скрыт');
 }
 
 function renderCommunityPoiMarkers() {
@@ -7692,20 +9205,132 @@ function renderCommunityPoiMarkers() {
     const titleText = m.title || cat.label;
     const icon = L.divIcon({
       className: 'poi-marker-wrap',
-      html: `<div class="poi-marker-badge" data-cat="${escapeHtml(m.category || 'info')}" title="${escapeHtml(titleText)}">${cat.emoji}</div>`,
+      html: `<div class="poi-marker-badge" data-cat="${escapeHtml(m.category || 'info')}" title="${escapeHtml(titleText)}">${getPoiIconHtml(m)}</div>`,
       iconSize: [22, 22],
       iconAnchor: [11, 11]
     });
     const marker = L.marker(latlng, { pane: 'poiPane', icon });
     marker.on('click', (e) => {
       L.DomEvent.stopPropagation(e);
-      showToast(`${cat.emoji} ${titleText}${m.description ? ' — ' + m.description : ''}`);
+      showToast(`${titleText}${m.description ? ' — ' + m.description : ''}`);
     });
     marker.addTo(poiLayer);
   });
 }
 
-function openCommunityModal(titleHtml, bodyHtml, onReady) {
+function renderLocalMarkers() {
+  if (!localMarkersLayer) return;
+  localMarkersLayer.clearLayers();
+  if (!localMarkersVisible || !userProfile.telegramLinked) return;
+
+  const { H } = currentSvgViewBox;
+  if (!H) return;
+
+  const markers = (Array.isArray(userProfile.localMarkers) ? userProfile.localMarkers : []).filter(m =>
+    m && m.building === currentBuilding && Number(m.floor) === Number(currentFloor)
+  );
+
+  markers.forEach(m => {
+    const cat = POI_CATEGORY_META[m.category] || POI_CATEGORY_META.info;
+    const latlng = L.latLng(H - Number(m.y || 0), Number(m.x || 0));
+    const titleText = m.title || cat.label;
+    const icon = L.divIcon({
+      className: 'poi-marker-wrap',
+      html: `<div class="poi-marker-badge is-local" data-cat="${escapeHtml(m.category || 'info')}" title="Личная метка: ${escapeHtml(titleText)}">${getPoiIconHtml(m)}</div>`,
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    });
+    const marker = L.marker(latlng, { pane: 'poiPane', icon });
+    marker.on('click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      openLocalMarkerDetailModal(m);
+    });
+    marker.addTo(localMarkersLayer);
+  });
+}
+
+function openLocalMarkerDetailModal(markerObj) {
+  if (!markerObj) return;
+  const cat = POI_CATEGORY_META[markerObj.category] || POI_CATEGORY_META.info;
+  const status = markerObj.moderationStatus || 'none';
+  const statusLabelMap = {
+    none: 'Личная метка (видна только вам)',
+    local: 'Личная метка (видна только вам)',
+    pending: 'Отправлена на модерацию',
+    approved: 'Одобрена модератором (видна всем)',
+    rejected: 'Отклонена модератором'
+  };
+  const statusText = statusLabelMap[status] || statusLabelMap.none;
+  const canSubmitModeration = status === 'none' || status === 'local' || status === 'rejected';
+  const bName = BUILDINGS[markerObj.building]?.name || markerObj.building || 'Корпус';
+  const descText = String(markerObj.description || '').trim();
+
+  openCommunityModal(
+    `<span>${getPoiIconHtml(markerObj)}</span><span>${escapeHtml(markerObj.title || cat.label)}</span>`,
+    `
+      <div class="local-marker-desc-text ${descText ? '' : 'is-empty'}">
+        ${descText ? escapeHtml(descText) : 'Описание отсутствует'}
+      </div>
+      <div class="community-modal-actions is-local-detail">
+        <button type="button" class="community-icon-btn danger" id="local-marker-delete-btn" title="Удалить метку" aria-label="Удалить метку">
+          <i class="mdi mdi-trash-can-outline"></i>
+        </button>
+        ${canSubmitModeration ? `<button type="button" class="community-btn primary" id="local-marker-mod-btn">Отправить на модерацию</button>` : ''}
+      </div>
+    `,
+    (bodyEl, close) => {
+      bodyEl.querySelector('#local-marker-delete-btn')?.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/user/local-markers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: currentUserId, action: 'delete', markerId: markerObj.id })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            showToast(data.error || 'Не удалось удалить метку');
+            return;
+          }
+          userProfile.localMarkers = Array.isArray(data.localMarkers) ? data.localMarkers : [];
+          saveUserProfileLocalCache();
+          renderLocalMarkers();
+          close();
+          showToast('Личная метка удалена');
+        } catch (e) {
+          showToast('Ошибка удаления метки');
+        }
+      });
+
+      bodyEl.querySelector('#local-marker-mod-btn')?.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/user/local-markers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: currentUserId, action: 'submit-moderation', markerId: markerObj.id })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            showToast(data.error || 'Не удалось отправить метку на модерацию');
+            return;
+          }
+          userProfile.localMarkers = Array.isArray(data.localMarkers) ? data.localMarkers : [];
+          saveUserProfileLocalCache();
+          renderLocalMarkers();
+          close();
+          showToast('Метка отправлена на модерацию!');
+        } catch (e) {
+          showToast('Ошибка отправки на модерацию');
+        }
+      });
+    },
+    {
+      eyebrow: `${bName} · ${markerObj.floor} этаж`,
+      subtitleHtml: escapeHtml(statusText)
+    }
+  );
+}
+
+function openCommunityModal(titleHtml, bodyHtml, onReady, options = {}) {
   const backdrop = document.getElementById('community-modal-backdrop');
   if (!backdrop) return;
   let titleEl = document.getElementById('community-modal-title');
@@ -7714,8 +9339,13 @@ function openCommunityModal(titleHtml, bodyHtml, onReady) {
     backdrop.innerHTML = `
       <div class="cheatsheet-modal-card community-modal-card">
         <div class="cheatsheet-modal-header">
-          <div class="cheatsheet-modal-title" id="community-modal-title"></div>
+          <div class="community-modal-title-group">
+            <div class="modal-eyebrow hidden" id="community-modal-eyebrow"></div>
+            <div class="cheatsheet-modal-title" id="community-modal-title"></div>
+            <div class="modal-subtitle hidden" id="community-modal-subtitle"></div>
+          </div>
           <div class="cheatsheet-modal-header-actions">
+            <span class="modal-header-extra hidden" id="community-modal-extra"></span>
             <button type="button" class="cheatsheet-modal-close" id="community-modal-close" aria-label="Закрыть">✕</button>
           </div>
         </div>
@@ -7725,6 +9355,37 @@ function openCommunityModal(titleHtml, bodyHtml, onReady) {
     titleEl = document.getElementById('community-modal-title');
     bodyEl = document.getElementById('community-modal-body');
   }
+  const eyebrowEl = document.getElementById('community-modal-eyebrow');
+  const subtitleEl = document.getElementById('community-modal-subtitle');
+  const extraEl = document.getElementById('community-modal-extra');
+  if (eyebrowEl) {
+    if (options.eyebrow) {
+      eyebrowEl.textContent = options.eyebrow;
+      eyebrowEl.classList.remove('hidden');
+    } else {
+      eyebrowEl.textContent = '';
+      eyebrowEl.classList.add('hidden');
+    }
+  }
+  if (subtitleEl) {
+    if (options.subtitleHtml) {
+      subtitleEl.innerHTML = options.subtitleHtml;
+      subtitleEl.classList.remove('hidden');
+    } else {
+      subtitleEl.innerHTML = '';
+      subtitleEl.classList.add('hidden');
+    }
+  }
+  if (extraEl) {
+    if (options.headerExtraHtml) {
+      extraEl.innerHTML = options.headerExtraHtml;
+      extraEl.classList.remove('hidden');
+    } else {
+      extraEl.innerHTML = '';
+      extraEl.classList.add('hidden');
+    }
+  }
+
   titleEl.innerHTML = titleHtml;
   bodyEl.innerHTML = bodyHtml;
   backdrop.classList.remove('hidden');
@@ -7826,6 +9487,9 @@ function openBuffetReviewModal(roomId) {
   if (!requireTelegramAuthPrompt('оценки буфетов и столовых')) return;
   const meta = roomsMeta[roomId];
   const roomName = formatRoomName(meta?.name || roomId);
+  const bName = BUILDINGS[meta?.building]?.name || meta?.building || 'Корпус';
+  const floorPart = meta?.floor != null ? ` · ${meta.floor} этаж` : '';
+  const eyebrow = `${bName}${floorPart} · ${roomName}`;
 
   // Ищем существующий отзыв пользователя к этому буфету
   const existingReview = (communityState.userReviews || []).find(r => r && r.roomId === roomId) ||
@@ -7836,9 +9500,8 @@ function openBuffetReviewModal(roomId) {
   const isEditing = Boolean(existingReview);
 
   openCommunityModal(
-    `<i class="mdi ${isEditing ? 'mdi-comment-edit-outline' : 'mdi-star-outline'}"></i><span>${isEditing ? 'Редактировать отзыв' : 'Оценить'}: ${escapeHtml(roomName)}</span>`,
+    `<span>${isEditing ? 'Редактировать отзыв' : 'Оставить отзыв'}</span>`,
     `
-      ${isEditing ? `<div style="font-size:12px;color:var(--text-accent);margin-bottom:8px;font-weight:600">Вы уже оставляли отзыв. Здесь вы можете изменить оценку и текст.</div>` : ''}
       <div class="community-form-field">
         <label class="community-form-label">Ваша оценка</label>
         <div class="star-picker-row" id="review-star-picker" role="radiogroup" aria-label="Оценка">
@@ -7858,7 +9521,7 @@ function openBuffetReviewModal(roomId) {
       <div style="font-size:11.5px;color:var(--text-muted)">Отзыв появится в карточке буфета после быстрой проверки модератором.</div>
       <div class="community-modal-actions">
         <button type="button" class="community-btn" id="review-cancel-btn">Отмена</button>
-        <button type="button" class="community-btn primary" id="review-submit-btn">${isEditing ? 'Сохранить изменения' : 'Отправить'}</button>
+        <button type="button" class="community-btn primary" id="review-submit-btn">${isEditing ? 'Сохранить' : 'Отправить'}</button>
       </div>
     `,
     (bodyEl, close) => {
@@ -7914,7 +9577,8 @@ function openBuffetReviewModal(roomId) {
           showToast('Ошибка отправки отзыва');
         }
       });
-    }
+    },
+    { eyebrow }
   );
 }
 
@@ -7964,69 +9628,109 @@ function openRoomDescriptionSuggestModal(roomId) {
   );
 }
 
-function openAddPoiMarkerModal(svgX, svgY) {
-  if (!requireTelegramAuthPrompt('добавления меток на карту')) return;
+function openAddLocalMarkerModal(svgX, svgY) {
+  if (!requireTelegramAuthPrompt('добавления личных меток на карту')) return;
+  const currentList = Array.isArray(userProfile.localMarkers) ? userProfile.localMarkers : [];
+  if (currentList.length >= 10) {
+    showToast('Достигнут лимит: не более 10 личных меток. Удалите старую метку, чтобы добавить новую.');
+    return;
+  }
+  const bName = BUILDINGS[currentBuilding]?.name || '';
+  const defaultIconItem = LOCAL_MARKER_ICONS[0];
+  const iconsStripHtml = LOCAL_MARKER_ICONS.map((item, idx) => `
+    <button type="button" class="local-icon-chip ${idx === 0 ? 'active' : ''}" data-icon="${escapeHtml(item.icon)}" data-cat="${escapeHtml(item.category)}" title="${escapeHtml(item.label)}" aria-label="${escapeHtml(item.label)}">
+      <i class="mdi ${escapeHtml(item.icon)}"></i>
+    </button>
+  `).join('');
+
   openCommunityModal(
-    `<i class="mdi mdi-map-marker-plus-outline"></i><span>Предложить метку на карте</span>`,
+    `<span>Новая личная метка</span>`,
     `
-      <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(BUILDINGS[currentBuilding]?.name || '')} · ${currentFloor} этаж (коорд. ${Math.round(svgX)}, ${Math.round(svgY)})</div>
       <div class="community-form-field">
-        <label class="community-form-label">Категория метки</label>
-        <select class="community-select" id="poi-category-select">
-          <option value="socket">🔌 Розетка / зарядка</option>
-          <option value="coffee">☕ Кофемашина / автомат с едой</option>
-          <option value="wifi">📶 Точка Wi-Fi</option>
-          <option value="blocked">🚧 Перекрытый проход</option>
-          <option value="info">ℹ️ Полезное место / ориентир</option>
-        </select>
+        <label class="community-form-label">Иконка</label>
+        <div class="local-icon-strip" id="local-icon-strip">${iconsStripHtml}</div>
       </div>
       <div class="community-form-field">
-        <label class="community-form-label">Короткое название</label>
-        <input type="text" class="community-input" id="poi-title-input" maxlength="60" placeholder="Например: Розетки у лавочки">
+        <label class="community-form-label" for="poi-title-input">Название</label>
+        <input type="text" class="community-input" id="poi-title-input" maxlength="60" placeholder="Любимое место с розеткой">
       </div>
       <div class="community-form-field">
-        <label class="community-form-label">Подробности (необязательно)</label>
-        <input type="text" class="community-input" id="poi-desc-input" maxlength="200" placeholder="Например: Работают 4 розетки 220В">
+        <label class="community-form-label" for="poi-desc-input">Описание</label>
+        <input type="text" class="community-input" id="poi-desc-input" maxlength="200" placeholder="У окна слева, всегда свободно">
       </div>
-      <div style="font-size:11.5px;color:var(--text-muted)">После одобрения в админке метка появится на карте этажа.</div>
+      <div style="font-size:11.5px;color:var(--text-muted)">Метка видна только вам. Нажмите на неё на карте, чтобы удалить или отправить на модерацию.</div>
       <div class="community-modal-actions">
         <button type="button" class="community-btn" id="poi-cancel-btn">Отмена</button>
-        <button type="button" class="community-btn primary" id="poi-submit-btn">Отправить</button>
+        <button type="button" class="community-btn primary" id="poi-submit-btn">Сохранить метку</button>
       </div>
     `,
     (bodyEl, close) => {
+      let selectedIcon = defaultIconItem.icon;
+      let selectedCat = defaultIconItem.category;
+      let selectedLabel = defaultIconItem.label;
+
+      const stripEl = bodyEl.querySelector('#local-icon-strip');
+      if (stripEl) {
+        stripEl.addEventListener('wheel', (e) => {
+          if (e.deltaY !== 0) {
+            e.preventDefault();
+            stripEl.scrollLeft += e.deltaY;
+          }
+        }, { passive: false });
+        stripEl.querySelectorAll('.local-icon-chip').forEach(chip => {
+          chip.addEventListener('click', () => {
+            stripEl.querySelectorAll('.local-icon-chip').forEach(c => c.classList.remove('active'));
+            chip.classList.add('active');
+            selectedIcon = chip.dataset.icon || defaultIconItem.icon;
+            selectedCat = chip.dataset.cat || 'info';
+            selectedLabel = chip.title || 'Метка';
+          });
+        });
+      }
+
       bodyEl.querySelector('#poi-cancel-btn')?.addEventListener('click', close);
       bodyEl.querySelector('#poi-submit-btn')?.addEventListener('click', async () => {
-        const category = bodyEl.querySelector('#poi-category-select')?.value || 'socket';
-        const catMeta = POI_CATEGORY_META[category] || POI_CATEGORY_META.info;
-        const title = bodyEl.querySelector('#poi-title-input')?.value.trim() || catMeta.label;
+        const title = bodyEl.querySelector('#poi-title-input')?.value.trim() || selectedLabel;
         const description = bodyEl.querySelector('#poi-desc-input')?.value.trim() || '';
         try {
-          const res = await fetch('/api/community/marker', {
+          const res = await fetch('/api/user/local-markers', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               userId: currentUserId,
+              action: 'create',
               building: currentBuilding,
               floor: currentFloor,
               x: Math.round(svgX),
               y: Math.round(svgY),
-              category,
+              category: selectedCat,
+              icon: selectedIcon,
               title,
               description
             })
           });
           const data = await res.json();
           if (!res.ok || !data.ok) {
-            showToast(data.error || 'Не удалось отправить метку');
+            showToast(data.error || 'Не удалось сохранить личную метку');
             return;
           }
+          userProfile.localMarkers = Array.isArray(data.localMarkers) ? data.localMarkers : [];
+          saveUserProfileLocalCache();
+          if (!localMarkersVisible) {
+            localMarkersVisible = true;
+            updatePoiToggleBtnUI();
+          }
+          renderLocalMarkers();
           close();
-          showToast('Метка отправлена на модерацию!');
+          showToast(`Личная метка сохранена (${userProfile.localMarkers.length}/10)`);
         } catch (e) {
-          showToast('Ошибка отправки метки');
+          showToast('Ошибка сохранения метки');
         }
       });
+    },
+    {
+      eyebrow: `${bName} · ${currentFloor} этаж`,
+      headerExtraHtml: `${currentList.length}/10`
     }
   );
 }
@@ -8034,13 +9738,13 @@ function openAddPoiMarkerModal(svgX, svgY) {
 // ================ ГИБРИДНЫЙ GPS + WI-FI / BLE FUSION + AFFINE MAP-MATCHING ПО КОРИДОРАМ ================
 
 const DEFAULT_CLIENT_RSREU_ANCHORS = [
-  { id: 'r_106a', label: 'Аудитория 106а (правое крыло, 1 эт.)', roomId: 'C_auditori_106a', building: 'C', floor: 1, lat: 54.614420, lon: 39.724645, x: 2065, y: 599 },
-  { id: 'r_wardrobe_r', label: 'Вход и гардероб правого крыла', roomId: 'C_wardrobe_f1_r', building: 'C', floor: 1, lat: 54.614309, lon: 39.724223, x: 1844, y: 683 },
-  { id: 'r_102m', label: 'Край правого крыла (лаб. 102м)', roomId: 'C_spec_iibmt_lab_102m', building: 'C', floor: 1, lat: 54.614678, lon: 39.724924, x: 2371, y: 711 },
+  { id: 'r_106a', label: 'Аудитория 106а (правое крыло, 1 эт.)', roomId: 'C_auditori_106a', building: 'C', floor: 1, lat: 54.614420, lon: 39.724645, x: 2065, y: 675 },
+  { id: 'r_wardrobe_r', label: 'Вход и гардероб правого крыла', roomId: 'C_wardrobe_f1_r', building: 'C', floor: 1, lat: 54.614309, lon: 39.724223, x: 1844, y: 759 },
+  { id: 'r_102m', label: 'Край правого крыла (лаб. 102м)', roomId: 'C_spec_iibmt_lab_102m', building: 'C', floor: 1, lat: 54.614678, lon: 39.724924, x: 2371, y: 787 },
   { id: 'c_main_entrance', label: 'Главный вход (центральный двор)', roomId: 'C_spec_ohrana', building: 'C', floor: 1, lat: 54.613595, lon: 39.723980, x: 1229, y: 238 },
-  { id: 'l_wardrobe_l', label: 'Вход и гардероб левого крыла', roomId: 'C_wardrobe_f1_l', building: 'C', floor: 1, lat: 54.613639, lon: 39.722954, x: 806, y: 657 },
-  { id: 'l_130', label: 'Аудитория 130 (левое крыло, 1 эт.)', roomId: 'C_auditori_130', building: 'C', floor: 1, lat: 54.613410, lon: 39.722760, x: 546, y: 583 },
-  { id: 'l_gym', label: 'Край левого крыла (Спортзал)', roomId: 'C_gym_main', building: 'C', floor: 1, lat: 54.613136, lon: 39.722043, x: 20, y: 634 },
+  { id: 'l_wardrobe_l', label: 'Вход и гардероб левого крыла', roomId: 'C_wardrobe_f1_l', building: 'C', floor: 1, lat: 54.613639, lon: 39.722954, x: 806, y: 735 },
+  { id: 'l_130', label: 'Аудитория 130 (левое крыло, 1 эт.)', roomId: 'C_auditori_130', building: 'C', floor: 1, lat: 54.613410, lon: 39.722760, x: 546, y: 661 },
+  { id: 'l_gym', label: 'Край левого крыла (Спортзал)', roomId: 'C_gym_main', building: 'C', floor: 1, lat: 54.613136, lon: 39.722043, x: 20, y: 712 },
   { id: 'b_sw_153b', label: 'Юго-восточный фасад (левая часть, 153б)', roomId: 'C_spec_153b', building: 'C', floor: 1, lat: 54.613074, lon: 39.723438, x: 606, y: 12 },
   { id: 'b_ne_125a', label: 'Юго-восточный фасад (правая часть, 125а)', roomId: 'C_auditori_125a', building: 'C', floor: 1, lat: 54.613860, lon: 39.724908, x: 1790, y: 12 }
 ];
@@ -8269,8 +9973,8 @@ function projectLatLonToSvgFloor(lat, lon, building = currentBuilding, { applyLo
 
 function evaluateCampusGeofence(lat, lon, rawSvgPt, accuracyMeters = 25, building = currentBuilding) {
   const bCfg = getEffectiveGpsBuildingConfig(building);
-  const W = currentSvgViewBox.W || 2374;
-  const H = currentSvgViewBox.H || 714;
+  const W = Math.max(currentSvgViewBox.W || 0, 2374);
+  const H = Math.max(currentSvgViewBox.H || 0, 790);
   const scale = Math.max(0.05, Number(bCfg.scaleMetersPerSvgUnit) || 0.1065);
 
   // Расстояние в единицах SVG до прямоугольника плана корпуса [0..W, 0..H]
@@ -8457,13 +10161,20 @@ function updateGpsPositionFromSvg(svgPt, accuracyMeters = 12, sourceLabel = 'GPS
 
   const banner = document.getElementById('map-gps-banner');
   const bannerText = document.getElementById('map-gps-banner-text');
+  const bannerSub = document.getElementById('map-gps-banner-sub');
   if (banner && bannerText && gpsState.active) {
     banner.classList.remove('hidden');
     const accStr = accuracyMeters ? `±${Math.round(accuracyMeters)} м` : '';
-    const nearRoomLabel = gpsState.nearestRoom?.meta
-      ? `Рядом: ${gpsState.nearestRoom.meta.shortName ? 'ауд. ' + gpsState.nearestRoom.meta.shortName : formatRoomName(gpsState.nearestRoom.meta.name)}`
+    const rMeta = gpsState.nearestRoom?.meta;
+    const rawShort = String(rMeta?.shortName || '').trim();
+    const hasAlnumShort = rawShort && /[a-zA-Zа-яА-ЯёЁ0-9]/.test(rawShort);
+    const nearRoomLabel = rMeta
+      ? `Рядом: ${hasAlnumShort ? 'ауд. ' + rawShort : formatRoomName(rMeta.name)}`
       : `${currentFloor} эт.`;
-    bannerText.textContent = [nearRoomLabel, accStr, sourceLabel].filter(Boolean).join(' · ');
+    bannerText.textContent = [nearRoomLabel, accStr].filter(Boolean).join(' · ');
+    if (bannerSub) {
+      bannerSub.textContent = sourceLabel || '';
+    }
   }
 
   updateGpsDiagnosticPanel();
@@ -8546,11 +10257,11 @@ function handleIncomingGeolocationCoords(coords, sourceTag = 'GPS + Wi-Fi') {
       : `${fence.distCenterMeters} м от вуза`;
     if (!gpsState.outOfBoundsNotified) {
       gpsState.outOfBoundsNotified = true;
-      showToast(`Геопозиция вне кампуса РГРТУ (${distStr}). Если вы в корпусе — нажмите «Диагностика» → «Я здесь»`);
+      showToast(`Геопозиция вне кампуса РГРТУ (${distStr}). Если вы в корпусе — нажмите «Уточнить»`);
     }
     const { W, H } = currentSvgViewBox;
     const fallbackPt = gpsState.lastSvgPos || fence.clampedPt || { x: (W || 2374) / 2, y: (H || 714) / 2 };
-    updateGpsPositionFromSvg(fallbackPt, accuracy, `Вне кампуса (${distStr}) · нажмите «Диагностика»`);
+    updateGpsPositionFromSvg(fallbackPt, accuracy, `Вне кампуса (${distStr})`);
   }
 }
 
@@ -8558,6 +10269,7 @@ async function startGpsTracking({ useForRoute = false } = {}) {
   const gpsBtn = document.getElementById('map-gps-btn');
   const banner = document.getElementById('map-gps-banner');
   const bannerText = document.getElementById('map-gps-banner-text');
+  const bannerSub = document.getElementById('map-gps-banner-sub');
 
   gpsState.active = true;
   gpsState.localOffsetSvg = getStoredLocalGpsOffset();
@@ -8566,7 +10278,10 @@ async function startGpsTracking({ useForRoute = false } = {}) {
   if (gpsBtn) gpsBtn.classList.add('active');
   if (banner) banner.classList.remove('hidden');
   if (bannerText) {
-    bannerText.textContent = 'Определение позиции в корпусе (GPS + Wi-Fi)…';
+    bannerText.textContent = 'Определение позиции…';
+  }
+  if (bannerSub) {
+    bannerSub.textContent = 'GPS + Wi-Fi';
   }
   updateGpsDiagnosticPanel();
 
@@ -8668,7 +10383,7 @@ async function startGpsTracking({ useForRoute = false } = {}) {
             const { W, H } = currentSvgViewBox;
             const fallbackPt = { x: (W || 2374) / 2, y: (H || 714) / 2 };
             updateGpsPositionFromSvg(fallbackPt, 20, 'Ручной режим · укажите аудиторию');
-            showToast('Сигнал GPS слабый — нажмите «Диагностика» и выберите вашу аудиторию');
+            showToast('Сигнал GPS слабый — нажмите «Уточнить» и укажите вашу точку на карте');
           }
         },
         {
@@ -8823,12 +10538,12 @@ async function calibrateGpsByRoomQuery(queryStr) {
 }
 
 function setupHybridGpsTracking() {
-  const togglePoiBtn = document.getElementById('map-toggle-poi-btn');
   const gpsBtn = document.getElementById('map-gps-btn');
   const refineBtn = document.getElementById('map-gps-refine-btn');
   const diagBtn = document.getElementById('map-gps-diag-btn');
   const closeBtn = document.getElementById('map-gps-close-btn');
   const addPoiBtn = document.getElementById('map-add-poi-btn');
+  const layersBtn = document.getElementById('map-layers-btn');
   const diagPanel = document.getElementById('map-gps-diag-panel');
   const diagCloseBtn = document.getElementById('map-gps-diag-close');
   const diagCopyBtn = document.getElementById('gps-diag-copy-btn');
@@ -8839,13 +10554,6 @@ function setupHybridGpsTracking() {
 
   gpsState.localOffsetSvg = getStoredLocalGpsOffset();
   updatePoiToggleBtnUI();
-
-  if (togglePoiBtn) {
-    togglePoiBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      togglePoiLayer();
-    });
-  }
 
   function centerMapOnUserPosition() {
     if (!gpsState.snapped || !map) return;
@@ -8865,6 +10573,13 @@ function setupHybridGpsTracking() {
       animate: true,
       duration: 0.85,
       easeLinearity: 0.25
+    });
+  }
+
+  if (layersBtn) {
+    layersBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMapLayersModal();
     });
   }
 
@@ -8976,15 +10691,20 @@ function setupHybridGpsTracking() {
   if (addPoiBtn) {
     addPoiBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!requireTelegramAuthPrompt('добавления полезных меток на карту')) return;
+      if (!requireTelegramAuthPrompt('добавления личных меток на карту')) return;
+      const count = Array.isArray(userProfile.localMarkers) ? userProfile.localMarkers.length : 0;
+      if (!addingPoiMode && count >= 10) {
+        showToast('Достигнут лимит: максимум 10 личных меток. Удалите одну из существующих меток на карте.');
+        return;
+      }
       addingPoiMode = !addingPoiMode;
       addPoiBtn.classList.toggle('active', addingPoiMode);
       const mapEl = document.getElementById('map');
       if (mapEl) mapEl.style.cursor = addingPoiMode ? 'crosshair' : '';
       if (addingPoiMode) {
-        showToast('Нажмите на место на карте этажа, чтобы поставить метку (розетка, кофе, Wi-Fi)');
+        showToast(`Нажмите на карту этажа, чтобы поставить личную метку (${count}/10)`);
       } else {
-        showToast('Режим добавления метки отменён');
+        showToast('Режим добавления личной метки отменён');
       }
     });
   }
@@ -9000,7 +10720,7 @@ function setupHybridGpsTracking() {
       if (addPoiBtn) addPoiBtn.classList.remove('active');
       const mapEl = document.getElementById('map');
       if (mapEl) mapEl.style.cursor = '';
-      openAddPoiMarkerModal(svgX, svgY);
+      openAddLocalMarkerModal(svgX, svgY);
       return;
     }
 
@@ -9027,14 +10747,32 @@ function setupHybridGpsTracking() {
   }
 
   window.addEventListener('offline', () => {
-    showToast('Офлайн-режим — используются сохранённые карты');
+    syncOfflineModeUIState();
+    showToast('Офлайн-режим — используются сохранённые данные');
   });
   window.addEventListener('online', () => {
-    showToast('Соединение с сетью восстановлено');
-    precacheUserScheduleInBackground();
+    clearWeakNetworkSignal();
+    syncOfflineModeUIState();
+    if (!isManualOfflineMode()) {
+      showToast('Соединение с сетью восстановлено');
+      precacheUserScheduleInBackground();
+    }
   });
+  const browserConn = getBrowserConnectionInfo();
+  if (browserConn && typeof browserConn.addEventListener === 'function') {
+    browserConn.addEventListener('change', () => {
+      const wasActive = document.documentElement.dataset.offlineMode === 'true';
+      syncOfflineModeUIState();
+      const nowActive = isOfflineModeActive();
+      if (!wasActive && nowActive && !isManualOfflineMode() && navigator.onLine) {
+        showToast('Слабый сигнал сети — включён офлайн-режим');
+      }
+    });
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    setTimeout(() => showToast('Офлайн-режим — используются сохранённые карты'), 1000);
+    setTimeout(() => showToast('Офлайн-режим — используются сохранённые данные'), 1000);
+  } else if (isWeakNetworkSignal() && !isManualOfflineMode()) {
+    setTimeout(() => showToast('Слабый сигнал сети — включён офлайн-режим'), 1000);
   }
 
   // Сразу добавляем переключатель этажей на карту и инициализируем базовый UI без ожидания фоновых API
@@ -9088,13 +10826,15 @@ function setupHybridGpsTracking() {
   }
 
   try {
-    roomsMeta = await fetch('data/rooms.json').then(r => r.json());
+    roomsMeta = await fetch('data/rooms.json?v=1.5.6', { cache: 'no-cache' }).then(r => r.json());
   } catch (e) {
     console.warn('[init] Не удалось загрузить rooms.json:', e.message);
     roomsMeta = {};
   }
 
   await loadGraph().catch(() => {});
+
+  await initOfflineScheduleDB().catch(() => {});
 
   // Фоновая загрузка справочника расписания, общей базы пар и меток сообщества (не блокирует показ карты)
   const dirPromise = loadScheduleDirectory().catch(() => {});
@@ -9103,7 +10843,7 @@ function setupHybridGpsTracking() {
 
   syncModeUI();
   updateSmartNextClassPill();
-  setTimeout(precacheUserScheduleInBackground, 500);
+  dirPromise.then(() => setTimeout(precacheUserScheduleInBackground, 400));
 
   const params = new URLSearchParams(location.search);
   const viewParam = params.get('view');

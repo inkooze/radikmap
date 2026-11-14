@@ -697,19 +697,19 @@ function loadFirebaseCloudConfig() {
 }
 
 const DEFAULT_RSREU_ANCHORS = [
-  { id: 'r_106a', label: 'Аудитория 106а (правое крыло, 1 эт.)', roomId: 'C_auditori_106a', building: 'C', floor: 1, lat: 54.614420, lon: 39.724645, lng: 39.724645, x: 2065, y: 599, svgX: 2065, svgY: 599 },
-  { id: 'r_wardrobe_r', label: 'Вход и гардероб правого крыла', roomId: 'C_wardrobe_f1_r', building: 'C', floor: 1, lat: 54.614309, lon: 39.724223, lng: 39.724223, x: 1844, y: 683, svgX: 1844, svgY: 683 },
-  { id: 'r_102m', label: 'Край правого крыла (лаб. 102м)', roomId: 'C_spec_iibmt_lab_102m', building: 'C', floor: 1, lat: 54.614678, lon: 39.724924, lng: 39.724924, x: 2371, y: 711, svgX: 2371, svgY: 711 },
+  { id: 'r_106a', label: 'Аудитория 106а (правое крыло, 1 эт.)', roomId: 'C_auditori_106a', building: 'C', floor: 1, lat: 54.614420, lon: 39.724645, lng: 39.724645, x: 2065, y: 675, svgX: 2065, svgY: 675 },
+  { id: 'r_wardrobe_r', label: 'Вход и гардероб правого крыла', roomId: 'C_wardrobe_f1_r', building: 'C', floor: 1, lat: 54.614309, lon: 39.724223, lng: 39.724223, x: 1844, y: 759, svgX: 1844, svgY: 759 },
+  { id: 'r_102m', label: 'Край правого крыла (лаб. 102м)', roomId: 'C_spec_iibmt_lab_102m', building: 'C', floor: 1, lat: 54.614678, lon: 39.724924, lng: 39.724924, x: 2371, y: 787, svgX: 2371, svgY: 787 },
   { id: 'c_main_entrance', label: 'Главный вход (центральный двор)', roomId: 'C_spec_ohrana', building: 'C', floor: 1, lat: 54.613595, lon: 39.723980, lng: 39.723980, x: 1229, y: 238, svgX: 1229, svgY: 238 },
-  { id: 'l_wardrobe_l', label: 'Вход и гардероб левого крыла', roomId: 'C_wardrobe_f1_l', building: 'C', floor: 1, lat: 54.613639, lon: 39.722954, lng: 39.722954, x: 806, y: 657, svgX: 806, svgY: 657 },
-  { id: 'l_130', label: 'Аудитория 130 (левое крыло, 1 эт.)', roomId: 'C_auditori_130', building: 'C', floor: 1, lat: 54.613410, lon: 39.722760, lng: 39.722760, x: 546, y: 583, svgX: 546, svgY: 583 },
-  { id: 'l_gym', label: 'Край левого крыла (Спортзал)', roomId: 'C_gym_main', building: 'C', floor: 1, lat: 54.613136, lon: 39.722043, lng: 39.722043, x: 20, y: 634, svgX: 20, svgY: 634 },
+  { id: 'l_wardrobe_l', label: 'Вход и гардероб левого крыла', roomId: 'C_wardrobe_f1_l', building: 'C', floor: 1, lat: 54.613639, lon: 39.722954, lng: 39.722954, x: 806, y: 735, svgX: 806, svgY: 735 },
+  { id: 'l_130', label: 'Аудитория 130 (левое крыло, 1 эт.)', roomId: 'C_auditori_130', building: 'C', floor: 1, lat: 54.613410, lon: 39.722760, lng: 39.722760, x: 546, y: 661, svgX: 546, svgY: 661 },
+  { id: 'l_gym', label: 'Край левого крыла (Спортзал)', roomId: 'C_gym_main', building: 'C', floor: 1, lat: 54.613136, lon: 39.722043, lng: 39.722043, x: 20, y: 712, svgX: 20, svgY: 712 },
   { id: 'b_sw_153b', label: 'Юго-восточный фасад (левая часть, 153б)', roomId: 'C_spec_153b', building: 'C', floor: 1, lat: 54.613074, lon: 39.723438, lng: 39.723438, x: 606, y: 12, svgX: 606, svgY: 12 },
   { id: 'b_ne_125a', label: 'Юго-восточный фасад (правая часть, 125а)', roomId: 'C_auditori_125a', building: 'C', floor: 1, lat: 54.613860, lon: 39.724908, lng: 39.724908, x: 1790, y: 12, svgX: 1790, svgY: 12 }
 ];
 
 const DEFAULT_GPS_CONFIG = {
-  version: 2,
+  version: 3,
   building: 'C',
   buildingName: 'Главный корпус РГРТУ (ул. Гагарина, 59/1)',
   centerLat: 54.613783,
@@ -735,7 +735,7 @@ const DEFAULT_GPS_CONFIG = {
   },
   wifiAnchors: [
     { id: 'wifi_main_1', ssid: 'RSREU-Free', bssid: '', building: 'C', floor: 1, svgX: 1229, svgY: 238, label: 'Холл 1 этажа (Главный вход)' },
-    { id: 'wifi_main_2', ssid: 'RSREU-Staff', bssid: '', building: 'C', floor: 1, svgX: 2065, svgY: 599, label: 'Правое крыло 1 этажа (ауд. 106а)' },
+    { id: 'wifi_main_2', ssid: 'RSREU-Staff', bssid: '', building: 'C', floor: 1, svgX: 2065, svgY: 675, label: 'Правое крыло 1 этажа (ауд. 106а)' },
     { id: 'wifi_main_3', ssid: 'RSREU-Student', bssid: '', building: 'C', floor: 2, svgX: 1200, svgY: 350, label: 'Центральный коридор 2 этажа' }
   ]
 };
@@ -801,10 +801,16 @@ function normalizeGpsConfig(raw = {}) {
       validMap.set(defA.id, { ...defA });
     }
   }
-  // Затем накладываем валидные пользовательские/админские реперы
+  // Загружаем пользовательские/админские реперы, но для эталонных ID при version < 3 используем обновлённые Y-координаты нового SVG
+  const defaultById = new Map(DEFAULT_RSREU_ANCHORS.map(a => [a.id, a]));
+  const isPreV3 = Number(src.version) < 3;
   rawAnchors.forEach((item, idx) => {
     const norm = normalizeGpsAnchor(item, idx);
     if (!norm) return;
+    if (isPreV3 && defaultById.has(norm.id)) {
+      validMap.set(norm.id, { ...defaultById.get(norm.id) });
+      return;
+    }
     validMap.set(norm.id, norm);
   });
 
@@ -818,7 +824,7 @@ function normalizeGpsConfig(raw = {}) {
   const normalized = {
     ...DEFAULT_GPS_CONFIG,
     ...src,
-    version: 2,
+    version: 3,
     building: 'C',
     centerLat,
     centerLon,
@@ -896,6 +902,64 @@ const DEFAULT_COMMUNITY_MARKERS = [
   }
 ];
 
+const MAX_LOCAL_MARKERS_PER_USER = 10;
+
+const ALLOWED_LOCAL_MARKER_ICONS = new Set([
+  'mdi-map-marker-outline',
+  'mdi-power-plug-outline',
+  'mdi-coffee-outline',
+  'mdi-wifi',
+  'mdi-sofa-outline',
+  'mdi-printer-outline',
+  'mdi-book-open-variant',
+  'mdi-star-outline',
+  'mdi-lock-outline',
+  'mdi-alert-circle-outline'
+]);
+
+function sanitizeLocalMarkerItem(m) {
+  if (!m || typeof m !== 'object') return null;
+  const x = Math.round(Number(m.x));
+  const y = Math.round(Number(m.y));
+  const floor = Number(m.floor);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(floor)) return null;
+  const cat = ['socket', 'coffee', 'wifi', 'blocked', 'info'].includes(String(m.category || '')) ? String(m.category) : 'info';
+  const rawIcon = String(m.icon || '').trim();
+  const icon = ALLOWED_LOCAL_MARKER_ICONS.has(rawIcon) ? rawIcon : '';
+  const modSt = ['none', 'pending', 'approved', 'rejected'].includes(String(m.moderationStatus || 'none'))
+    ? String(m.moderationStatus || 'none')
+    : 'none';
+  return {
+    id: String(m.id || `lpoi_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`).slice(0, 80),
+    building: String(m.building || 'C').trim().slice(0, 10) || 'C',
+    floor,
+    x,
+    y,
+    category: cat,
+    ...(icon ? { icon } : {}),
+    title: String(m.title || '').trim().slice(0, 80) || 'Личная метка',
+    description: String(m.description || '').trim().slice(0, 250),
+    moderationStatus: modSt,
+    publicMarkerId: m.publicMarkerId ? String(m.publicMarkerId).slice(0, 80) : null,
+    createdAt: Number(m.createdAt) || Date.now(),
+    updatedAt: Number(m.updatedAt) || Date.now()
+  };
+}
+
+function sanitizeLocalMarkers(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    const clean = sanitizeLocalMarkerItem(item);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    out.push(clean);
+    if (out.length >= MAX_LOCAL_MARKERS_PER_USER) break;
+  }
+  return out;
+}
+
 function mergeUserRecords(existing, incoming) {
   if (!existing) return incoming;
   if (!incoming) return existing;
@@ -926,6 +990,10 @@ function mergeUserRecords(existing, incoming) {
     ...(newer.lessonNotes && typeof newer.lessonNotes === 'object' ? newer.lessonNotes : {})
   };
 
+  const mergedLocalMarkers = Array.isArray(newer.localMarkers)
+    ? sanitizeLocalMarkers(newer.localMarkers)
+    : sanitizeLocalMarkers(older.localMarkers);
+
   return {
     ...older,
     ...newer,
@@ -943,6 +1011,7 @@ function mergeUserRecords(existing, incoming) {
     favorites: mergedFavorites,
     recentViews: mergedRecentViews,
     lessonNotes: mergedLessonNotes,
+    localMarkers: mergedLocalMarkers,
     lastNotifiedSlot: newer.lastNotifiedSlot || older.lastNotifiedSlot || null,
     notifiedSlots: mergedNotified,
     createdAt: Math.min(Number(older.createdAt) || Date.now(), Number(newer.createdAt) || Date.now()),
@@ -1739,6 +1808,7 @@ class UserStore {
     const validCategories = ['socket', 'coffee', 'wifi', 'blocked', 'info'];
     const category = validCategories.includes(payload.category) ? payload.category : 'info';
     const approvedByStatus = isAdmin || payload.status === 'approved';
+    const rawIcon = String(payload.icon || '').trim();
     const item = {
       id: payload.id || `poi_${now}_${crypto.randomBytes(3).toString('hex')}`,
       building: String(payload.building || 'C'),
@@ -1746,11 +1816,14 @@ class UserStore {
       x: Math.round(Number(payload.x) || 500),
       y: Math.round(Number(payload.y) || 500),
       category,
+      ...(ALLOWED_LOCAL_MARKER_ICONS.has(rawIcon) ? { icon: rawIcon } : {}),
       title: String(payload.title || '').trim().slice(0, 120) || 'Метка на карте',
       description: String(payload.description || '').trim().slice(0, 400),
       status: approvedByStatus ? 'approved' : 'pending',
       authorId: String(payload.authorId || (approvedByStatus ? 'admin' : '')),
       authorName: String(payload.authorName || (approvedByStatus ? 'Администратор' : 'Студент')),
+      ...(payload.localOwnerId ? { localOwnerId: String(payload.localOwnerId) } : {}),
+      ...(payload.localMarkerId ? { localMarkerId: String(payload.localMarkerId) } : {}),
       createdAt: now,
       updatedAt: now
     };
@@ -1779,7 +1852,27 @@ class UserStore {
       updatedAt: Date.now()
     };
     this.data.mapMarkers[idx] = updated;
-    this.save(true);
+    const ownerUserId = updated.localOwnerId || (updated.authorId && String(updated.authorId).startsWith('tg_') ? updated.authorId : null);
+    if (ownerUserId && this.data.users[ownerUserId] && Array.isArray(this.data.users[ownerUserId].localMarkers)) {
+      let touched = false;
+      this.data.users[ownerUserId].localMarkers = this.data.users[ownerUserId].localMarkers.map(lm => {
+        if (!lm) return lm;
+        if (lm.publicMarkerId === updated.id || (updated.localMarkerId && lm.id === updated.localMarkerId)) {
+          touched = true;
+          return {
+            ...lm,
+            moderationStatus: updated.status || lm.moderationStatus,
+            publicMarkerId: updated.id,
+            updatedAt: Date.now()
+          };
+        }
+        return lm;
+      });
+      if (touched) {
+        this.data.users[ownerUserId].updatedAt = Math.max(Date.now(), (Number(this.data.users[ownerUserId].updatedAt) || 0) + 1);
+      }
+    }
+    this.save(true, ownerUserId || undefined);
     return updated;
   }
 
@@ -1791,10 +1884,25 @@ class UserStore {
   deleteMapMarker(id) {
     this.reloadIfChanged();
     if (!Array.isArray(this.data.mapMarkers)) return false;
+    const target = this.data.mapMarkers.find(m => m && m.id === id);
     const prevLen = this.data.mapMarkers.length;
     this.data.mapMarkers = this.data.mapMarkers.filter(m => m && m.id !== id);
     if (this.data.mapMarkers.length !== prevLen) {
-      this.save(true);
+      let touchedUserId;
+      const ownerUserId = target && (target.localOwnerId || target.authorId);
+      if (ownerUserId && this.data.users[ownerUserId] && Array.isArray(this.data.users[ownerUserId].localMarkers)) {
+        this.data.users[ownerUserId].localMarkers = this.data.users[ownerUserId].localMarkers.map(lm => {
+          if (lm && (lm.publicMarkerId === id || (target.localMarkerId && lm.id === target.localMarkerId))) {
+            touchedUserId = ownerUserId;
+            return { ...lm, moderationStatus: 'none', publicMarkerId: null, updatedAt: Date.now() };
+          }
+          return lm;
+        });
+        if (touchedUserId) {
+          this.data.users[ownerUserId].updatedAt = Math.max(Date.now(), (Number(this.data.users[ownerUserId].updatedAt) || 0) + 1);
+        }
+      }
+      this.save(true, touchedUserId);
       return true;
     }
     return false;
@@ -2034,6 +2142,7 @@ class UserStore {
       favorites: [],
       recentViews: {},
       lessonNotes: {},
+      localMarkers: [],
       createdAt: Date.now(),
       updatedAt: Date.now(),
       lastNotifiedSlot: null,
@@ -2072,6 +2181,9 @@ class UserStore {
     if (patch.lessonNotes && typeof patch.lessonNotes === 'object' && !Array.isArray(patch.lessonNotes)) {
       updated.lessonNotes = { ...(updated.lessonNotes || {}), ...patch.lessonNotes };
     }
+    if (Array.isArray(patch.localMarkers)) {
+      updated.localMarkers = sanitizeLocalMarkers(patch.localMarkers);
+    }
     if (patch.lastNotifiedSlot !== undefined) {
       updated.lastNotifiedSlot = patch.lastNotifiedSlot;
       if (patch.lastNotifiedSlot) {
@@ -2087,6 +2199,108 @@ class UserStore {
     this.data.users[key] = updated;
     this.save(true, key);
     return this.toPublicUser(updated);
+  }
+
+  getUserLocalMarkers(userId) {
+    const u = this.getUser(userId);
+    if (!u) return [];
+    return sanitizeLocalMarkers(u.localMarkers);
+  }
+
+  addUserLocalMarker(userId, payload = {}) {
+    this.reloadIfChanged();
+    const key = String(userId || '').trim();
+    const u = this.data.users[key];
+    if (!u || (!u.telegramId && !u.username)) {
+      throw new Error('Личные метки доступны только после входа через Telegram');
+    }
+    const existing = sanitizeLocalMarkers(u.localMarkers);
+    if (existing.length >= MAX_LOCAL_MARKERS_PER_USER) {
+      throw new Error(`Можно добавить не более ${MAX_LOCAL_MARKERS_PER_USER} личных меток`);
+    }
+    const now = Date.now();
+    const item = sanitizeLocalMarkerItem({
+      ...payload,
+      id: `lpoi_${now}_${crypto.randomBytes(3).toString('hex')}`,
+      moderationStatus: 'none',
+      publicMarkerId: null,
+      createdAt: now,
+      updatedAt: now
+    });
+    if (!item) {
+      throw new Error('Некорректные координаты или параметры метки');
+    }
+    u.localMarkers = [item, ...existing].slice(0, MAX_LOCAL_MARKERS_PER_USER);
+    u.updatedAt = Math.max(now, (Number(u.updatedAt) || 0) + 1);
+    this.save(true, key);
+    return { marker: item, localMarkers: u.localMarkers };
+  }
+
+  deleteUserLocalMarker(userId, markerId) {
+    this.reloadIfChanged();
+    const key = String(userId || '').trim();
+    const u = this.data.users[key];
+    if (!u) throw new Error('Пользователь не найден');
+    const existing = sanitizeLocalMarkers(u.localMarkers);
+    const next = existing.filter(m => m.id !== String(markerId || ''));
+    const deleted = next.length !== existing.length;
+    if (deleted) {
+      u.localMarkers = next;
+      u.updatedAt = Math.max(Date.now(), (Number(u.updatedAt) || 0) + 1);
+      this.save(true, key);
+    }
+    return { deleted, localMarkers: next };
+  }
+
+  submitLocalMarkerForModeration(userId, markerId) {
+    this.reloadIfChanged();
+    const key = String(userId || '').trim();
+    const u = this.data.users[key];
+    if (!u || (!u.telegramId && !u.username)) {
+      throw new Error('Отправка на модерацию доступна только авторизованным пользователям');
+    }
+    const list = sanitizeLocalMarkers(u.localMarkers);
+    const idx = list.findIndex(m => m.id === String(markerId || ''));
+    if (idx === -1) throw new Error('Личная метка не найдена');
+    const target = list[idx];
+    if (target.moderationStatus === 'pending' && target.publicMarkerId) {
+      const stillExists = (this.data.mapMarkers || []).some(m => m && m.id === target.publicMarkerId);
+      if (stillExists) {
+        return { localMarker: target, publicMarker: null, localMarkers: list, alreadyPending: true };
+      }
+    }
+    if (target.moderationStatus === 'approved' && target.publicMarkerId) {
+      const stillExists = (this.data.mapMarkers || []).some(m => m && m.id === target.publicMarkerId);
+      if (stillExists) {
+        return { localMarker: target, publicMarker: null, localMarkers: list, alreadyApproved: true };
+      }
+    }
+    const publicMarker = this.addCommunityMarker({
+      building: target.building,
+      floor: target.floor,
+      x: target.x,
+      y: target.y,
+      category: target.category,
+      ...(target.icon ? { icon: target.icon } : {}),
+      title: target.title,
+      description: target.description,
+      status: 'pending',
+      authorId: u.id,
+      authorName: u.firstName || (u.username ? `@${u.username}` : 'Студент'),
+      localOwnerId: u.id,
+      localMarkerId: target.id
+    });
+    const now = Date.now();
+    list[idx] = {
+      ...target,
+      moderationStatus: 'pending',
+      publicMarkerId: publicMarker.id,
+      updatedAt: now
+    };
+    u.localMarkers = list;
+    u.updatedAt = Math.max(now, (Number(u.updatedAt) || 0) + 1);
+    this.save(true, key);
+    return { localMarker: list[idx], publicMarker, localMarkers: list };
   }
 
   async deleteUser(userId) {
@@ -2221,6 +2435,7 @@ class UserStore {
       favorites: Array.isArray(u.favorites) ? u.favorites : [],
       recentViews: u.recentViews && typeof u.recentViews === 'object' ? u.recentViews : {},
       lessonNotes: u.lessonNotes && typeof u.lessonNotes === 'object' ? u.lessonNotes : {},
+      localMarkers: Array.isArray(u.localMarkers) ? sanitizeLocalMarkers(u.localMarkers) : [],
       isTelegramLinked,
       updatedAt: u.updatedAt
     };

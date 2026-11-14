@@ -1,73 +1,73 @@
-<svg width="2374" height="714" viewBox="0 0 2374 714" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="2374" height="790" viewBox="0 0 2374 790" fill="none" xmlns="http://www.w3.org/2000/svg">
 <g id="floor1">
 <g id="coridor">
-<path d="M189.5 269H154.5V306H189.5V269Z" fill="#E1E1E1"/>
-<path d="M644.5 657H806.5V561H644.5V657Z" fill="#E1E1E1"/>
-<path d="M606.5 492H725.5V561H606.5V492Z" fill="#E1E1E1"/>
-<path d="M606.5 466H653.5V492H606.5V466Z" fill="#E1E1E1"/>
-<path d="M524.5 447H606.5V547H524.5V447Z" fill="#E1E1E1"/>
-<path d="M524.5 495H225.5V547H524.5V495Z" fill="#E1E1E1"/>
-<path d="M225.5 619H192.5V458H225.5V619Z" fill="#E1E1E1"/>
-<path d="M125.5 613H192.5V562H125.5V613Z" fill="#E1E1E1"/>
+<path d="M189.5 347H154.5V384H189.5V347Z" fill="#E1E1E1"/>
+<path d="M644.5 735H806.5V639H644.5V735Z" fill="#E1E1E1"/>
+<path d="M606.5 570H725.5V639H606.5V570Z" fill="#E1E1E1"/>
+<path d="M606.5 544H653.5V570H606.5V544Z" fill="#E1E1E1"/>
+<path d="M524.5 525H606.5V625H524.5V525Z" fill="#E1E1E1"/>
+<path d="M524.5 573H225.5V625H524.5V573Z" fill="#E1E1E1"/>
+<path d="M225.5 697H192.5V536H225.5V697Z" fill="#E1E1E1"/>
+<path d="M125.5 691H192.5V640H125.5V691Z" fill="#E1E1E1"/>
 </g>
-<path id="coridor_2" d="M1659 426V683.5H1844V642.5H2216V711.5H2371V568H2363.5V426.5H1931.5V461.5H1858V426H1659Z" fill="#E1E1E1"/>
+<path id="coridor_2" d="M1659 504V761.5H1844V720.5H2216V789.5H2371V646H2363.5V504.5H1931.5V539.5H1858V504H1659Z" fill="#E1E1E1"/>
 <g id="C_stairs_f1_r2">
-<path d="M1817.5 426H1858.5V475H1817.5V426Z" fill="white"/>
-<path d="M1817.5 474H1858.5V475H1817.5V474Z" fill="#C4C4C4"/>
-<path d="M1817.5 468H1858.5V469H1817.5V468Z" fill="#C4C4C4"/>
-<path d="M1817.5 462H1858.5V463H1817.5V462Z" fill="#C4C4C4"/>
-<path d="M1817.5 456H1858.5V457H1817.5V456Z" fill="#C4C4C4"/>
-<path d="M1817.5 450H1858.5V451H1817.5V450Z" fill="#C4C4C4"/>
-<path d="M1857.5 426H1858.5V475H1857.5V426Z" fill="#C4C4C4"/>
-<path d="M1817.5 444H1858.5V445H1817.5V444Z" fill="#C4C4C4"/>
-<path d="M1817.5 438H1858.5V439H1817.5V438Z" fill="#C4C4C4"/>
-<path d="M1817.5 432H1858.5V433H1817.5V432Z" fill="#C4C4C4"/>
-<path d="M1817.5 426H1858.5V427H1817.5V426Z" fill="#C4C4C4"/>
+<path d="M1817.5 502H1858.5V551H1817.5V502Z" fill="white"/>
+<path d="M1817.5 550H1858.5V551H1817.5V550Z" fill="#C4C4C4"/>
+<path d="M1817.5 544H1858.5V545H1817.5V544Z" fill="#C4C4C4"/>
+<path d="M1817.5 538H1858.5V539H1817.5V538Z" fill="#C4C4C4"/>
+<path d="M1817.5 532H1858.5V533H1817.5V532Z" fill="#C4C4C4"/>
+<path d="M1817.5 526H1858.5V527H1817.5V526Z" fill="#C4C4C4"/>
+<path d="M1857.5 502H1858.5V551H1857.5V502Z" fill="#C4C4C4"/>
+<path d="M1817.5 520H1858.5V521H1817.5V520Z" fill="#C4C4C4"/>
+<path d="M1817.5 514H1858.5V515H1817.5V514Z" fill="#C4C4C4"/>
+<path d="M1817.5 508H1858.5V509H1817.5V508Z" fill="#C4C4C4"/>
+<path d="M1817.5 502H1858.5V503H1817.5V502Z" fill="#C4C4C4"/>
 </g>
 <g id="C_stairs_f1_r3">
-<path d="M2316.5 426H2363.5V475H2316.5V426Z" fill="white"/>
-<path d="M2316.5 474H2363.5V475H2316.5V474Z" fill="#C4C4C4"/>
-<path d="M2316.5 468H2363.5V469H2316.5V468Z" fill="#C4C4C4"/>
-<path d="M2316.5 462H2363.5V463H2316.5V462Z" fill="#C4C4C4"/>
-<path d="M2316.5 456H2363.5V457H2316.5V456Z" fill="#C4C4C4"/>
-<path d="M2316.5 450H2363.5V451H2316.5V450Z" fill="#C4C4C4"/>
-<path d="M2316.5 444H2363.5V445H2316.5V444Z" fill="#C4C4C4"/>
-<path d="M2316.5 438H2363.5V439H2316.5V438Z" fill="#C4C4C4"/>
-<path d="M2316.5 432H2363.5V433H2316.5V432Z" fill="#C4C4C4"/>
-<path d="M2316.5 426H2363.5V427H2316.5V426Z" fill="#C4C4C4"/>
+<path d="M2316.5 502H2363.5V551H2316.5V502Z" fill="white"/>
+<path d="M2316.5 550H2363.5V551H2316.5V550Z" fill="#C4C4C4"/>
+<path d="M2316.5 544H2363.5V545H2316.5V544Z" fill="#C4C4C4"/>
+<path d="M2316.5 538H2363.5V539H2316.5V538Z" fill="#C4C4C4"/>
+<path d="M2316.5 532H2363.5V533H2316.5V532Z" fill="#C4C4C4"/>
+<path d="M2316.5 526H2363.5V527H2316.5V526Z" fill="#C4C4C4"/>
+<path d="M2316.5 520H2363.5V521H2316.5V520Z" fill="#C4C4C4"/>
+<path d="M2316.5 514H2363.5V515H2316.5V514Z" fill="#C4C4C4"/>
+<path d="M2316.5 508H2363.5V509H2316.5V508Z" fill="#C4C4C4"/>
+<path d="M2316.5 502H2363.5V503H2316.5V502Z" fill="#C4C4C4"/>
 </g>
-<rect id="C_spec_testing_center" x="1659.5" y="566" width="66" height="39" fill="white"/>
-<rect id="C_spec_prep_courses" width="66" height="39" transform="matrix(1 0 0 -1 1659.5 683)" fill="white"/>
-<rect id="C_wardrobe_f1_r" x="1843.5" y="683" width="43" height="117" transform="rotate(180 1843.5 683)" fill="white"/>
-<rect id="C_auditori_110" x="1843.5" y="556" width="105" height="86" fill="white"/>
-<rect id="C_admin_113b" width="34" height="38" transform="matrix(1 0 0 -1 1858.5 499)" fill="white"/>
-<rect id="C_admin_rektorat_right" x="1931.5" y="499" width="39" height="38" transform="rotate(180 1931.5 499)" fill="white"/>
-<rect id="C_wc_f1_r1" width="32" height="73" transform="matrix(1 0 0 -1 1931.5 499)" fill="white"/>
-<rect id="C_wc_f1_r2" x="2000.5" y="499" width="37" height="73" transform="rotate(180 2000.5 499)" fill="white"/>
-<rect id="C_utility_f1_boiler" width="39" height="73" transform="matrix(1 0 0 -1 2000.5 499)" fill="white"/>
-<rect id="C_auditori_111a" x="2105.5" y="499" width="66" height="73" transform="rotate(180 2105.5 499)" fill="white"/>
-<rect id="C_auditori_111" width="68" height="73" transform="matrix(1 0 0 -1 2105.5 499)" fill="white"/>
-<rect id="C_spec_109_master" x="2202.5" y="499" width="29" height="73" transform="rotate(180 2202.5 499)" fill="white"/>
-<rect id="C_spec_iibmt_prep" width="28" height="73" transform="matrix(1 0 0 -1 2202.5 499)" fill="white"/>
-<rect id="C_spec_iibmt_lab_105" x="2258.5" y="499" width="28" height="73" transform="rotate(180 2258.5 499)" fill="white"/>
-<rect id="C_spec_iibmt_lab_103" width="29" height="73" transform="matrix(1 0 0 -1 2258.5 499)" fill="white"/>
-<rect id="C_spec_iibmt_lab_101" x="2316.5" y="499" width="29" height="73" transform="rotate(180 2316.5 499)" fill="white"/>
-<rect id="C_spec_iibmt_lab_102k" x="2263.5" y="711" width="48" height="143" transform="rotate(180 2263.5 711)" fill="white"/>
-<rect id="C_spec_iibmt_lab_102l" width="55" height="143" transform="matrix(1 0 0 -1 2263.5 711)" fill="white"/>
-<rect id="C_spec_iibmt_lab_102m" x="2371.5" y="711" width="53" height="143" transform="rotate(180 2371.5 711)" fill="white"/>
-<rect id="C_buffet_f1_108a" width="79" height="86" transform="matrix(-1 0 0 1 2027.5 556)" fill="white"/>
-<rect id="C_auditori_106a" x="2027.5" y="556" width="75" height="86" fill="white"/>
-<rect id="C_auditori_106" width="76" height="86" transform="matrix(-1 0 0 1 2178.5 556)" fill="white"/>
-<rect id="C_admin_director" x="2178.5" y="556" width="37" height="86" fill="white"/>
-<rect id="C_spec_security_chief" width="72" height="67" transform="matrix(1 0 0 -1 1659.5 566)" fill="white"/>
-<rect id="C_spec_telecom_glav" x="1659.5" y="456" width="89" height="43" fill="white"/>
+<rect id="C_spec_testing_center" x="1659.5" y="642" width="66" height="39" fill="white"/>
+<rect id="C_spec_prep_courses" x="1659.5" y="720" width="66" height="39" fill="white"/>
+<rect id="C_wardrobe_f1_r" x="1800.5" y="642" width="43" height="117" fill="white"/>
+<rect id="C_auditori_110" x="1843.5" y="632" width="105" height="86" fill="white"/>
+<rect id="C_admin_113b" x="1858.5" y="537" width="34" height="38" fill="white"/>
+<rect id="C_admin_rektorat_right" x="1892.5" y="537" width="39" height="38" fill="white"/>
+<rect id="C_wc_f1_r1" x="1931.5" y="502" width="32" height="73" fill="white"/>
+<rect id="C_wc_f1_r2" x="1963.5" y="502" width="37" height="73" fill="white"/>
+<rect id="C_utility_f1_boiler" x="2000.5" y="502" width="39" height="73" fill="white"/>
+<rect id="C_auditori_111a" x="2039.5" y="502" width="66" height="73" fill="white"/>
+<rect id="C_auditori_111" x="2105.5" y="502" width="68" height="73" fill="white"/>
+<rect id="C_spec_109_master" x="2173.5" y="502" width="29" height="73" fill="white"/>
+<rect id="C_spec_iibmt_prep" x="2202.5" y="502" width="28" height="73" fill="white"/>
+<rect id="C_spec_iibmt_lab_105" x="2230.5" y="502" width="28" height="73" fill="white"/>
+<rect id="C_spec_iibmt_lab_103" x="2258.5" y="502" width="29" height="73" fill="white"/>
+<rect id="C_spec_iibmt_lab_101" x="2287.5" y="502" width="29" height="73" fill="white"/>
+<rect id="C_spec_iibmt_lab_102k" x="2215.5" y="644" width="48" height="143" fill="white"/>
+<rect id="C_spec_iibmt_lab_102l" x="2263.5" y="644" width="55" height="143" fill="white"/>
+<rect id="C_spec_iibmt_lab_102m" x="2318.5" y="644" width="53" height="143" fill="white"/>
+<rect id="C_buffet_f1_108a" x="1948.5" y="632" width="79" height="86" fill="white"/>
+<rect id="C_auditori_106a" x="2027.5" y="632" width="75" height="86" fill="white"/>
+<rect id="C_auditori_106" x="2102.5" y="632" width="76" height="86" fill="white"/>
+<rect id="C_admin_director" x="2178.5" y="632" width="37" height="86" fill="white"/>
+<rect id="C_spec_security_chief" x="1659.5" y="575" width="72" height="67" fill="white"/>
+<rect id="C_spec_telecom_glav" x="1659.5" y="532" width="89" height="43" fill="white"/>
 <g id="C_spec_telecom">
-<path d="M1659.5 456H1748.5V426H1659.5V456Z" fill="white"/>
-<path d="M1817.5 499H1748.5V426H1817.5V499Z" fill="white"/>
+<path d="M1659.5 532H1748.5V502H1659.5V532Z" fill="white"/>
+<path d="M1817.5 575H1748.5V502H1817.5V575Z" fill="white"/>
 </g>
-<rect id="C_buffet_f1_l" x="225.5" y="414" width="172" height="81" fill="white"/>
-<rect id="C_wc_f1_l" x="463.5" y="414" width="61" height="81" fill="white"/>
-<path id="C_gym_main" d="M154.5 306H157.5V381H190.5V481H157.5V562H19.5V230H154.5V306Z" fill="white"/>
+<rect id="C_buffet_f1_l" x="225.5" y="492" width="172" height="81" fill="white"/>
+<rect id="C_wc_f1_l" x="463.5" y="492" width="61" height="81" fill="white"/>
+<path id="C_gym_main" d="M154.5 384H157.5V459H190.5V559H157.5V640H19.5V308H154.5V384Z" fill="white"/>
 <g id="coridorC">
 <path d="M683.5 157H728.5V349H683.5V157Z" fill="#E1E1E1"/>
 <path d="M640.5 158H1659.5V104H640.5V158Z" fill="#E1E1E1"/>
@@ -78,14 +78,14 @@
 <path d="M1260.5 72H1187.5V104H1260.5V72Z" fill="#E1E1E1"/>
 <path d="M1785.5 169H1718.5V359H1785.5V169Z" fill="#E1E1E1"/>
 </g>
-<path id="C_transition" d="M123.5 230H71.5V16H123.5V51.5H665.5V104H641.5V100H123.5V230Z" fill="white"/>
-<rect id="C_medical_f1" x="397.5" y="414" width="66" height="81" fill="white"/>
-<path id="C_wardrobe_f" d="M65.5 634H2.5V562H125.5V613H65.5V634Z" fill="white"/>
-<rect id="C_auditori_130" x="492.5" y="547" width="107" height="72" fill="white"/>
-<rect id="C_auditori_132" x="397.5" y="547" width="95" height="72" fill="white"/>
-<rect id="C_auditori_134" width="68" height="72" transform="matrix(-1 0 0 1 397.5 547)" fill="white"/>
-<rect id="C_auditori_134a" x="295.5" y="547" width="34" height="72" fill="white"/>
-<rect id="C_auditori_136" width="70" height="72" transform="matrix(-1 0 0 1 295.5 547)" fill="white"/>
+<path id="C_transition" d="M123.5 308H71.5V16H123.5V51.5H665.5V104H641.5V100H123.5V308Z" fill="white"/>
+<rect id="C_medical_f1" x="397.5" y="492" width="66" height="81" fill="white"/>
+<path id="C_wardrobe_f" d="M65.5 712H2.5V640H125.5V691H65.5V712Z" fill="white"/>
+<rect id="C_auditori_130" x="492.5" y="625" width="107" height="72" fill="white"/>
+<rect id="C_auditori_132" x="397.5" y="625" width="95" height="72" fill="white"/>
+<rect id="C_auditori_134" x="329.5" y="625" width="68" height="72" fill="white"/>
+<rect id="C_auditori_134a" x="295.5" y="625" width="34" height="72" fill="white"/>
+<rect id="C_auditori_136" x="225.5" y="625" width="70" height="72" fill="white"/>
 <g id="C_stairs_f1_r1">
 <path d="M1659.5 194H1689.5V254H1659.5V194Z" fill="white"/>
 <path d="M1659.5 231H1657.5V254H1659.5V231Z" fill="white"/>
@@ -97,65 +97,64 @@
 <path d="M1659.5 200H1689.5V201H1659.5V200Z" fill="#C4C4C4"/>
 <path d="M1659.5 194H1689.5V195H1659.5V194Z" fill="#C4C4C4"/>
 </g>
-<rect id="C_utility_f1_gym_r" width="33" height="81" transform="matrix(-1 0 0 1 190.5 481)" fill="white"/>
-<rect id="C_utility_f1_gym_l" width="33" height="75" transform="matrix(-1 0 0 1 190.5 306)" fill="white"/>
-<rect id="C_archive_f1_161" x="653.5" y="405" width="151" height="87" fill="white"/>
-<rect id="C_archive_f1_161a" width="79" height="69" transform="matrix(1 0 0 -1 725.5 561)" fill="white"/>
-<rect id="C_hall_f1_l" width="82" height="48" transform="matrix(-1 0 0 1 606.5 447)" fill="white"/>
-<path id="C_wardrobe_f1_l" d="M644.5 657V561H599.5V694H808.5V657H644.5Z" fill="white"/>
-<path id="C_shower_f" d="M2.5 634H65.5L28 671L36.5 680V696H2.5V634Z" fill="white"/>
-<path id="C_shower_m" d="M65.5 634V696H36.5V680L28 671L65.5 634Z" fill="white"/>
-<path id="C_wardrobe_m" d="M192.5 613H65.5V695H192.5V613Z" fill="white"/>
+<rect id="C_utility_f1_gym_r" x="157.5" y="559" width="33" height="81" fill="white"/>
+<rect id="C_utility_f1_gym_l" x="157.5" y="384" width="33" height="75" fill="white"/>
+<rect id="C_archive_f1_161" x="653.5" y="483" width="151" height="87" fill="white"/>
+<rect id="C_archive_f1_161a" x="725.5" y="570" width="79" height="69" fill="white"/>
+<path id="C_wardrobe_f1_l" d="M644.5 735V639H599.5V772H808.5V735H644.5Z" fill="white"/>
+<path id="C_shower_f" d="M2.5 712H65.5L28 749L36.5 758V774H2.5V712Z" fill="white"/>
+<path id="C_shower_m" d="M65.5 712V774H36.5V758L28 749L65.5 712Z" fill="white"/>
+<path id="C_wardrobe_m" d="M192.5 691H65.5V773H192.5V691Z" fill="white"/>
 <g id="C_stairs_f1_l3">
-<path d="M606.5 405H653.5V466H606.5V405Z" fill="white"/>
-<path d="M606.5 465H653.5V466H606.5V465Z" fill="#C4C4C4"/>
-<path d="M606.5 459H653.5V460H606.5V459Z" fill="#C4C4C4"/>
-<path d="M606.5 453H653.5V454H606.5V453Z" fill="#C4C4C4"/>
-<path d="M606.5 447H653.5V448H606.5V447Z" fill="#C4C4C4"/>
-<path d="M606.5 441H653.5V442H606.5V441Z" fill="#C4C4C4"/>
-<path d="M606.5 435H653.5V436H606.5V435Z" fill="#C4C4C4"/>
-<path d="M606.5 429H653.5V430H606.5V429Z" fill="#C4C4C4"/>
-<path d="M606.5 423H653.5V424H606.5V423Z" fill="#C4C4C4"/>
-<path d="M606.5 417H653.5V418H606.5V417Z" fill="#C4C4C4"/>
-<path d="M606.5 411H653.5V412H606.5V411Z" fill="#C4C4C4"/>
-<path d="M606.5 405H653.5V406H606.5V405Z" fill="#C4C4C4"/>
-<path d="M606.5 406V438H575.5V406H606.5Z" fill="white"/>
-<path d="M576.5 406V438H575.5V406H576.5Z" fill="#C4C4C4"/>
-<path d="M582.5 406V438H581.5V406H582.5Z" fill="#C4C4C4"/>
-<path d="M588.5 406V438H587.5V406H588.5Z" fill="#C4C4C4"/>
-<path d="M594.5 406V438H593.5V406H594.5Z" fill="#C4C4C4"/>
-<path d="M600.5 406V438H599.5V406H600.5Z" fill="#C4C4C4"/>
-<path d="M606.5 406V438H605.5V406H606.5Z" fill="#C4C4C4"/>
+<path d="M606.5 483H653.5V544H606.5V483Z" fill="white"/>
+<path d="M606.5 543H653.5V544H606.5V543Z" fill="#C4C4C4"/>
+<path d="M606.5 537H653.5V538H606.5V537Z" fill="#C4C4C4"/>
+<path d="M606.5 531H653.5V532H606.5V531Z" fill="#C4C4C4"/>
+<path d="M606.5 525H653.5V526H606.5V525Z" fill="#C4C4C4"/>
+<path d="M606.5 519H653.5V520H606.5V519Z" fill="#C4C4C4"/>
+<path d="M606.5 513H653.5V514H606.5V513Z" fill="#C4C4C4"/>
+<path d="M606.5 507H653.5V508H606.5V507Z" fill="#C4C4C4"/>
+<path d="M606.5 501H653.5V502H606.5V501Z" fill="#C4C4C4"/>
+<path d="M606.5 495H653.5V496H606.5V495Z" fill="#C4C4C4"/>
+<path d="M606.5 489H653.5V490H606.5V489Z" fill="#C4C4C4"/>
+<path d="M606.5 483H653.5V484H606.5V483Z" fill="#C4C4C4"/>
+<path d="M606.5 484V516H575.5V484H606.5Z" fill="white"/>
+<path d="M576.5 484V516H575.5V484H576.5Z" fill="#C4C4C4"/>
+<path d="M582.5 484V516H581.5V484H582.5Z" fill="#C4C4C4"/>
+<path d="M588.5 484V516H587.5V484H588.5Z" fill="#C4C4C4"/>
+<path d="M594.5 484V516H593.5V484H594.5Z" fill="#C4C4C4"/>
+<path d="M600.5 484V516H599.5V484H600.5Z" fill="#C4C4C4"/>
+<path d="M606.5 484V516H605.5V484H606.5Z" fill="#C4C4C4"/>
 </g>
 <g id="C_stairs_f1_l2">
-<path d="M190.5 414H225.5V458H190.5V414Z" fill="white"/>
-<path d="M190.5 457H225.5V458H190.5V457Z" fill="#C4C4C4"/>
-<path d="M190.5 451H225.5V452H190.5V451Z" fill="#C4C4C4"/>
-<path d="M190.5 445H225.5V446H190.5V445Z" fill="#C4C4C4"/>
-<path d="M190.5 439H225.5V440H190.5V439Z" fill="#C4C4C4"/>
-<path d="M190.5 433H225.5V434H190.5V433Z" fill="#C4C4C4"/>
-<path d="M190.5 427H225.5V428H190.5V427Z" fill="#C4C4C4"/>
-<path d="M190.5 421H225.5V422H190.5V421Z" fill="#C4C4C4"/>
-<path d="M190.5 415H225.5V416H190.5V415Z" fill="#C4C4C4"/>
+<path d="M190.5 492H225.5V536H190.5V492Z" fill="white"/>
+<path d="M190.5 535H225.5V536H190.5V535Z" fill="#C4C4C4"/>
+<path d="M190.5 529H225.5V530H190.5V529Z" fill="#C4C4C4"/>
+<path d="M190.5 523H225.5V524H190.5V523Z" fill="#C4C4C4"/>
+<path d="M190.5 517H225.5V518H190.5V517Z" fill="#C4C4C4"/>
+<path d="M190.5 511H225.5V512H190.5V511Z" fill="#C4C4C4"/>
+<path d="M190.5 505H225.5V506H190.5V505Z" fill="#C4C4C4"/>
+<path d="M190.5 499H225.5V500H190.5V499Z" fill="#C4C4C4"/>
+<path d="M190.5 493H225.5V494H190.5V493Z" fill="#C4C4C4"/>
 </g>
 <g id="C_stairs_f1_l1">
-<path d="M154.5 230H189.5V269H154.5V230Z" fill="white"/>
-<path d="M154.5 268H189.5V269H154.5V268Z" fill="#C4C4C4"/>
-<path d="M154.5 262H189.5V263H154.5V262Z" fill="#C4C4C4"/>
-<path d="M154.5 256H189.5V257H154.5V256Z" fill="#C4C4C4"/>
-<path d="M154.5 250H189.5V251H154.5V250Z" fill="#C4C4C4"/>
-<path d="M154.5 244H189.5V245H154.5V244Z" fill="#C4C4C4"/>
-<path d="M154.5 238H189.5V239H154.5V238Z" fill="#C4C4C4"/>
-<path d="M154.5 232H189.5V233H154.5V232Z" fill="#C4C4C4"/>
+<path d="M154.5 308H189.5V347H154.5V308Z" fill="white"/>
+<path d="M154.5 346H189.5V347H154.5V346Z" fill="#C4C4C4"/>
+<path d="M154.5 340H189.5V341H154.5V340Z" fill="#C4C4C4"/>
+<path d="M154.5 334H189.5V335H154.5V334Z" fill="#C4C4C4"/>
+<path d="M154.5 328H189.5V329H154.5V328Z" fill="#C4C4C4"/>
+<path d="M154.5 322H189.5V323H154.5V322Z" fill="#C4C4C4"/>
+<path d="M154.5 316H189.5V317H154.5V316Z" fill="#C4C4C4"/>
+<path d="M154.5 310H189.5V311H154.5V310Z" fill="#C4C4C4"/>
 </g>
-<rect id="C_wc_f1_sapr" width="74" height="28" transform="matrix(1 0 0 -1 728.5 284)" fill="white"/>
-<rect id="C_auditori_126a" x="728.5" y="284" width="74" height="33" fill="white"/>
-<rect id="C_auditori_128" width="74" height="88" transform="matrix(1 0 0 -1 728.5 405)" fill="white"/>
-<rect id="C_auditori_157" x="728.5" y="405" width="45" height="56" transform="rotate(180 728.5 405)" fill="white"/>
-<rect id="C_auditori_157a" width="77" height="91" transform="matrix(1 0 0 -1 606.5 405)" fill="white"/>
-<rect id="C_auditori_155a" width="77" height="41" transform="matrix(1 0 0 -1 606.5 314)" fill="white"/>
-<rect id="C_auditori_155" x="606.5" y="205" width="77" height="68" fill="white"/>
-<rect id="C_kafedra_SAPRVS" width="77" height="47" transform="matrix(1 0 0 -1 606.5 205)" fill="white"/>
+<rect id="C_wc_f1_sapr" x="728.5" y="255" width="74" height="28" fill="white"/>
+<rect id="C_auditori_126a" x="728.5" y="283" width="74" height="33" fill="white"/>
+<rect id="C_auditori_128" x="728.5" y="316" width="74" height="88" fill="white"/>
+<rect id="C_auditori_157" x="683.5" y="348" width="45" height="56" fill="white"/>
+<rect id="C_auditori_157a" x="606.5" y="313" width="77" height="91" fill="white"/>
+<rect id="C_auditori_155a" x="606.5" y="272" width="77" height="41" fill="white"/>
+<rect id="C_auditori_155" x="606.5" y="204" width="77" height="68" fill="white"/>
+<rect id="C_kafedra_SAPRVS" x="606.5" y="157" width="77" height="47" fill="white"/>
 <rect id="C_auditori_sapr" x="606.5" y="100" width="34" height="57" fill="white"/>
 <rect id="C_spec_153a" x="665.5" y="12" width="52" height="92" fill="white"/>
 <g id="C_stairs_f1_c">
@@ -193,81 +192,81 @@
 <path d="M1241.01 23H1258.5V24H1241.01V23Z" fill="#C4C4C4"/>
 <path d="M1241.01 17H1258.5V18H1241.01V17Z" fill="#C4C4C4"/>
 </g>
-<rect id="C_spec_153" width="86" height="92" transform="matrix(-1 0 0 1 803.5 12)" fill="white"/>
+<rect id="C_spec_153" x="717.5" y="12" width="86" height="92" fill="white"/>
 <rect id="C_spec_151" x="803.5" y="12" width="44" height="92" fill="white"/>
-<rect id="C_spec_151b" width="33" height="92" transform="matrix(-1 0 0 1 880.5 12)" fill="white"/>
+<rect id="C_spec_151b" x="847.5" y="12" width="33" height="92" fill="white"/>
 <rect id="C_kafedra_KT" x="880.5" y="12" width="35" height="92" fill="white"/>
-<rect id="C_admin_147" width="37" height="92" transform="matrix(-1 0 0 1 952.5 12)" fill="white"/>
-<rect id="C_spec_145" x="952.5" y="12" width="60" height="92" fill="white"/>
-<rect id="C_spec_kassa" width="48" height="92" transform="matrix(-1 0 0 1 1060.5 12)" fill="white"/>
-<rect id="C_spec_139a" x="1060.5" y="12" width="33" height="92" fill="white"/>
-<rect id="C_spec_139" width="40" height="92" transform="matrix(-1 0 0 1 1133.5 12)" fill="white"/>
-<rect id="C_buffet_f1_c" x="1133.5" y="12" width="54" height="92" fill="white"/>
-<rect id="C_spec_135a" width="32" height="92" transform="matrix(-1 0 0 1 1292.5 12)" fill="white"/>
+<rect id="C_admin_147" x="915.5" y="13" width="37" height="92" fill="white"/>
+<rect id="C_spec_145" x="952.5" y="13" width="60" height="92" fill="white"/>
+<rect id="C_spec_kassa" x="1012.5" y="13" width="48" height="92" fill="white"/>
+<rect id="C_spec_139a" x="1060.5" y="13" width="33" height="92" fill="white"/>
+<rect id="C_spec_139" x="1093.5" y="13" width="40" height="92" fill="white"/>
+<rect id="C_buffet_f1_c" x="1133.5" y="13" width="54" height="92" fill="white"/>
+<rect id="C_spec_135a" x="1260.5" y="12" width="32" height="92" fill="white"/>
 <rect id="C_dekanat_FVT" x="1292.5" y="12" width="79" height="92" fill="white"/>
-<rect id="C_wardrobe_f1_c" width="35" height="79" transform="matrix(1 0 0 -1 1325.5 237)" fill="white"/>
-<rect id="C_spec_133" width="36" height="92" transform="matrix(-1 0 0 1 1407.5 12)" fill="white"/>
+<rect id="C_wardrobe_f1_c" x="1325.5" y="158" width="35" height="79" fill="white"/>
+<rect id="C_spec_133" x="1371.5" y="12" width="36" height="92" fill="white"/>
 <rect id="C_spec_134" x="1407.5" y="12" width="35" height="92" fill="white"/>
-<rect id="C_auditori_129a" width="41" height="92" transform="matrix(-1 0 0 1 1483.5 12)" fill="white"/>
+<rect id="C_auditori_129a" x="1442.5" y="12" width="41" height="92" fill="white"/>
 <rect id="C_auditori_129" x="1483.5" y="12" width="70" height="92" fill="white"/>
-<rect id="C_auditori_127a" width="55" height="92" transform="matrix(-1 0 0 1 1608.5 12)" fill="white"/>
+<rect id="C_auditori_127a" x="1553.5" y="12" width="55" height="92" fill="white"/>
 <rect id="C_auditori_127" x="1608.5" y="12" width="51" height="92" fill="white"/>
-<rect id="C_auditori_125" width="38" height="92" transform="matrix(-1 0 0 1 1697.5 12)" fill="white"/>
+<rect id="C_auditori_125" x="1659.5" y="12" width="38" height="92" fill="white"/>
 <rect id="C_auditori_125a" x="1697.5" y="12" width="92" height="92" fill="white"/>
-<rect id="C_spec_125b" width="69" height="158" transform="matrix(-1 0 0 1 1858.5 12)" fill="white"/>
-<rect id="C_spec_123" x="1858.5" y="211" width="73" height="41" transform="rotate(180 1858.5 211)" fill="white"/>
-<rect id="C_auditori_121" width="73" height="68" transform="matrix(-1 0 0 1 1858.5 211)" fill="white"/>
-<rect id="C_spec_119" x="1858.5" y="320" width="73" height="41" transform="rotate(180 1858.5 320)" fill="white"/>
-<rect id="C_auditori_117a" width="73" height="106" transform="matrix(-1 0 0 1 1858.5 320)" fill="white"/>
-<rect id="C_spec_117v" width="59" height="31" transform="matrix(-1 0 0 1 1718.5 287)" fill="white"/>
-<rect id="C_wc_f1_aitp" x="1718.5" y="287" width="59" height="32" transform="rotate(180 1718.5 287)" fill="white"/>
-<rect id="C_spec_120" width="29" height="86" transform="matrix(-1 0 0 1 1718.5 169)" fill="white"/>
-<rect id="C_auditori_112" width="40" height="67" transform="matrix(-1 0 0 1 1659.5 158)" fill="white"/>
+<rect id="C_spec_125b" x="1789.5" y="12" width="69" height="158" fill="white"/>
+<rect id="C_spec_123" x="1785.5" y="170" width="73" height="41" fill="white"/>
+<rect id="C_auditori_121" x="1785.5" y="211" width="73" height="68" fill="white"/>
+<rect id="C_spec_119" x="1785.5" y="279" width="73" height="41" fill="white"/>
+<rect id="C_auditori_117a" x="1785.5" y="320" width="73" height="106" fill="white"/>
+<rect id="C_spec_117v" x="1659.5" y="287" width="59" height="31" fill="white"/>
+<rect id="C_wc_f1_aitp" x="1659.5" y="255" width="59" height="32" fill="white"/>
+<rect id="C_spec_120" x="1689.5" y="169" width="29" height="86" fill="white"/>
+<rect id="C_auditori_112" x="1619.5" y="158" width="40" height="67" fill="white"/>
 <rect id="C_auditori_114" x="1587.5" y="158" width="32" height="67" fill="white"/>
-<rect id="C_auditori_116" width="69" height="67" transform="matrix(-1 0 0 1 1587.5 158)" fill="white"/>
+<rect id="C_auditori_116" x="1518.5" y="158" width="69" height="67" fill="white"/>
 <rect id="C_kafedra_ASU" x="1480.5" y="158" width="38" height="67" fill="white"/>
-<rect id="C_auditori_118" width="120" height="67" transform="matrix(-1 0 0 1 1480.5 158)" fill="white"/>
+<rect id="C_auditori_118" x="1360.5" y="158" width="120" height="67" fill="white"/>
 <rect id="C_spec_ohrana" x="1098.5" y="158" width="45" height="42" fill="white"/>
-<rect id="C_spec_122a" width="72" height="67" transform="matrix(-1 0 0 1 1098.5 158)" fill="white"/>
+<rect id="C_spec_122a" x="1026.5" y="158" width="72" height="67" fill="white"/>
 <rect id="C_auditori_122" x="880.5" y="158" width="146" height="67" fill="white"/>
-<rect id="C_spec_124" width="76" height="67" transform="matrix(-1 0 0 1 880.5 158)" fill="white"/>
-<rect id="C_spec_smeta" width="45" height="37" transform="matrix(1 0 0 -1 1098.5 237)" fill="white"/>
+<rect id="C_spec_124" x="804.5" y="158" width="76" height="67" fill="white"/>
+<rect id="C_spec_smeta" x="1098.5" y="200" width="45" height="37" fill="white"/>
 <rect id="C_spec_153b" x="606.5" y="12" width="59" height="39.5" fill="white"/>
-<rect id="C_auditori_124a" x="767.5" y="256" width="39" height="98" transform="rotate(180 767.5 256)" fill="white"/>
+<rect id="C_auditori_124a" x="728.5" y="157" width="39" height="98" fill="white"/>
 <g id="C_stairs_f1_l4">
-<path d="M767.5 194H804.5V225H767.5V194Z" fill="white"/>
-<path d="M767.5 225H836.5V256H767.5V225Z" fill="white"/>
-<path d="M767.5 224H804.5V225H767.5V224Z" fill="#C4C4C4"/>
-<path d="M767.5 218H804.5V219H767.5V218Z" fill="#C4C4C4"/>
-<path d="M767.5 212H804.5V213H767.5V212Z" fill="#C4C4C4"/>
-<path d="M767.5 206H804.5V207H767.5V206Z" fill="#C4C4C4"/>
-<path d="M767.5 200H804.5V201H767.5V200Z" fill="#C4C4C4"/>
-<path d="M767.5 194H804.5V195H767.5V194Z" fill="#C4C4C4"/>
-<path d="M806.5 256H836.5V275H806.5V256Z" fill="white"/>
-<path d="M806.5 274H836.5V275H806.5V274Z" fill="#C4C4C4"/>
-<path d="M806.5 268H836.5V269H806.5V268Z" fill="#C4C4C4"/>
-<path d="M806.5 262H836.5V263H806.5V262Z" fill="#C4C4C4"/>
-<path d="M806.5 256H836.5V257H806.5V256Z" fill="#C4C4C4"/>
+<path d="M767.5 193H804.5V224H767.5V193Z" fill="white"/>
+<path d="M767.5 224H836.5V255H767.5V224Z" fill="white"/>
+<path d="M767.5 223H804.5V224H767.5V223Z" fill="#C4C4C4"/>
+<path d="M767.5 217H804.5V218H767.5V217Z" fill="#C4C4C4"/>
+<path d="M767.5 211H804.5V212H767.5V211Z" fill="#C4C4C4"/>
+<path d="M767.5 205H804.5V206H767.5V205Z" fill="#C4C4C4"/>
+<path d="M767.5 199H804.5V200H767.5V199Z" fill="#C4C4C4"/>
+<path d="M767.5 193H804.5V194H767.5V193Z" fill="#C4C4C4"/>
+<path d="M806.5 255H836.5V274H806.5V255Z" fill="white"/>
+<path d="M806.5 273H836.5V274H806.5V273Z" fill="#C4C4C4"/>
+<path d="M806.5 267H836.5V268H806.5V267Z" fill="#C4C4C4"/>
+<path d="M806.5 261H836.5V262H806.5V261Z" fill="#C4C4C4"/>
+<path d="M806.5 255H836.5V256H806.5V255Z" fill="#C4C4C4"/>
 </g>
 <path id="C_auditori_117" d="M1718.5 359H1785.5V426H1659.5V318H1718.5V359Z" fill="white"/>
 <g id="C_entrance_r">
-<path d="M1657.5 612H1663.5V637H1657.5V612Z" fill="white"/>
-<path d="M1657.5 582V667H1612.5V582H1657.5Z" fill="white"/>
-<path d="M1613.5 583V666H1612.5V583H1613.5Z" fill="#C4C4C4"/>
-<path d="M1619.5 589V660H1618.5V589H1619.5Z" fill="#C4C4C4"/>
-<path d="M1625.5 595V654H1624.5V595H1625.5Z" fill="#C4C4C4"/>
-<path d="M1631.5 601V648H1630.5V601H1631.5Z" fill="#C4C4C4"/>
-<path d="M1637.5 607V642H1636.5V607H1637.5Z" fill="#C4C4C4"/>
-<path d="M1612.5 666H1657.5V667H1612.5V666Z" fill="#C4C4C4"/>
-<path d="M1618.5 660H1657.5V661H1618.5V660Z" fill="#C4C4C4"/>
-<path d="M1624.5 654H1657.5V655H1624.5V654Z" fill="#C4C4C4"/>
-<path d="M1630.5 648H1657.5V649H1630.5V648Z" fill="#C4C4C4"/>
-<path d="M1636.5 642H1657.5V643H1636.5V642Z" fill="#C4C4C4"/>
-<path d="M1636.5 606H1657.5V607H1636.5V606Z" fill="#C4C4C4"/>
-<path d="M1630.5 600H1657.5V601H1630.5V600Z" fill="#C4C4C4"/>
-<path d="M1624.5 594H1657.5V595H1624.5V594Z" fill="#C4C4C4"/>
-<path d="M1618.5 588H1657.5V589H1618.5V588Z" fill="#C4C4C4"/>
-<path d="M1612.5 582H1657.5V583H1612.5V582Z" fill="#C4C4C4"/>
+<path d="M1657.5 688H1663.5V713H1657.5V688Z" fill="white"/>
+<path d="M1657.5 658V743H1612.5V658H1657.5Z" fill="white"/>
+<path d="M1613.5 659V742H1612.5V659H1613.5Z" fill="#C4C4C4"/>
+<path d="M1619.5 665V736H1618.5V665H1619.5Z" fill="#C4C4C4"/>
+<path d="M1625.5 671V730H1624.5V671H1625.5Z" fill="#C4C4C4"/>
+<path d="M1631.5 677V724H1630.5V677H1631.5Z" fill="#C4C4C4"/>
+<path d="M1637.5 683V718H1636.5V683H1637.5Z" fill="#C4C4C4"/>
+<path d="M1612.5 742H1657.5V743H1612.5V742Z" fill="#C4C4C4"/>
+<path d="M1618.5 736H1657.5V737H1618.5V736Z" fill="#C4C4C4"/>
+<path d="M1624.5 730H1657.5V731H1624.5V730Z" fill="#C4C4C4"/>
+<path d="M1630.5 724H1657.5V725H1630.5V724Z" fill="#C4C4C4"/>
+<path d="M1636.5 718H1657.5V719H1636.5V718Z" fill="#C4C4C4"/>
+<path d="M1636.5 682H1657.5V683H1636.5V682Z" fill="#C4C4C4"/>
+<path d="M1630.5 676H1657.5V677H1630.5V676Z" fill="#C4C4C4"/>
+<path d="M1624.5 670H1657.5V671H1624.5V670Z" fill="#C4C4C4"/>
+<path d="M1618.5 664H1657.5V665H1618.5V664Z" fill="#C4C4C4"/>
+<path d="M1612.5 658H1657.5V659H1612.5V658Z" fill="#C4C4C4"/>
 </g>
 <g id="C_entrance_c">
 <path d="M1172.5 234H1202.5V239H1172.5V234Z" fill="white"/>
@@ -292,23 +291,29 @@
 <path d="M1214 235.5V234H1244.5V235.5H1214Z" fill="white"/>
 </g>
 <g id="C_entrance_l">
-<path d="M804.5 619H812.5V641H804.5V619Z" fill="white"/>
-<path d="M810.5 570H852.5V647H810.5V570Z" fill="white"/>
-<path d="M810.5 612H852.5V613H810.5V612Z" fill="#C4C4C4"/>
-<path d="M852.5 570H853.5V647H852.5V570Z" fill="#C4C4C4"/>
-<path d="M810.5 606H852.5V607H810.5V606Z" fill="#C4C4C4"/>
-<path d="M810.5 600H852.5V601H810.5V600Z" fill="#C4C4C4"/>
-<path d="M810.5 594H852.5V595H810.5V594Z" fill="#C4C4C4"/>
-<path d="M810.5 588H852.5V589H810.5V588Z" fill="#C4C4C4"/>
-<path d="M810.5 582H852.5V583H810.5V582Z" fill="#C4C4C4"/>
-<path d="M810.5 576H852.5V577H810.5V576Z" fill="#C4C4C4"/>
-<path d="M810.5 570H852.5V571H810.5V570Z" fill="#C4C4C4"/>
-<path d="M810.5 647H853.5V648H810.5V647Z" fill="#C4C4C4"/>
-<path d="M804.5 618H806.5V619H804.5V618Z" fill="white"/>
-<path d="M804.5 641H806.5V641.5H804.5V641Z" fill="white"/>
+<path d="M804.5 697H812.5V719H804.5V697Z" fill="white"/>
+<path d="M810.5 648H852.5V725H810.5V648Z" fill="white"/>
+<path d="M810.5 690H852.5V691H810.5V690Z" fill="#C4C4C4"/>
+<path d="M852.5 648H853.5V725H852.5V648Z" fill="#C4C4C4"/>
+<path d="M810.5 684H852.5V685H810.5V684Z" fill="#C4C4C4"/>
+<path d="M810.5 678H852.5V679H810.5V678Z" fill="#C4C4C4"/>
+<path d="M810.5 672H852.5V673H810.5V672Z" fill="#C4C4C4"/>
+<path d="M810.5 666H852.5V667H810.5V666Z" fill="#C4C4C4"/>
+<path d="M810.5 660H852.5V661H810.5V660Z" fill="#C4C4C4"/>
+<path d="M810.5 654H852.5V655H810.5V654Z" fill="#C4C4C4"/>
+<path d="M810.5 648H852.5V649H810.5V648Z" fill="#C4C4C4"/>
+<path d="M810.5 725H853.5V726H810.5V725Z" fill="#C4C4C4"/>
+<path d="M804.5 696H806.5V697H804.5V696Z" fill="white"/>
+<path d="M804.5 719H806.5V719.5H804.5V719Z" fill="white"/>
 </g>
-<path id="V1" d="M189 563.5H155V559.5H157V551.5H161V559.5H189V520.5H184V516.5H189V483H161V516.5H170V520.5H161V535.5H157V479H189V383H155.5V338.5H159.5V349H167V353H159.5V379H189V353H182.5V349H189V308.5H159.5V322.5H155.5V308.5H151.5V304.5H152.5V298.5H156.5V304.5H189V231.5H156.5V282.5H152.5V231.5H102.5V227.5H193V411.5H527V445H604.5V431.5H608.5V489.5H613V493.5H608.5V497.5H604.5V449H527V497.5H519.5V493.5H523V415.5H494V434.5H490V415.5H465V493.5H490V449.5H494V493.5H504V497.5H455V493.5H461V415.5H399.5V493.5H439.5V497.5H384.5V493.5H395.5V415.5H275V461.5H271V415.5H227.5V493.5H230V497.5H227.5V501.5H223.5V415.5H193V566.5H189V563.5ZM0 559.5H17.5V227.5H81V231.5H21.5V304.5H127V308.5H21.5V559.5H132.5V563.5H127V571H123V563.5H67.5V571H63.5V563.5H4V660.5H7V664.5H4V694H35V680.828L18.6719 664.5H15.5V660.5H20.3281L28.0088 668.181L41.0312 655.331L33.1357 647.962L32.5 647.369V636H26.5V632H39V636H36.5V645.631L43.8809 652.52L60.626 636H58.5V632H63.5V598.5H67.5V611H123V594H127V611H134.5V615H127V617H123V615H67.5V640H63.5V638.782L46.8086 655.252L57.7881 665.5H63.5V656.5H67.5V669.5H56.2119L55.6357 668.962L43.959 658.063L30.8369 671.009L39 679.172V694H63.5V688H67.5V694H123V628.5H127V632H161V628.5H165V636H127V694H191V614.5H165V617H161V614.5H158V610.5H191V606.5H195V617.5H223.5V549H222V545H223.5V542.5H227.5V545H272.5V549H227.5V617.5H293V549H288V545H305.5V549H297V617.5H327.5V549H320V545H375.5V549H331.5V617.5H395V549H390.5V545H408V549H399V617.5H490V549H486.5V545H543V549H494V617.5H597.5V549.5H558.5V545.5H604.5V544.5H608.5V558.5H672.5V562.5H601.5V692H806.5V640H810.5V696H597.5V621.5H195V698H0V559.5ZM806.5 562.5H717V558.5H723V534H727V558.5H802.5V493.5H727V516H723V493.5H718.5V489.5H723V486.5H727V489.5H802.5V407H656V489.5H682.5V486.5H686.5V489.5H693V493.5H643.5V489.5H652V407H608.5V413.5H604.5V403H806.5V558.5H810.5V619.5H806.5V562.5ZM246.5 493.5H271V477.5H275V493.5H369V497.5H246.5V493.5ZM423 545H472.5V549H423V545Z" fill="#838383"/>
-<path id="V2" d="M804.5 256V249.5M804.5 256V284M804.5 256H767.5M728.5 256V240.5M728.5 256V260M728.5 256H767.5M728.5 308.5V317.5H804.5M804.5 405V317.5M804.5 317.5V284M804.5 284H759M728.5 273.5V284M728.5 284V295M728.5 284H759M759 284V275.5M728.5 405V348.5M728.5 348.5V336.5M728.5 348.5H706M682 405V348.5M682 348.5V336.5M682 348.5H687.5M682 348.5H668M606.5 405V348.5M606.5 348.5H649M606.5 348.5V313.5M641 119V100H606.5V157M641 141.5V157M641 157H633M641 157H684M606.5 157V205M606.5 157H633M606.5 205H633M606.5 205V273.5M684 205V187.5M684 205H633M684 205V228M633 205V197M633 157V180.5M684 157H691.5M684 157V169M684 246V273.5M684 273.5H606.5M684 273.5V279M606.5 273.5V313.5M684 297V313.5M684 313.5V317.5M684 313.5H606.5M767.5 256V158M767.5 158H728.5M767.5 158H773M720.5 158H728.5M728.5 158V215.5M833 158H804.5V225.5H854M854 225.5V187.5M854 225.5H879M854 169.5V158M854 158H850.5M854 158H879M879 158H893.5M879 158V225.5M879 225.5H1026.5M1026.5 225.5V158M1026.5 225.5H1059M1026.5 158H1015.5M1026.5 158H1031M997.5 158H910.5M1133.5 12.5V104M1133.5 12.5H1093.5M1133.5 12.5H1140M1133.5 104H1116M1133.5 104H1140M1098.5 104H1093.5M1093.5 104H1088.5M1093.5 104V12.5M1093.5 12.5H1060.5M1060.5 12.5H1012M1060.5 12.5V76.5M1060.5 104H1071M1060.5 104H1037.5M1060.5 104V76.5M986 104H975M958.5 104H953M953 104H937.5M953 104V12.5M953 12.5H1012M953 12.5H915.5M1020.5 104H1012M1012 104H1003.5M1012 104V76.5M1012 12.5V76.5M1012 76.5H1034M1060.5 76.5H1050.5M915.5 12.5V104M915.5 12.5H880.25M915.5 104H921M915.5 104H907.5M890.5 104H880.25M880.25 104H870M880.25 104V72.5M880.25 12.5V72.5M880.25 12.5H847.5M880.25 72.5H870M854 72.5H847.5M847.5 72.5V12.5M847.5 72.5V83M847.5 12.5H803.5M759.5 104H742M759.5 104V83M759.5 104H803.5M759.5 45.5V12.5M759.5 12.5H803.5M759.5 12.5H717.5M803.5 12.5V104M852.5 104H803.5M723.5 104H717.5M717.5 104H706M717.5 104V12.5M717.5 12.5H665.5M688.5 104H665.5M665.5 104H659M665.5 104V51.5M665.5 12.5H606.5V51.5H641M665.5 12.5V51.5M665.5 51.5H659M1098.5 158H1059M1098.5 158V200M1098.5 158H1143V171M1059 158H1047.5M1059 158V166M1059 225.5H1098.5M1059 225.5V180M1098.5 225.5V237.5H1143V233.5M1098.5 225.5V200M1143 217V200M1143 200V188M1143 200H1098.5" stroke-width="4" stroke="#838383"/>
+<g id="V1">
+<path d="M189 641.5H155V637.5H157V629.5H161V637.5H189V598.5H184V594.5H189V561H161V594.5H170V598.5H161V613.5H157V557H189V461H155.5V416.5H159.5V427H167V431H159.5V457H189V431H182.5V427H189V386.5H159.5V400.5H155.5V386.5H151.5V382.5H152.5V376.5H156.5V382.5H189V309.5H156.5V360.5H152.5V309.5H102.5V305.5H193V489.5H527V523H604.5V509.5H608.5V567.5H613V571.5H608.5V575.5H604.5V527H527V575.5H519.5V571.5H523V493.5H494V512.5H490V493.5H465V571.5H490V527.5H494V571.5H504V575.5H455V571.5H461V493.5H399.5V571.5H439.5V575.5H384.5V571.5H395.5V493.5H275V539.5H271V493.5H227.5V571.5H230V575.5H227.5V579.5H223.5V493.5H193V644.5H189V641.5Z" fill="#838383"/>
+<path d="M0 637.5H17.5V305.5H81V309.5H21.5V382.5H127V386.5H21.5V637.5H132.5V641.5H127V649H123V641.5H67.5V649H63.5V641.5H4V738.5H7V742.5H4V772H35V758.828L18.6719 742.5H15.5V738.5H20.3281L28.0088 746.181L41.0312 733.331L32.5 725.369V714H26.5V710H39V714H36.5V723.631L43.8809 730.52L60.626 714H58.5V710H63.5V676.5H67.5V689H123V672H127V689H134.5V693H127V695H123V693H67.5V718H63.5V716.782L46.8086 733.252L57.7881 743.5H63.5V734.5H67.5V747.5H56.2119L43.959 736.063L30.8369 749.009L39 757.172V772H63.5V766H67.5V772H123V706.5H127V710H161V706.5H165V714H127V772H191V692.5H165V695H161V692.5H158V688.5H191V684.5H195V695.5H223.5V627H222V623H223.5V620.5H227.5V623H272.5V627H227.5V695.5H293V627H288V623H305.5V627H297V695.5H327.5V627H320V623H375.5V627H331.5V695.5H395V627H390.5V623H408V627H399V695.5H490V627H486.5V623H543V627H494V695.5H597.5V627.5H558.5V623.5H604.5V622.5H608.5V636.5H672.5V640.5H601.5V770H806.5V718H810.5V774H597.5V699.5H195V776H0V637.5Z" fill="#838383"/>
+<path d="M806.5 640.5H717V636.5H723V612H727V636.5H802.5V571.5H727V594H723V571.5H718.5V567.5H723V564.5H727V567.5H802.5V485H656V567.5H682.5V564.5H686.5V567.5H693V571.5H643.5V567.5H652V485H608.5V491.5H604.5V481H806.5V636.5H810.5V697.5H806.5V640.5Z" fill="#838383"/>
+<path d="M246.5 571.5H271V555.5H275V571.5H369V575.5H246.5V571.5Z" fill="#838383"/>
+<path d="M423 623H472.5V627H423V623Z" fill="#838383"/>
+</g>
+<path id="V2" d="M804.5 256V249.5M804.5 256V284M804.5 256H767.5M728.5 256V240.5M728.5 256V260M728.5 256H767.5M728.5 308.5V317.5H804.5M804.5 317.5V405H728.5M804.5 317.5V284M804.5 284H759M728.5 273.5V284M728.5 284V295M728.5 284H759M759 284V275.5M728.5 405V348.5M728.5 405H682M728.5 348.5V336.5M728.5 348.5H706M682 405V348.5M682 405H606.5V348.5M682 348.5V336.5M682 348.5H687.5M682 348.5H668M606.5 348.5H649M606.5 348.5V313.5M641 119V100H606.5V157M641 141.5V157M641 157H633M641 157H684M606.5 157V205M606.5 157H633M606.5 205H633M606.5 205V273.5M684 205V187.5M684 205H633M684 205V228M633 205V197M633 157V180.5M684 157H691.5M684 157V169M684 246V273.5M684 273.5H606.5M684 273.5V279M606.5 273.5V313.5M684 297V313.5M684 313.5V317.5M684 313.5H606.5M767.5 256V158M767.5 158H728.5M767.5 158H773M720.5 158H728.5M728.5 158V215.5M833 158H804.5V225.5H854M854 225.5V187.5M854 225.5H879M854 169.5V158M854 158H850.5M854 158H879M879 158H893.5M879 158V225.5M879 225.5H1026.5M1026.5 225.5V158M1026.5 225.5H1059M1026.5 158H1015.5M1026.5 158H1031M997.5 158H910.5M1133.5 12.5V104M1133.5 12.5H1093.5M1133.5 12.5H1140M1133.5 104H1116M1133.5 104H1140M1098.5 104H1093.5M1093.5 104H1088.5M1093.5 104V12.5M1093.5 12.5H1060.5M1060.5 12.5H1012M1060.5 12.5V76.5M1060.5 104H1071M1060.5 104H1037.5M1060.5 104V76.5M986 104H975M958.5 104H953M953 104H937.5M953 104V12.5M953 12.5H1012M953 12.5H915.5M1020.5 104H1012M1012 104H1003.5M1012 104V76.5M1012 12.5V76.5M1012 76.5H1034M1060.5 76.5H1050.5M915.5 12.5V104M915.5 12.5H880.25M915.5 104H921M915.5 104H907.5M890.5 104H880.25M880.25 104H870M880.25 104V72.5M880.25 12.5V72.5M880.25 12.5H847.5M880.25 72.5H870M854 72.5H847.5M847.5 72.5V12.5M847.5 72.5V83M847.5 12.5H803.5M759.5 104H742M759.5 104V83M759.5 104H803.5M759.5 45.5V12.5M759.5 12.5H803.5M759.5 12.5H717.5M803.5 12.5V104M852.5 104H803.5M723.5 104H717.5M717.5 104H706M717.5 104V12.5M717.5 12.5H665.5M688.5 104H665.5M665.5 104H659M665.5 104V51.5M665.5 12.5H606.5V51.5H641M665.5 12.5V51.5M665.5 51.5H659M1098.5 158H1059M1098.5 158V200M1098.5 158H1143V171M1059 158H1047.5M1059 158V166M1059 225.5H1098.5M1059 225.5V180M1098.5 225.5V237.5H1143V233.5M1098.5 225.5V200M1143 217V200M1143 200V188M1143 200H1098.5" stroke-width="4" stroke="#838383"/>
 <g id="V3">
 <path d="M1659.5 289V285H1716.5V271H1720.5V289H1716.5H1659.5Z" fill="#838383"/>
 <path d="M1720.5 312H1716.5V298H1720.5V312Z" fill="#838383"/>
@@ -328,11 +333,11 @@
 <path d="M1661.5 231.5V227.5H1657.5V231.5H1661.5Z" fill="#838383"/>
 </g>
 <g id="V4">
-<path d="M2214 644.5H1846V685.5H1657.5V635H1661.5V642.25H1730.5V646.25H1727V650.5H1723V646.25H1661.5V681.5H1723V666H1727V681.5H1842V568H1793.5V564H1842V554H1856V558H1846V640.5H1947V558H1930.5V554H1990.5V558H1951V640.5H2025V558H2007V554H2040V558H2029V640.5H2101V558H2057V554H2124.5V558H2105V640.5H2177V558H2139.5V554H2190.5V558H2181V640.5H2214V558H2207V554H2214V551.5H2218V566.5H2228V570.5H2218V709.5H2261.75V570.5H2245V566.5H2282.5V570.5H2265.75V709.5H2316V570.5H2299V566.5H2330V570.5H2320V684H2334.5V688H2320V709.5H2369.5V688H2352.5V684H2369.5V570.5H2347.5V566.5H2361.5V501.5H2359V497.5H2361.5V428H2356V424H2365.5V566.5H2373.5V713.5H2214V644.5Z" fill="#838383"/>
-<path d="M2314 497.5H2315.25V428H2290V497.5H2297.5V501.5H2283V497.5H2286V428H2261V497.5H2267.5V501.5H2255.5V497.5H2257V428H2232.25V497.5H2239V501.5H2221.5V497.5H2228.25V428H2204.5V497.5H2205.5V501.5H2193.5V497.5H2200.5V428H2176V497.5H2177.5V501.5H2133.5V497.5H2172V428H2107.5V497.5H2117V501.5H2082V497.5H2103.5V428H2042V497.5H2061.5V501.5H2019.5V497.5H2038V428H2003V501.5H1990.5V497.5H1999V428H1965.5V497.5H1973.5V501.5H1955V497.5H1961.5V428H1934V497.5H1938.5V501.5H1918.5V497.5H1930V463.5H1894.75V497.5H1902V501.5H1883.5V497.5H1890.75V463.5H1860.5V497.5H1868V501.5H1855V497.5H1856.5V454H1860.5V459.5H1930V424H2322.5V428H2319.25V497.5H2320.5V501.5H2314V497.5Z" fill="#838383"/>
-<path d="M1657.5 424H1860.5V431.5H1856.5V428H1819.5V497.5H1821V501.5H1788.5V497.5H1815.5V428H1790.5V461.5H1786.5V428H1751V433.5H1747V428H1661.5V454.5H1747V451.5H1751V470.5H1747V458.5H1661.5V497.5H1747V487H1751V497.5H1761V501.5H1734V531H1730V501.5H1661.5V564H1730V546.5H1734V564H1737V568H1727V575H1723V568H1661.5V603H1723V591.5H1727V603H1730.5V607H1661.5V614H1657.5V424Z" fill="#838383"/>
-<path d="M1873 554H1913.5V558H1873V554Z" fill="#838383"/>
+<path d="M2214 720.5H1846V761.5H1657.5V711H1661.5V718.25H1730.5V722.25H1727V726.5H1723V722.25H1661.5V757.5H1723V742H1727V757.5H1842V644H1793.5V640H1842V630H1856V634H1846V716.5H1947V634H1930.5V630H1990.5V634H1951V716.5H2025V634H2007V630H2040V634H2029V716.5H2101V634H2057V630H2124.5V634H2105V716.5H2177V634H2139.5V630H2190.5V634H2181V716.5H2214V634H2207V630H2214V627.5H2218V642.5H2228V646.5H2218V785.5H2261.75V646.5H2245V642.5H2282.5V646.5H2265.75V785.5H2316V646.5H2299V642.5H2330V646.5H2320V760H2334.5V764H2320V785.5H2369.5V764H2352.5V760H2369.5V646.5H2347.5V642.5H2361.5V577.5H2359V573.5H2361.5V504H2356V500H2365.5V642.5H2373.5V789.5H2214V720.5Z" fill="#838383"/>
+<path d="M2314 573.5H2315.25V504H2290V573.5H2297.5V577.5H2283V573.5H2286V504H2261V573.5H2267.5V577.5H2255.5V573.5H2257V504H2232.25V573.5H2239V577.5H2221.5V573.5H2228.25V504H2204.5V573.5H2205.5V577.5H2193.5V573.5H2200.5V504H2176V573.5H2177.5V577.5H2133.5V573.5H2172V504H2107.5V573.5H2117V577.5H2082V573.5H2103.5V504H2042V573.5H2061.5V577.5H2019.5V573.5H2038V504H2003V577.5H1990.5V573.5H1999V504H1965.5V573.5H1973.5V577.5H1955V573.5H1961.5V504H1934V573.5H1938.5V577.5H1918.5V573.5H1930V539.5H1894.75V573.5H1902V577.5H1883.5V573.5H1890.75V539.5H1860.5V573.5H1868V577.5H1855V573.5H1856.5V530H1860.5V535.5H1930V500H2322.5V504H2319.25V573.5H2320.5V577.5H2314V573.5Z" fill="#838383"/>
+<path d="M1657.5 500H1860.5V507.5H1856.5V504H1819.5V573.5H1821V577.5H1788.5V573.5H1815.5V504H1790.5V537.5H1786.5V504H1751V509.5H1747V504H1661.5V530.5H1747V527.5H1751V546.5H1747V534.5H1661.5V573.5H1747V563H1751V573.5H1761V577.5H1734V607H1730V577.5H1661.5V640H1730V622.5H1734V640H1737V644H1727V651H1723V644H1661.5V679H1723V667.5H1727V679H1730.5V683H1661.5V690H1657.5V500Z" fill="#838383"/>
+<path d="M1873 630H1913.5V634H1873V630Z" fill="#838383"/>
 </g>
-<path id="V5" d="M123.5 229.5V100H606.5M606.5 51.5H123.5V15.5M71.5 15.5V229.5" stroke-width="4" stroke="#838383"/>
+<path id="V5" d="M123.5 305.5V100H606.5M606.5 51.5H123.5V15.5M71.5 15.5V305.5" stroke-width="4" stroke="#838383"/>
 </g>
 </svg>

@@ -109,6 +109,7 @@ let lecturersReportList = [];
 let scheduleCache = {};
 let entityScheduleCache = {};
 let cacheStatus = { ready: false, warming: false, progress: '0/0', lastUpdate: null };
+let universitySyncStatus = { running: false, done: 0, total: 0, lastCompletedAt: null };
 let scheduleIndex = {
   lecturers: new Map(), // name -> { name, shortName, fullName, regalia, department, surname, rooms: Set, lessons: [] }
   groups: new Map(),    // group -> { name, faculty, facultyCode, rooms: Set, lessons: [] }
@@ -241,13 +242,15 @@ function sanitizeEntityCacheRoomShorts(cacheObj) {
   }
 }
 
-try {
-  if (fs.existsSync(ENTITY_CACHE_FILE)) {
-    entityScheduleCache = JSON.parse(fs.readFileSync(ENTITY_CACHE_FILE, 'utf8'));
-    sanitizeEntityCacheRoomShorts(entityScheduleCache);
+function loadEntityCacheFromDisk() {
+  try {
+    if (fs.existsSync(ENTITY_CACHE_FILE)) {
+      entityScheduleCache = JSON.parse(fs.readFileSync(ENTITY_CACHE_FILE, 'utf8'));
+      sanitizeEntityCacheRoomShorts(entityScheduleCache);
+    }
+  } catch (e) {
+    entityScheduleCache = {};
   }
-} catch (e) {
-  entityScheduleCache = {};
 }
 
 let _entityCacheTimer = null;
@@ -1373,7 +1376,205 @@ async function warmUpCache() {
   const elapsed = Math.round((Date.now() - startedAt) / 1000);
   console.log(`[warm-up] Готово за ${elapsed} с. Аудиторий: ${Object.keys(newCache).length}`);
   saveCacheToDisk();
+  seedEntityCacheFromRoomCache();
   warmUpRunning = false;
+  warmUpAllUniversitySchedules().catch(err => console.warn('[warm-up-all]', err.message));
+}
+
+function seedEntityCacheFromRoomCache() {
+  const defaultWeek = getDefaultWeekValue();
+  if (!defaultWeek) return;
+  const weeks = getFormattedAvailableWeeks();
+  const selWeek = weeks.find(w => w.value === defaultWeek) || weeks[0] || null;
+  let added = 0;
+
+  for (const [roomId, entry] of Object.entries(scheduleCache)) {
+    if (!entry || !Array.isArray(entry.days)) continue;
+    const meta = roomsMeta[roomId];
+    if (!meta || !meta.classroom) continue;
+    const shortName = getRoomScheduleShortName(meta);
+    if (!shortName) continue;
+    const k = `classroom:${shortName}:${defaultWeek}`;
+    if (!entityScheduleCache[k] && (entry.days.length > 0 || entry.empty)) {
+      entityScheduleCache[k] = {
+        days: entry.days,
+        empty: Boolean(entry.empty),
+        availableWeeks: weeks,
+        selectedWeek: selWeek,
+        fetchedAt: entry.fetchedAt || Date.now()
+      };
+      added++;
+    }
+  }
+  if (added > 0) {
+    saveEntityCacheToDisk();
+  }
+}
+
+function getUniversityWarmTargetWeeks() {
+  const weeks = getFormattedAvailableWeeks();
+  if (!weeks.length) {
+    const mon = getCurrentMoscowMondayISO() || getCurrentMondayISO();
+    return mon ? [mon] : [];
+  }
+  const defIdx = Math.max(0, weeks.findIndex(w => w.isDefault));
+  const defWeek = weeks[defIdx];
+  const targets = [defWeek.value];
+  const isZnam = (w) => String(w?.label || w?.rawLabel || '').toLowerCase().includes('знам');
+  const defZnam = isZnam(defWeek);
+  const altWeek = weeks[defIdx + 1] && isZnam(weeks[defIdx + 1]) !== defZnam
+    ? weeks[defIdx + 1]
+    : (weeks[defIdx - 1] && isZnam(weeks[defIdx - 1]) !== defZnam ? weeks[defIdx - 1] : null);
+  if (altWeek && altWeek.value) targets.push(altWeek.value);
+  return targets.filter(Boolean);
+}
+
+async function warmUpAllUniversitySchedules() {
+  if (universitySyncStatus.running) return;
+  universitySyncStatus.running = true;
+
+  try {
+    seedEntityCacheFromRoomCache();
+    const targetWeeks = getUniversityWarmTargetWeeks();
+    if (!targetWeeks.length) return;
+
+    const tasks = [];
+    const seenTask = new Set();
+    const enqueue = (type, name, urlForWeek) => {
+      if (!name || !urlForWeek) return;
+      for (const wVal of targetWeeks) {
+        const cacheKey = `${type}:${name}:${wVal}`;
+        if (seenTask.has(cacheKey)) continue;
+        seenTask.add(cacheKey);
+        const existing = entityScheduleCache[cacheKey];
+        if (existing && (Date.now() - (existing.fetchedAt || 0) < ENTITY_CACHE_TTL_MS) && Array.isArray(existing.days)) {
+          continue;
+        }
+        tasks.push({ type, name, wVal, cacheKey, url: urlForWeek(wVal) });
+      }
+    };
+
+    // 1. Аудитории (из roomsMeta и полного справочника raspDirectoryMeta.classroomById)
+    const seenCids = new Set();
+    for (const meta of Object.values(roomsMeta)) {
+      if (!meta || !meta.classroom || !meta.building) continue;
+      const cid = String(meta.classroom);
+      seenCids.add(cid);
+      const shortName = getRoomScheduleShortName(meta);
+      enqueue('classroom', shortName, (wVal) =>
+        `https://rasp.rsreu.ru/schedule-frame/classroom?building=${encodeURIComponent(meta.building)}&classroom=${encodeURIComponent(cid)}&date=${encodeURIComponent(wVal)}`
+      );
+    }
+    if (raspDirectoryMeta && raspDirectoryMeta.classroomById) {
+      for (const [cid, cInfo] of Object.entries(raspDirectoryMeta.classroomById)) {
+        if (!cInfo || seenCids.has(String(cid))) continue;
+        const bCode = String(cInfo.building || 'C').toUpperCase();
+        const shortBase = String(cInfo.shortName || cInfo.label || cid).replace(/\s+[CBFLСВФЛ]$/i, '').trim();
+        const displayName = bCode !== 'C' ? `${shortBase} (${bCode})` : shortBase;
+        enqueue('classroom', displayName, (wVal) =>
+          `https://rasp.rsreu.ru/schedule-frame/classroom?building=${encodeURIComponent(bCode)}&classroom=${encodeURIComponent(cid)}&date=${encodeURIComponent(wVal)}`
+        );
+      }
+    }
+
+    // 2. Группы (все группы вуза)
+    const seenGroups = new Set();
+    for (const gItem of (raspDirectoryMeta.groupsInRasp || [])) {
+      const gName = String(gItem.label || '').trim().toUpperCase().replace(/Ё/g, 'Е');
+      if (!gName || !gItem.value || seenGroups.has(gName)) continue;
+      seenGroups.add(gName);
+      enqueue('group', gName, (wVal) =>
+        `https://rasp.rsreu.ru/schedule-frame/group?group=${encodeURIComponent(gItem.value)}&date=${encodeURIComponent(wVal)}`
+      );
+    }
+
+    // 3. Преподаватели (из scheduleIndex и полного справочника raspDirectoryMeta.lecturersInRasp)
+    const seenLecturers = new Set();
+    const seenLecturerRaspIds = new Set();
+    for (const lec of scheduleIndex.lecturers.values()) {
+      const lMeta = resolveLecturerMeta(lec.name);
+      if (!lMeta || !lMeta.raspId || seenLecturers.has(lec.name)) continue;
+      seenLecturers.add(lec.name);
+      seenLecturerRaspIds.add(String(lMeta.raspId));
+      enqueue('lecturer', lec.name, (wVal) =>
+        `https://rasp.rsreu.ru/schedule-frame/lecturer?lecturer=${encodeURIComponent(lMeta.raspId)}&date=${encodeURIComponent(wVal)}`
+      );
+    }
+    for (const lItem of (raspDirectoryMeta.lecturersInRasp || [])) {
+      if (!lItem || !lItem.value || !lItem.label) continue;
+      if (seenLecturerRaspIds.has(String(lItem.value))) continue;
+      const entityName = lItem.label.trim();
+      if (seenLecturers.has(entityName)) continue;
+      seenLecturers.add(entityName);
+      seenLecturerRaspIds.add(String(lItem.value));
+      enqueue('lecturer', entityName, (wVal) =>
+        `https://rasp.rsreu.ru/schedule-frame/lecturer?lecturer=${encodeURIComponent(lItem.value)}&date=${encodeURIComponent(wVal)}`
+      );
+    }
+
+    universitySyncStatus.total = tasks.length;
+    universitySyncStatus.done = 0;
+    if (tasks.length === 0) {
+      universitySyncStatus.lastCompletedAt = Date.now();
+      return;
+    }
+
+    console.log(`[warm-up-all] Фоновая синхронизация расписания всего вуза: ${tasks.length} задач…`);
+    const BATCH_SIZE = 8;
+    let updatesSinceSave = 0;
+
+    for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
+      const chunk = tasks.slice(i, i + BATCH_SIZE);
+      await Promise.all(chunk.map(async (task) => {
+        try {
+          const resp = await fetch(task.url, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; RSREUMap/1.4)',
+              'Accept': 'text/html,application/xhtml+xml',
+              'Accept-Language': 'ru-RU,ru;q=0.9'
+            },
+            signal: AbortSignal.timeout(7000)
+          });
+          if (resp.ok) {
+            const html = await resp.text();
+            const parsed = parseRaspSchedulePageHtml(html, {
+              entityType: task.type,
+              entityName: task.name,
+              classroomToRoomMap
+            });
+            entityScheduleCache[task.cacheKey] = {
+              days: Array.isArray(parsed.days) ? parsed.days : [],
+              empty: Boolean(parsed.empty),
+              availableWeeks: parsed.availableWeeks,
+              selectedWeek: parsed.selectedWeek,
+              fetchedAt: Date.now()
+            };
+            updatesSinceSave++;
+          }
+        } catch (e) {
+          // ignore transient timeout/network error for single item
+        } finally {
+          universitySyncStatus.done++;
+        }
+      }));
+
+      if (updatesSinceSave >= 40) {
+        updatesSinceSave = 0;
+        saveEntityCacheToDisk();
+      }
+      if (i + BATCH_SIZE < tasks.length) {
+        await new Promise(r => setTimeout(r, 120));
+      }
+    }
+
+    if (updatesSinceSave > 0) {
+      saveEntityCacheToDisk();
+    }
+    universitySyncStatus.lastCompletedAt = Date.now();
+    console.log(`[warm-up-all] Полное расписание вуза обновлено (${tasks.length} задач).`);
+  } finally {
+    universitySyncStatus.running = false;
+  }
 }
 
 function parseLessonTime(time) {
@@ -2562,6 +2763,7 @@ const server = http.createServer(async (req, res) => {
           lastNotifiedSlot: u.lastNotifiedSlot || null,
           notifiedSlots: Array.isArray(u.notifiedSlots) ? u.notifiedSlots : [],
           lessonNotes: (u.lessonNotes && typeof u.lessonNotes === 'object') ? u.lessonNotes : {},
+          localMarkers: Array.isArray(u.localMarkers) ? u.localMarkers : [],
           createdAt: u.createdAt || null,
           updatedAt: u.updatedAt || null,
           isTelegramLinked: Boolean(u.telegramId || u.username)
@@ -3018,7 +3220,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/admin/rooms' && req.method === 'GET') {
-      sendJsonCompressed(req, res, 200, { ok: true, rooms: roomsMeta });
+      const svgRoomUsage = {};
+      for (let fl = 0; fl <= 4; fl++) {
+        const svgPath = path.join(ROOT, 'data', `floor${fl}.svg`);
+        if (!fs.existsSync(svgPath)) continue;
+        try {
+          const svgText = fs.readFileSync(svgPath, 'utf8');
+          const idMatches = svgText.matchAll(/\bid=["']([^"']+)["']/g);
+          for (const m of idMatches) {
+            const rid = m[1];
+            if (!rid || !/^(C|L|B|F)_/.test(rid)) continue;
+            if (!svgRoomUsage[rid]) svgRoomUsage[rid] = [];
+            if (!svgRoomUsage[rid].includes(fl)) svgRoomUsage[rid].push(fl);
+          }
+        } catch (e) {}
+      }
+      sendJsonCompressed(req, res, 200, { ok: true, rooms: roomsMeta, svgRoomUsage });
       return;
     }
 
@@ -3035,27 +3252,99 @@ const server = http.createServer(async (req, res) => {
 
         if (mode === 'upsert') {
           const roomId = String(body.roomId || '').trim();
+          const previousRoomId = String(body.previousRoomId || '').trim();
           const roomData = body.room || {};
           if (!roomId || !roomData.name) {
             throw new Error('Укажите ID и название помещения');
           }
-          const existing = roomsMeta[roomId] || {};
+          const isRename = Boolean(previousRoomId && previousRoomId !== roomId);
+          if (isRename && roomsMeta[roomId]) {
+            throw new Error(`Помещение с ID "${roomId}" уже существует в справочнике`);
+          }
+          const existing = (isRename ? roomsMeta[previousRoomId] : roomsMeta[roomId]) || {};
+          const rawShort = roomData.shortName !== undefined ? roomData.shortName : existing.shortName;
+          const shortTrimmed = rawShort != null ? String(rawShort).trim() : '';
           const updatedRoom = {
             ...existing,
             name: String(roomData.name || '').trim(),
-            shortName: String(roomData.shortName || '').trim(),
+            shortName: shortTrimmed ? shortTrimmed : null,
             building: String(roomData.building || existing.building || 'C').trim(),
             floor: Number(roomData.floor !== undefined ? roomData.floor : (existing.floor ?? 1)),
             type: String(roomData.type || existing.type || 'classroom').trim(),
             description: String(roomData.description !== undefined ? roomData.description : (existing.description || '')).trim()
           };
+          if (!updatedRoom.description) {
+            delete updatedRoom.description;
+          }
           const clsVal = String(roomData.classroom !== undefined ? roomData.classroom : (existing.classroom || '')).trim();
           if (clsVal) {
             updatedRoom.classroom = clsVal;
           } else {
             delete updatedRoom.classroom;
           }
-          roomsMeta[roomId] = updatedRoom;
+
+          if (isRename && roomsMeta[previousRoomId]) {
+            const nextRoomsMeta = {};
+            for (const [k, v] of Object.entries(roomsMeta)) {
+              if (k === previousRoomId) {
+                nextRoomsMeta[roomId] = updatedRoom;
+              } else {
+                nextRoomsMeta[k] = v;
+              }
+            }
+            roomsMeta = nextRoomsMeta;
+
+            // Синхронизируем переименованный ID в graph.json, если он там использовался
+            if (fs.existsSync(GRAPH_FILE)) {
+              try {
+                const graphRaw = JSON.parse(fs.readFileSync(GRAPH_FILE, 'utf8'));
+                let graphChanged = false;
+                if (graphRaw && graphRaw.nodes && typeof graphRaw.nodes === 'object') {
+                  if (graphRaw.nodes[previousRoomId] && !graphRaw.nodes[roomId]) {
+                    graphRaw.nodes[roomId] = graphRaw.nodes[previousRoomId];
+                    delete graphRaw.nodes[previousRoomId];
+                    graphChanged = true;
+                  }
+                  for (const n of Object.values(graphRaw.nodes)) {
+                    if (n && n.roomId === previousRoomId) {
+                      n.roomId = roomId;
+                      graphChanged = true;
+                    }
+                  }
+                }
+                if (graphRaw && Array.isArray(graphRaw.edges)) {
+                  for (const edge of graphRaw.edges) {
+                    if (edge.from === previousRoomId) { edge.from = roomId; graphChanged = true; }
+                    if (edge.to === previousRoomId) { edge.to = roomId; graphChanged = true; }
+                  }
+                }
+                if (graphChanged) {
+                  fs.writeFileSync(GRAPH_FILE, JSON.stringify(graphRaw, null, 2), 'utf8');
+                }
+              } catch (graphSyncErr) {
+                console.warn('[rooms/rename graph sync]', graphSyncErr.message);
+              }
+            }
+
+            // Синхронизируем id="..." в SVG-планах этажей, если полигон уже был размечен
+            for (let fl = 0; fl <= 4; fl++) {
+              const svgPath = path.join(ROOT, 'data', `floor${fl}.svg`);
+              if (fs.existsSync(svgPath)) {
+                try {
+                  const svgContent = fs.readFileSync(svgPath, 'utf8');
+                  const targetAttr = `id="${previousRoomId}"`;
+                  if (svgContent.includes(targetAttr)) {
+                    const updatedSvg = svgContent.split(targetAttr).join(`id="${roomId}"`);
+                    fs.writeFileSync(svgPath, updatedSvg, 'utf8');
+                  }
+                } catch (svgSyncErr) {
+                  console.warn('[rooms/rename svg sync]', svgSyncErr.message);
+                }
+              }
+            }
+          } else {
+            roomsMeta[roomId] = updatedRoom;
+          }
         } else if (mode === 'delete') {
           const roomId = String(body.roomId || '').trim();
           if (!roomId || !roomsMeta[roomId]) {
@@ -3345,6 +3634,124 @@ const server = http.createServer(async (req, res) => {
       availableWeeks: getFormattedAvailableWeeks(),
       defaultWeek: getDefaultWeekValue()
     }, 'public, max-age=30');
+    return;
+  }
+
+  // --- API: единый сжатый пакет расписаний всего вуза для полного офлайн-доступа ---
+  if (url.pathname === '/api/offline-university-bundle') {
+    seedEntityCacheFromRoomCache();
+    const defaultWeek = getDefaultWeekValue();
+    const availableWeeks = getFormattedAvailableWeeks();
+    const rooms = {};
+    for (const [roomId, entry] of Object.entries(scheduleCache)) {
+      if (!entry || !Array.isArray(entry.days)) continue;
+      rooms[roomId] = {
+        isoDate: defaultWeek || getCurrentMondayISO(),
+        empty: Boolean(entry.empty),
+        days: entry.days
+      };
+    }
+
+    const entities = {};
+    const ensureEntityBucket = (type, name) => {
+      const eKey = `${type}:${name}`;
+      if (!entities[eKey]) {
+        let meta = { entityType: type, name, shortName: name, fullName: name };
+        if (type === 'group') {
+          const gObj = scheduleIndex.groups.get(name);
+          meta = {
+            entityType: 'group',
+            name,
+            shortName: name,
+            fullName: name,
+            faculty: (gObj && gObj.faculty) || resolveGroupFaculty(name),
+            facultyCode: (gObj && gObj.facultyCode) || resolveGroupFacultyCode(name)
+          };
+        } else if (type === 'lecturer') {
+          const lObj = scheduleIndex.lecturers.get(name);
+          const lMeta = resolveLecturerMeta(name);
+          meta = {
+            entityType: 'lecturer',
+            name,
+            shortName: (lObj && lObj.shortName) || name,
+            fullName: (lObj && lObj.fullName) || lMeta.fullName || name,
+            regalia: (lObj && lObj.regalia) || lMeta.regalia || '',
+            department: (lObj && lObj.department) || lMeta.department || ''
+          };
+        } else if (type === 'classroom') {
+          meta = {
+            entityType: 'classroom',
+            name,
+            shortName: name,
+            fullName: `Аудитория ${name}`
+          };
+        }
+        entities[eKey] = { meta, weeks: {} };
+      }
+      return entities[eKey];
+    };
+
+    for (const [cacheKey, entry] of Object.entries(entityScheduleCache)) {
+      if (!entry || !Array.isArray(entry.days)) continue;
+      const firstColon = cacheKey.indexOf(':');
+      const lastColon = cacheKey.lastIndexOf(':');
+      if (firstColon <= 0 || lastColon <= firstColon) continue;
+      const type = cacheKey.slice(0, firstColon);
+      const name = cacheKey.slice(firstColon + 1, lastColon);
+      const wVal = cacheKey.slice(lastColon + 1);
+      if (!type || !name || !wVal) continue;
+      const bucket = ensureEntityBucket(type, name);
+      bucket.weeks[wVal] = {
+        days: entry.days,
+        empty: Boolean(entry.empty),
+        isCurrentWeek: wVal === defaultWeek
+      };
+    }
+
+    if (defaultWeek) {
+      for (const [gName, gObj] of scheduleIndex.groups.entries()) {
+        if (!gObj || !Array.isArray(gObj.lessons) || gObj.lessons.length === 0) continue;
+        const bucket = ensureEntityBucket('group', gName);
+        if (!bucket.weeks[defaultWeek]) {
+          bucket.weeks[defaultWeek] = {
+            days: buildDefaultDaysFromEntityObj(gObj),
+            empty: false,
+            isCurrentWeek: true
+          };
+        }
+      }
+      for (const [lName, lObj] of scheduleIndex.lecturers.entries()) {
+        if (!lObj || !Array.isArray(lObj.lessons) || lObj.lessons.length === 0) continue;
+        const bucket = ensureEntityBucket('lecturer', lName);
+        if (!bucket.weeks[defaultWeek]) {
+          bucket.weeks[defaultWeek] = {
+            days: buildDefaultDaysFromEntityObj(lObj),
+            empty: false,
+            isCurrentWeek: true
+          };
+        }
+      }
+    }
+
+    for (const [eKey, bucket] of Object.entries(entities)) {
+      if (!bucket || !bucket.weeks || Object.keys(bucket.weeks).length === 0) {
+        delete entities[eKey];
+      }
+    }
+
+    sendJsonCompressed(req, res, 200, {
+      generatedAt: Date.now(),
+      defaultWeek,
+      availableWeeks,
+      serverSync: {
+        running: Boolean(universitySyncStatus.running),
+        done: Number(universitySyncStatus.done || 0),
+        total: Number(universitySyncStatus.total || 0),
+        complete: !universitySyncStatus.running && universitySyncStatus.lastCompletedAt !== null
+      },
+      rooms,
+      entities
+    }, 'no-cache');
     return;
   }
 
@@ -3809,6 +4216,76 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // --- API: Личные локальные метки пользователя (до 10 штук, только для авторизованных через Telegram) ---
+  if (url.pathname === '/api/user/local-markers' && req.method === 'GET') {
+    await userStore.init().catch(() => {});
+    const userId = String(url.searchParams.get('userId') || '').trim();
+    const u = userId ? userStore.getUser(userId) : null;
+    if (!u || (!u.telegramId && !u.username)) {
+      sendJsonCompressed(req, res, 403, { ok: false, error: 'Доступно только после входа через Telegram', localMarkers: [], max: 10 });
+      return;
+    }
+    sendJsonCompressed(req, res, 200, {
+      ok: true,
+      localMarkers: userStore.getUserLocalMarkers(userId),
+      max: 10
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/user/local-markers' && req.method === 'POST') {
+    try {
+      await userStore.init().catch(() => {});
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const userId = String(body.userId || '').trim();
+      const action = String(body.action || 'create').trim();
+      const u = userId ? userStore.getUser(userId) : null;
+      if (!u || (!u.telegramId && !u.username)) {
+        sendJsonCompressed(req, res, 403, { ok: false, error: 'Личные метки доступны только после входа через Telegram' });
+        return;
+      }
+
+      if (action === 'create') {
+        const result = userStore.addUserLocalMarker(userId, {
+          building: body.building || 'C',
+          floor: Number(body.floor ?? 1),
+          x: Number(body.x || 0),
+          y: Number(body.y || 0),
+          category: body.category || 'info',
+          icon: body.icon || '',
+          title: body.title || '',
+          description: body.description || ''
+        });
+        await userStore.pushToCloud([userId]).catch(() => {});
+        sendJsonCompressed(req, res, 200, { ok: true, ...result, max: 10 });
+        return;
+      }
+
+      if (action === 'delete') {
+        const markerId = String(body.markerId || body.id || '').trim();
+        if (!markerId) throw new Error('Не указан ID метки');
+        const result = userStore.deleteUserLocalMarker(userId, markerId);
+        await userStore.pushToCloud([userId]).catch(() => {});
+        sendJsonCompressed(req, res, 200, { ok: true, ...result, max: 10 });
+        return;
+      }
+
+      if (action === 'submit-moderation') {
+        const markerId = String(body.markerId || body.id || '').trim();
+        if (!markerId) throw new Error('Не указан ID метки');
+        const result = userStore.submitLocalMarkerForModeration(userId, markerId);
+        await userStore.pushToCloud([userId]).catch(() => {});
+        sendJsonCompressed(req, res, 200, { ok: true, ...result, max: 10 });
+        return;
+      }
+
+      sendJsonCompressed(req, res, 400, { ok: false, error: 'Неизвестное действие с личной меткой' });
+    } catch (e) {
+      sendJsonCompressed(req, res, 400, { ok: false, error: e.message });
+    }
+    return;
+  }
+
   // --- API: Пользовательские метки на карте, отзывы о буфетах/столовых, предложка описаний и настройки GPS ---
   if (url.pathname === '/api/community/state' && req.method === 'GET') {
     await userStore.init().catch(() => {});
@@ -4191,7 +4668,7 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME[ext] || 'application/octet-stream';
     const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
-    const cacheControl = (ext === '.svg' || ext === '.png' || ext === '.jpg')
+    const cacheControl = (ext === '.woff' || ext === '.woff2' || ext === '.ttf')
       ? 'public, max-age=3600'
       : 'no-cache, no-store, must-revalidate';
 
@@ -4243,23 +4720,28 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('  🛑  Остановить: Ctrl + C');
   console.log('');
 
-  loadCacheFromDisk();
-  if (cacheStatus.ready && cacheStatus.lastUpdate && Date.now() - cacheStatus.lastUpdate < REFRESH_INTERVAL_MS) {
-    console.log(`[cache] Кэш актуален`);
-  } else {
-    console.log('[cache] Запускаю прогрев…');
-    warmUpCache();
-  }
-  setInterval(() => { console.log('[cache] Плановое обновление…'); warmUpCache(); }, REFRESH_INTERVAL_MS);
+  setTimeout(() => {
+    loadEntityCacheFromDisk();
+    loadCacheFromDisk();
+    if (cacheStatus.ready && cacheStatus.lastUpdate && Date.now() - cacheStatus.lastUpdate < REFRESH_INTERVAL_MS) {
+      console.log(`[cache] Кэш актуален`);
+      seedEntityCacheFromRoomCache();
+      setTimeout(() => warmUpAllUniversitySchedules().catch(err => console.warn('[warm-up-all]', err.message)), 4000);
+    } else {
+      console.log('[cache] Запускаю отложенный прогрев…');
+      setTimeout(() => warmUpCache(), 5000);
+    }
+    setInterval(() => { console.log('[cache] Плановое обновление…'); warmUpCache(); }, REFRESH_INTERVAL_MS);
 
-  userStore.init().catch(e => {
-    console.warn('[users/db] Ошибка инициализации облачной базы:', e.message);
-  });
+    userStore.init().catch(e => {
+      console.warn('[users/db] Ошибка инициализации облачной базы:', e.message);
+    });
 
-  try {
-    const { startBot } = require('./bot.js');
-    startBot();
-  } catch (e) {
-    console.error('[bot] Не удалось инициализировать бота:', e.message);
-  }
+    try {
+      const { startBot } = require('./bot.js');
+      startBot();
+    } catch (e) {
+      console.error('[bot] Не удалось инициализировать бота:', e.message);
+    }
+  }, 100);
 });

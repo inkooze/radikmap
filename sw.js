@@ -1,10 +1,11 @@
-const CACHE_NAME = 'rgrtu-map-v1.5.0';
+const CACHE_NAME = 'rgrtu-map-v1.5.6';
 
 const LOCAL_PRECACHE_URLS = [
   '/',
   '/index.html',
-  '/css/style.css',
-  '/js/app.js',
+  '/favicon.ico',
+  '/css/style.css?v=1.5.6',
+  '/js/app.js?v=1.5.6',
   '/vendor/leaflet/leaflet.css',
   '/vendor/leaflet/leaflet.js',
   '/vendor/mdi/css/materialdesignicons.min.css',
@@ -12,14 +13,14 @@ const LOCAL_PRECACHE_URLS = [
   '/vendor/telegram/telegram-web-app.js',
   '/css/fonts/Onest-Cyrillic.woff2',
   '/css/fonts/Onest-Latin.woff2',
-  '/data/rooms.json',
-  '/data/graph.json',
+  '/data/rooms.json?v=1.5.6',
+  '/data/graph.json?v=1.5.6',
   '/data/cache.json',
-  '/data/floor0.svg',
-  '/data/floor1.svg',
-  '/data/floor2.svg',
-  '/data/floor3.svg',
-  '/data/floor4.svg',
+  '/data/floor0.svg?v=1.5.6',
+  '/data/floor1.svg?v=1.5.6',
+  '/data/floor2.svg?v=1.5.6',
+  '/data/floor3.svg?v=1.5.6',
+  '/data/floor4.svg?v=1.5.6',
   '/manifest.json',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
@@ -30,7 +31,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
       await Promise.allSettled(
-        LOCAL_PRECACHE_URLS.map((url) => cache.add(url).catch((err) => console.warn('[sw] Precache local failed:', url, err)))
+        LOCAL_PRECACHE_URLS.map((url) =>
+          fetch(url, { cache: 'no-cache' })
+            .then((res) => (res && res.ok ? cache.put(url, res) : null))
+            .catch((err) => console.warn('[sw] Precache local failed:', url, err))
+        )
       );
     })
   );
@@ -129,7 +134,7 @@ self.addEventListener('fetch', (event) => {
 
     if (isCodeOrDataAsset) {
       event.respondWith(
-        fetch(event.request)
+        fetch(event.request, { cache: 'no-cache' })
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
               const clone = networkResponse.clone();

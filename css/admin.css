@@ -402,25 +402,91 @@
   border-color: rgba(239, 68, 68, 0.35);
 }
 
-/* ============ Контекстное поп-ап меню для строк таблицы (ПКМ) ============ */
+/* ============ Контекстное поп-ап меню для строк таблиц (⋮ и ПКМ) ============ */
 
-.admin-user-row {
+.admin-user-row,
+.admin-table-row {
   cursor: context-menu;
   user-select: none;
 }
 
-.admin-user-row.context-active {
+.admin-user-row.context-active,
+.admin-table-row.context-active {
   background: rgba(59, 130, 246, 0.12) !important;
 }
 
-[data-theme="light"] .admin-user-row.context-active {
+[data-theme="light"] .admin-user-row.context-active,
+[data-theme="light"] .admin-table-row.context-active {
   background: #eff6ff !important;
+}
+
+.admin-row-cell-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.admin-row-lead-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-row-menu-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 16px;
+  margin-top: -2px;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.admin-row-menu-btn:hover,
+.admin-table-row.context-active .admin-row-menu-btn {
+  background: var(--btn-bg);
+  border-color: var(--border);
+  color: var(--text-bright);
+}
+
+.admin-svg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admin-svg-badge.is-used {
+  color: #16a34a;
+}
+
+[data-theme="dark"] .admin-svg-badge.is-used {
+  color: #4ade80;
+}
+
+.admin-svg-badge.is-unused {
+  color: var(--text-dim);
+  opacity: 0.78;
+}
+
+.admin-svg-badge .mdi {
+  font-size: 15px;
+  line-height: 1;
 }
 
 .admin-context-menu {
   position: fixed;
   z-index: 2600;
-  min-width: 176px;
+  min-width: 196px;
   padding: 6px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -452,7 +518,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 220px;
+  max-width: 240px;
 }
 
 .admin-context-item {
@@ -471,7 +537,13 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
+  gap: 8px;
   transition: background 0.12s ease, color 0.12s ease;
+}
+
+.admin-context-item .mdi {
+  font-size: 15px;
+  opacity: 0.85;
 }
 
 .admin-context-item:hover {

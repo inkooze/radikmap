@@ -15,7 +15,8 @@
       "favorites": [],
       "recentViews": {},
       "notifiedSlots": [],
-      "lessonNotes": {}
+      "lessonNotes": {},
+      "localMarkers": []
     },
     "tg_1252333122": {
       "id": "tg_1252333122",
@@ -27,32 +28,31 @@
       "notificationsEnabled": true,
       "theme": "light",
       "createdAt": 1793634767503,
-      "updatedAt": 1794498718236,
-      "lastNotifiedSlot": "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346",
+      "updatedAt": 1794683443858,
+      "lastNotifiedSlot": "2026-11-13|700",
       "favorites": [
-        "group:546М",
         "group:546"
       ],
       "recentViews": {
         "group:546": {
-          "count": 34,
-          "lastViewedAt": 1794498675714
+          "count": 57,
+          "lastViewedAt": 1794681422385
         },
         "group:546М": {
-          "count": 7,
-          "lastViewedAt": 1794083938255
+          "count": 18,
+          "lastViewedAt": 1794557993998
         },
         "classroom:350": {
           "count": 1,
           "lastViewedAt": 1794082684616
         },
         "lecturer:доц. Гостин А.М.": {
-          "count": 4,
-          "lastViewedAt": 1794082817348
+          "count": 6,
+          "lastViewedAt": 1794505479442
         },
         "lecturer:проф. Перепелкин Д.А.": {
-          "count": 2,
-          "lastViewedAt": 1794082840495
+          "count": 5,
+          "lastViewedAt": 1794514725255
         },
         "classroom:358": {
           "count": 1,
@@ -61,17 +61,44 @@
         "lecturer:доц. Гринченко Н.Н.": {
           "count": 1,
           "lastViewedAt": 1794088847819
+        },
+        "group:5425": {
+          "count": 1,
+          "lastViewedAt": 1794502317814
+        },
+        "lecturer:проф. Скворцов С.В.": {
+          "count": 8,
+          "lastViewedAt": 1794514938536
+        },
+        "group:320М": {
+          "count": 3,
+          "lastViewedAt": 1794514774408
+        },
+        "lecturer:ст. преп. Морозова А.А.": {
+          "count": 1,
+          "lastViewedAt": 1794514782698
+        },
+        "lecturer:ст. преп. Кутузова И.В.": {
+          "count": 1,
+          "lastViewedAt": 1794514795793
+        },
+        "lecturer:доц. Устюков Д.И.": {
+          "count": 1,
+          "lastViewedAt": 1794563008788
         }
       },
       "notifiedSlots": [
         "2026-11-09|11:40–13:15|Интеллектуальные методы оптимизации|C_auditori_301",
         "2026-11-10|08:10–09:45|Иностранный язык, Иностранный язык|C_auditori_322",
-        "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346"
+        "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346",
+        "nextday|2026-11-13",
+        "2026-11-13|700"
       ],
       "lessonNotes": {
         "Понедельник|09:55–11:30|Высшая математика": "может быть проверка ргр-2",
         "Понедельник|13:35–15:10|Интеллектуальные методы оптимизации": "сделать домашку, которую он дал по обиде"
-      }
+      },
+      "localMarkers": []
     },
     "tg_5004342622": {
       "id": "tg_5004342622",
@@ -96,7 +123,8 @@
       "createdAt": 1794127259993,
       "updatedAt": 1794468734197,
       "lastNotifiedSlot": null,
-      "notifiedSlots": []
+      "notifiedSlots": [],
+      "localMarkers": []
     },
     "tg_641598805": {
       "id": "tg_641598805",
@@ -113,7 +141,8 @@
       "createdAt": 1794140271074,
       "updatedAt": 1794140271075,
       "lastNotifiedSlot": null,
-      "notifiedSlots": []
+      "notifiedSlots": [],
+      "localMarkers": []
     },
     "tg_1905570949": {
       "id": "tg_1905570949",
@@ -149,7 +178,8 @@
       "createdAt": 1794148971833,
       "updatedAt": 1794336088585,
       "lastNotifiedSlot": null,
-      "notifiedSlots": []
+      "notifiedSlots": [],
+      "localMarkers": []
     },
     "tg_1075622011": {
       "id": "tg_1075622011",
@@ -161,12 +191,22 @@
       "notificationsEnabled": true,
       "theme": "system",
       "favorites": [],
-      "recentViews": {},
+      "recentViews": {
+        "lecturer:ст. преп. Кутузова И.В.": {
+          "count": 1,
+          "lastViewedAt": 1793949578013
+        },
+        "group:546": {
+          "count": 1,
+          "lastViewedAt": 1794518918009
+        }
+      },
       "lessonNotes": {},
       "createdAt": 1794169206453,
-      "updatedAt": 1794169206455,
+      "updatedAt": 1794518918118,
       "lastNotifiedSlot": null,
-      "notifiedSlots": []
+      "notifiedSlots": [],
+      "localMarkers": []
     },
     "tg_768894877": {
       "id": "tg_768894877",
@@ -186,12 +226,15 @@
       },
       "lessonNotes": {},
       "createdAt": 1794213167042,
-      "updatedAt": 1794379172263,
-      "lastNotifiedSlot": "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346",
+      "updatedAt": 1794572450310,
+      "lastNotifiedSlot": "2026-11-13|700",
       "notifiedSlots": [
         "2026-11-09|11:40–13:15|Интеллектуальные методы оптимизации|C_auditori_301",
-        "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346"
-      ]
+        "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346",
+        "nextday|2026-11-13",
+        "2026-11-13|700"
+      ],
+      "localMarkers": []
     },
     "web_9wa6w12hymw22d66r": {
       "id": "web_9wa6w12hymw22d66r",
@@ -233,7 +276,8 @@
       "createdAt": 1794218298056,
       "updatedAt": 1794218301833,
       "lastNotifiedSlot": null,
-      "notifiedSlots": []
+      "notifiedSlots": [],
+      "localMarkers": []
     },
     "web_hqzucz0aomw9pl9c7": {
       "id": "web_hqzucz0aomw9pl9c7",
@@ -257,7 +301,8 @@
       "createdAt": 1794256193962,
       "updatedAt": 1794256262709,
       "lastNotifiedSlot": null,
-      "notifiedSlots": []
+      "notifiedSlots": [],
+      "localMarkers": []
     },
     "tg_7162411918": {
       "id": "tg_7162411918",
@@ -274,7 +319,8 @@
       "createdAt": 1794288112051,
       "updatedAt": 1794288112052,
       "lastNotifiedSlot": null,
-      "notifiedSlots": []
+      "notifiedSlots": [],
+      "localMarkers": []
     },
     "web_8ntncu0zomw4m24v2": {
       "id": "web_8ntncu0zomw4m24v2",
@@ -304,29 +350,82 @@
       "createdAt": 1794300301792,
       "updatedAt": 1794300301793,
       "lastNotifiedSlot": null,
-      "notifiedSlots": []
+      "notifiedSlots": [],
+      "localMarkers": []
+    },
+    "web_70nsu8a7wmwgl36ns": {
+      "id": "web_70nsu8a7wmwgl36ns",
+      "telegramId": null,
+      "firstName": "",
+      "username": "",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [
+        "group:5425"
+      ],
+      "recentViews": {
+        "group:5425": {
+          "count": 1,
+          "lastViewedAt": 1794671586333
+        }
+      },
+      "lessonNotes": {},
+      "createdAt": 1794671581365,
+      "updatedAt": 1794671585385,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": [],
+      "localMarkers": []
     }
   },
   "authCodes": {},
   "authSessions": {},
   "botTemplates": {
-    "start_welcome": "Приветствую, *{{name}}*! У нас:\n- 🗺️ интерактивная карта;\n- 🗓️ полное расписание семестра;\n- ⚡️ свободные и занятые аудитории сейчас;\n- 🔔 уведомления о своих парах;\n- 📝 заметки к парам;\n- 📍 маршруты и геолокация;\n- ☕️ метки Wi-Fi, кофе, зарядок и пр.\n> 🛜 Оффлайн-доступ: хотя бы раз зайдите на сайт с интернетом - после этого можно смело пользоваться без него!"
+    "start_welcome": "Приветствую, *{{name}}*! У нас:\n- 🗺️ интерактивная карта;\n- 🗓️ полное расписание семестра;\n- ⚡️ свободные и занятые аудитории сейчас;\n- 🔔 уведомления о своих парах;\n- 📝 заметки к парам;\n- 📍 маршруты и геолокация;\n- ☕️ метки Wi-Fi, кофе, зарядок и пр.\n> 🛜 Оффлайн-доступ: хотя бы раз зайдите на сайт с интернетом - после этого можно смело пользоваться без него!",
+    "start_webauth_success": "Вход подтверждён, удобного использования!",
+    "login_callback": "# `{{code}}`\n\nВведи его в меню профиля (👤) на сайте Карты РГРТУ.",
+    "login_command": "`123456`\n---\nВведи его в меню профиля (👤) на сайте Карты РГРТУ."
+  },
+  "botTemplateConfigs": {
+    "start_welcome": {
+      "enabled": true,
+      "buttons": [
+        {
+          "text": "Карта",
+          "type": "reply",
+          "value": "https://radikmap.ai.studio"
+        },
+        {
+          "text": "Расписание",
+          "type": "reply",
+          "value": "https://radikmap.ai.studio/index.html?view=schedule"
+        }
+      ]
+    },
+    "start_menu_prompt": {
+      "enabled": false
+    },
+    "start_webauth_success": {
+      "enabled": true,
+      "buttons": []
+    }
   },
   "mapMarkers": [
     {
-      "id": "poi_1794083920273_57d421",
+      "id": "poi_1794671636249_7964a8",
       "building": "C",
-      "floor": 1,
-      "x": 599,
-      "y": 496,
-      "category": "socket",
-      "title": "Розетки",
-      "description": "4 штуки, возле стола",
-      "status": "approved",
+      "floor": 2,
+      "x": 1227,
+      "y": 191,
+      "category": "info",
+      "title": "Клоповник",
+      "description": "воняет",
+      "status": "pending",
       "authorId": "tg_1252333122",
       "authorName": "Роман",
-      "createdAt": 1794083920273,
-      "updatedAt": 1794085204070
+      "createdAt": 1794671636249,
+      "updatedAt": 1794671636249
     },
     {
       "id": "poi_seed_socket_2",
@@ -389,50 +488,454 @@
     }
   ],
   "gpsConfig": {
+    "version": 3,
     "building": "C",
     "buildingName": "Главный корпус РГРТУ (ул. Гагарина, 59/1)",
-    "centerLat": 54.61432,
-    "centerLng": 39.71925,
-    "rotationDeg": -18,
-    "metersPerSvgUnit": 0.098,
+    "centerLat": 54.613783,
+    "centerLon": 39.72385,
+    "centerLng": 39.72385,
+    "rotationDeg": 42.72,
+    "scaleMetersPerSvgUnit": 0.1065,
+    "metersPerSvgUnit": 0.1065,
     "corridorSnapRadiusSvg": 65,
+    "campusRadiusMeters": 160,
     "smoothingFactor": 0.38,
     "enableStepDeadReckoning": true,
     "enableWifiBleHint": true,
     "anchors": [
       {
-        "id": "nw",
-        "label": "Северо-западное крыло (ул. Гагарина)",
-        "lat": 54.61482,
-        "lng": 39.71805,
-        "svgX": 120,
-        "svgY": 160
+        "id": "r_106a",
+        "label": "Аудитория 106а (правое крыло, 1 эт.)",
+        "roomId": "C_auditori_106a",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.61442,
+        "lon": 39.724645,
+        "lng": 39.724645,
+        "x": 2065,
+        "y": 675,
+        "svgX": 2065,
+        "svgY": 675
       },
       {
-        "id": "ne",
-        "label": "Северо-восточное крыло",
-        "lat": 54.61458,
-        "lng": 39.72045,
-        "svgX": 880,
-        "svgY": 160
+        "id": "r_wardrobe_r",
+        "label": "Вход и гардероб правого крыла",
+        "roomId": "C_wardrobe_f1_r",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.614309,
+        "lon": 39.724223,
+        "lng": 39.724223,
+        "x": 1844,
+        "y": 759,
+        "svgX": 1844,
+        "svgY": 759
       },
       {
-        "id": "sw",
-        "label": "Юго-западный угол (Главный вход)",
-        "lat": 54.61382,
-        "lng": 39.71815,
-        "svgX": 120,
-        "svgY": 840
+        "id": "r_102m",
+        "label": "Край правого крыла (лаб. 102м)",
+        "roomId": "C_spec_iibmt_lab_102m",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.614678,
+        "lon": 39.724924,
+        "lng": 39.724924,
+        "x": 2371,
+        "y": 787,
+        "svgX": 2371,
+        "svgY": 787
       },
       {
-        "id": "se",
-        "label": "Юго-восточное крыло (во двор)",
-        "lat": 54.6136,
-        "lng": 39.72035,
-        "svgX": 880,
-        "svgY": 840
+        "id": "c_main_entrance",
+        "label": "Главный вход (центральный двор)",
+        "roomId": "C_spec_ohrana",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613595,
+        "lon": 39.72398,
+        "lng": 39.72398,
+        "x": 1229,
+        "y": 238,
+        "svgX": 1229,
+        "svgY": 238
+      },
+      {
+        "id": "l_wardrobe_l",
+        "label": "Вход и гардероб левого крыла",
+        "roomId": "C_wardrobe_f1_l",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613639,
+        "lon": 39.722954,
+        "lng": 39.722954,
+        "x": 806,
+        "y": 735,
+        "svgX": 806,
+        "svgY": 735
+      },
+      {
+        "id": "l_130",
+        "label": "Аудитория 130 (левое крыло, 1 эт.)",
+        "roomId": "C_auditori_130",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.61341,
+        "lon": 39.72276,
+        "lng": 39.72276,
+        "x": 546,
+        "y": 661,
+        "svgX": 546,
+        "svgY": 661
+      },
+      {
+        "id": "l_gym",
+        "label": "Край левого крыла (Спортзал)",
+        "roomId": "C_gym_main",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613136,
+        "lon": 39.722043,
+        "lng": 39.722043,
+        "x": 20,
+        "y": 712,
+        "svgX": 20,
+        "svgY": 712
+      },
+      {
+        "id": "b_sw_153b",
+        "label": "Юго-восточный фасад (левая часть, 153б)",
+        "roomId": "C_spec_153b",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613074,
+        "lon": 39.723438,
+        "lng": 39.723438,
+        "x": 606,
+        "y": 12,
+        "svgX": 606,
+        "svgY": 12
+      },
+      {
+        "id": "b_ne_125a",
+        "label": "Юго-восточный фасад (правая часть, 125а)",
+        "roomId": "C_auditori_125a",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.61386,
+        "lon": 39.724908,
+        "lng": 39.724908,
+        "x": 1790,
+        "y": 12,
+        "svgX": 1790,
+        "svgY": 12
+      },
+      {
+        "id": "anc_1794600774444",
+        "label": "Ориентир 1 эт. (1658, 763)",
+        "roomId": "",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613632,
+        "lon": 39.722923,
+        "lng": 39.722923,
+        "x": 1658,
+        "y": 763,
+        "svgX": 1658,
+        "svgY": 763
+      },
+      {
+        "id": "anc_1794600833810",
+        "label": "Ориентир 1 эт. (1861, 536)",
+        "roomId": "",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613366,
+        "lon": 39.722939,
+        "lng": 39.722939,
+        "x": 1861,
+        "y": 536,
+        "svgX": 1861,
+        "svgY": 536
+      },
+      {
+        "id": "anc_1794600858709",
+        "label": "Ориентир 1 эт. (1930, 536)",
+        "roomId": "",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613326,
+        "lon": 39.722861,
+        "lng": 39.722861,
+        "x": 1930,
+        "y": 536,
+        "svgX": 1930,
+        "svgY": 536
+      },
+      {
+        "id": "anc_1794600931467",
+        "label": "Ориентир 1 эт. (2213, 721)",
+        "roomId": "",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613206,
+        "lon": 39.722295,
+        "lng": 39.722295,
+        "x": 2213,
+        "y": 721,
+        "svgX": 2213,
+        "svgY": 721
+      },
+      {
+        "id": "anc_1794601010535",
+        "label": "Ориентир 1 эт. (2365, 500)",
+        "roomId": "",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.612961,
+        "lon": 39.722258,
+        "lng": 39.722258,
+        "x": 2365,
+        "y": 500,
+        "svgX": 2365,
+        "svgY": 500
+      },
+      {
+        "id": "anc_1794601053981",
+        "label": "Ориентир 1 эт. (1658, 501)",
+        "roomId": "",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613451,
+        "lon": 39.723183,
+        "lng": 39.723183,
+        "x": 1658,
+        "y": 501,
+        "svgX": 1658,
+        "svgY": 501
       }
     ],
+    "buildings": {
+      "C": {
+        "centerLat": 54.613783,
+        "centerLon": 39.72385,
+        "centerLng": 39.72385,
+        "rotationDeg": 42.72,
+        "scaleMetersPerSvgUnit": 0.1065,
+        "metersPerSvgUnit": 0.1065,
+        "anchors": [
+          {
+            "id": "r_106a",
+            "label": "Аудитория 106а (правое крыло, 1 эт.)",
+            "roomId": "C_auditori_106a",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.61442,
+            "lon": 39.724645,
+            "lng": 39.724645,
+            "x": 2065,
+            "y": 675,
+            "svgX": 2065,
+            "svgY": 675
+          },
+          {
+            "id": "r_wardrobe_r",
+            "label": "Вход и гардероб правого крыла",
+            "roomId": "C_wardrobe_f1_r",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.614309,
+            "lon": 39.724223,
+            "lng": 39.724223,
+            "x": 1844,
+            "y": 759,
+            "svgX": 1844,
+            "svgY": 759
+          },
+          {
+            "id": "r_102m",
+            "label": "Край правого крыла (лаб. 102м)",
+            "roomId": "C_spec_iibmt_lab_102m",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.614678,
+            "lon": 39.724924,
+            "lng": 39.724924,
+            "x": 2371,
+            "y": 787,
+            "svgX": 2371,
+            "svgY": 787
+          },
+          {
+            "id": "c_main_entrance",
+            "label": "Главный вход (центральный двор)",
+            "roomId": "C_spec_ohrana",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613595,
+            "lon": 39.72398,
+            "lng": 39.72398,
+            "x": 1229,
+            "y": 238,
+            "svgX": 1229,
+            "svgY": 238
+          },
+          {
+            "id": "l_wardrobe_l",
+            "label": "Вход и гардероб левого крыла",
+            "roomId": "C_wardrobe_f1_l",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613639,
+            "lon": 39.722954,
+            "lng": 39.722954,
+            "x": 806,
+            "y": 735,
+            "svgX": 806,
+            "svgY": 735
+          },
+          {
+            "id": "l_130",
+            "label": "Аудитория 130 (левое крыло, 1 эт.)",
+            "roomId": "C_auditori_130",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.61341,
+            "lon": 39.72276,
+            "lng": 39.72276,
+            "x": 546,
+            "y": 661,
+            "svgX": 546,
+            "svgY": 661
+          },
+          {
+            "id": "l_gym",
+            "label": "Край левого крыла (Спортзал)",
+            "roomId": "C_gym_main",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613136,
+            "lon": 39.722043,
+            "lng": 39.722043,
+            "x": 20,
+            "y": 712,
+            "svgX": 20,
+            "svgY": 712
+          },
+          {
+            "id": "b_sw_153b",
+            "label": "Юго-восточный фасад (левая часть, 153б)",
+            "roomId": "C_spec_153b",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613074,
+            "lon": 39.723438,
+            "lng": 39.723438,
+            "x": 606,
+            "y": 12,
+            "svgX": 606,
+            "svgY": 12
+          },
+          {
+            "id": "b_ne_125a",
+            "label": "Юго-восточный фасад (правая часть, 125а)",
+            "roomId": "C_auditori_125a",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.61386,
+            "lon": 39.724908,
+            "lng": 39.724908,
+            "x": 1790,
+            "y": 12,
+            "svgX": 1790,
+            "svgY": 12
+          },
+          {
+            "id": "anc_1794600774444",
+            "label": "Ориентир 1 эт. (1658, 763)",
+            "roomId": "",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613632,
+            "lon": 39.722923,
+            "lng": 39.722923,
+            "x": 1658,
+            "y": 763,
+            "svgX": 1658,
+            "svgY": 763
+          },
+          {
+            "id": "anc_1794600833810",
+            "label": "Ориентир 1 эт. (1861, 536)",
+            "roomId": "",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613366,
+            "lon": 39.722939,
+            "lng": 39.722939,
+            "x": 1861,
+            "y": 536,
+            "svgX": 1861,
+            "svgY": 536
+          },
+          {
+            "id": "anc_1794600858709",
+            "label": "Ориентир 1 эт. (1930, 536)",
+            "roomId": "",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613326,
+            "lon": 39.722861,
+            "lng": 39.722861,
+            "x": 1930,
+            "y": 536,
+            "svgX": 1930,
+            "svgY": 536
+          },
+          {
+            "id": "anc_1794600931467",
+            "label": "Ориентир 1 эт. (2213, 721)",
+            "roomId": "",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613206,
+            "lon": 39.722295,
+            "lng": 39.722295,
+            "x": 2213,
+            "y": 721,
+            "svgX": 2213,
+            "svgY": 721
+          },
+          {
+            "id": "anc_1794601010535",
+            "label": "Ориентир 1 эт. (2365, 500)",
+            "roomId": "",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.612961,
+            "lon": 39.722258,
+            "lng": 39.722258,
+            "x": 2365,
+            "y": 500,
+            "svgX": 2365,
+            "svgY": 500
+          },
+          {
+            "id": "anc_1794601053981",
+            "label": "Ориентир 1 эт. (1658, 501)",
+            "roomId": "",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613451,
+            "lon": 39.723183,
+            "lng": 39.723183,
+            "x": 1658,
+            "y": 501,
+            "svgX": 1658,
+            "svgY": 501
+          }
+        ]
+      }
+    },
     "wifiAnchors": [
       {
         "id": "wifi_main_1",
@@ -464,6 +967,7 @@
         "svgY": 500,
         "label": "Центральный коридор 3 этажа"
       }
-    ]
+    ],
+    "updatedAt": 1794601054619
   }
 }

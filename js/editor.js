@@ -1,7 +1,7 @@
 // ================ КОНФИГ ================
 
 const BUILDINGS = {
-  C: { name: 'Главный',    floors: { 0: 'data/floor0.svg', 1: 'data/floor1.svg', 2: 'data/floor2.svg', 3: 'data/floor3.svg', 4: 'data/floor4.svg' } },
+  C: { name: 'Главный',    floors: { 0: 'data/floor0.svg?v=1.5.6', 1: 'data/floor1.svg?v=1.5.6', 2: 'data/floor2.svg?v=1.5.6', 3: 'data/floor3.svg?v=1.5.6', 4: 'data/floor4.svg?v=1.5.6' } },
   L: { name: 'Лабок',      floors: {} },
   B: { name: 'Инкубатор',  floors: {} },
   F: { name: 'Военка',     floors: {} }
@@ -52,7 +52,7 @@ map.getPane('graphPane').style.zIndex = 450; // Граф (узлы и ребра
 
 async function loadGraph() {
   try {
-    const res = await fetch('data/graph.json');
+    const res = await fetch('data/graph.json?v=1.5.5', { cache: 'no-cache' });
     if (!res.ok) throw new Error('Файл не найден');
     graph = await res.json();
     if (!graph.nodes) graph.nodes = {};
@@ -216,7 +216,7 @@ async function showFloor(buildingCode, floorNum) {
   currentBuilding = buildingCode;
   currentFloor = floorNum;
 
-  const svgText = await fetch(svgUrl).then(r => r.text());
+  const svgText = await fetch(svgUrl, { cache: 'no-cache' }).then(r => r.text());
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   const svgEl = doc.querySelector('svg');
   if (!svgEl) return;

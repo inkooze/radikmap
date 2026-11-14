@@ -18,6 +18,7 @@ const state = {
   bot: {},
   cache: {},
   rooms: {},
+  svgRoomUsage: {},
   directory: { groups: [], lecturers: [] },
   userFilter: 'all',
   userSearch: '',
@@ -584,6 +585,7 @@ async function loadAllAdminData() {
     state.bot = overview.bot || {};
     state.cache = overview.cache || {};
     state.rooms = (roomsResp && roomsResp.rooms) || {};
+    state.svgRoomUsage = (roomsResp && roomsResp.svgRoomUsage) || {};
     state.directory = {
       groups: Array.isArray(dirResp.groups) ? dirResp.groups : [],
       lecturers: Array.isArray(dirResp.lecturers) ? dirResp.lecturers : []
@@ -659,10 +661,12 @@ function renderUsersTab() {
     const recentCount = u.recentViews && typeof u.recentViews === 'object' ? Object.keys(u.recentViews).length : 0;
 
     return `
-      <tr class="admin-user-row" data-uid="${escapeHtml(u.id)}" title="Нажмите правой кнопкой мыши для вызова меню действий">
+      <tr class="admin-table-row admin-user-row" data-row-kind="user" data-row-id="${escapeHtml(u.id)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
         <td>
-          <div class="admin-row-title">${escapeHtml(displayName)}</div>
-          <div class="admin-row-sub tabular-nums">${escapeHtml(u.id)} · тема: ${escapeHtml(u.theme || 'system')}</div>
+          ${renderRowLeadCell('user', u.id, `
+            <div class="admin-row-title">${escapeHtml(displayName)}</div>
+            <div class="admin-row-sub tabular-nums">${escapeHtml(u.id)} · тема: ${escapeHtml(u.theme || 'system')}</div>
+          `)}
         </td>
         <td class="tabular-nums">${escapeHtml(tgMeta)}</td>
         <td>
@@ -679,13 +683,43 @@ function renderUsersTab() {
     `;
   }).join('');
 
-  tbody.querySelectorAll('tr.admin-user-row').forEach(row => {
+  bindRowMenuHandlers(tbody);
+}
+
+function renderRowLeadCell(kind, itemId, innerHtml) {
+  return `
+    <div class="admin-row-cell-lead">
+      <button type="button" class="admin-row-menu-btn" data-row-menu-trigger="1" data-row-kind="${escapeHtml(kind)}" data-row-id="${escapeHtml(itemId)}" title="Действия" aria-label="Действия">
+        <i class="mdi mdi-dots-vertical"></i>
+      </button>
+      <div class="admin-row-lead-content">${innerHtml}</div>
+    </div>
+  `;
+}
+
+function bindRowMenuHandlers(container) {
+  if (!container) return;
+  container.querySelectorAll('tr[data-row-kind]').forEach(row => {
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const uid = row.dataset.uid;
-      if (!uid) return;
-      openUserContextMenu(uid, e.clientX, e.clientY, row);
+      const kind = row.dataset.rowKind;
+      const itemId = row.dataset.rowId;
+      if (!kind || !itemId) return;
+      openRowContextMenu(kind, itemId, e.clientX, e.clientY, row);
+    });
+  });
+
+  container.querySelectorAll('[data-row-menu-trigger]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const kind = btn.dataset.rowKind;
+      const itemId = btn.dataset.rowId;
+      const row = btn.closest('tr');
+      if (!kind || !itemId) return;
+      const rect = btn.getBoundingClientRect();
+      openRowContextMenu(kind, itemId, rect.left, rect.bottom + 4, row);
     });
   });
 }
@@ -696,33 +730,104 @@ function closeUserContextMenu() {
     menu.classList.remove('open');
     menu.setAttribute('aria-hidden', 'true');
   }
-  document.querySelectorAll('tr.admin-user-row.context-active').forEach(r => r.classList.remove('context-active'));
+  document.querySelectorAll('tr.context-active').forEach(r => r.classList.remove('context-active'));
 }
 
-function openUserContextMenu(userId, clientX, clientY, rowEl) {
+function openRowContextMenu(kind, itemId, clientX, clientY, rowEl) {
   const menu = document.getElementById('users-context-menu');
-  const u = state.users.find(x => x.id === userId);
-  if (!menu || !u) return;
+  if (!menu) return;
 
-  document.querySelectorAll('tr.admin-user-row.context-active').forEach(r => r.classList.remove('context-active'));
+  document.querySelectorAll('tr.context-active').forEach(r => r.classList.remove('context-active'));
   if (rowEl) rowEl.classList.add('context-active');
 
-  const displayName = u.firstName || (u.username ? `@${u.username}` : u.id);
+  let headerText = itemId;
+  const items = [];
+
+  if (kind === 'user') {
+    const u = state.users.find(x => x.id === itemId);
+    if (!u) return;
+    headerText = u.firstName || (u.username ? `@${u.username}` : u.id);
+    if (u.telegramId) {
+      items.push({ action: 'test-user-lesson', icon: 'mdi-bell-ring-outline', label: 'Тест пары' });
+      items.push({ action: 'msg-user-tg', icon: 'mdi-send-outline', label: 'Сообщение' });
+    }
+    items.push({ action: 'edit-user', icon: 'mdi-pencil-outline', label: 'Изменить' });
+    items.push({ action: 'delete-user', icon: 'mdi-delete-outline', label: 'Удалить', danger: true });
+  } else if (kind === 'code') {
+    const item = state.authCodes.find(x => x.code === itemId);
+    if (!item) return;
+    headerText = `Код ${item.code}`;
+    items.push({ action: 'delete-code', icon: 'mdi-delete-outline', label: 'Удалить код', danger: true });
+  } else if (kind === 'session') {
+    const item = state.authSessions.find(x => x.token === itemId);
+    if (!item) return;
+    headerText = `Сессия ${item.token.slice(0, 10)}…`;
+    items.push({ action: 'delete-session', icon: 'mdi-delete-outline', label: 'Удалить сессию', danger: true });
+  } else if (kind === 'room') {
+    const r = state.rooms[itemId];
+    if (!r) return;
+    headerText = r.name || itemId;
+    items.push({ action: 'edit-room', icon: 'mdi-pencil-outline', label: 'Изменить помещение' });
+    items.push({ action: 'delete-room', icon: 'mdi-delete-outline', label: 'Удалить помещение', danger: true });
+  } else if (kind === 'mod-description') {
+    const item = state.descriptionSuggestions.find(x => x.id === itemId);
+    if (!item) return;
+    headerText = item.roomId || 'Описание';
+    if (item.status !== 'approved') {
+      items.push({ action: 'mod-approve', modType: 'description', icon: 'mdi-check-circle-outline', label: 'Одобрить и записать' });
+    }
+    if (item.status !== 'rejected') {
+      items.push({ action: 'mod-reject', modType: 'description', icon: 'mdi-close-circle-outline', label: 'Отклонить' });
+    }
+    items.push({ action: 'mod-delete', modType: 'description', icon: 'mdi-delete-outline', label: 'Удалить', danger: true });
+  } else if (kind === 'mod-review') {
+    const item = state.roomReviews.find(x => x.id === itemId);
+    if (!item) return;
+    headerText = item.roomId || 'Отзыв';
+    if (item.status !== 'approved') {
+      items.push({ action: 'mod-approve', modType: 'review', icon: 'mdi-check-circle-outline', label: 'Опубликовать' });
+    }
+    if (item.status !== 'rejected') {
+      items.push({ action: 'mod-reject', modType: 'review', icon: 'mdi-eye-off-outline', label: 'Скрыть' });
+    }
+    items.push({ action: 'mod-delete', modType: 'review', icon: 'mdi-delete-outline', label: 'Удалить', danger: true });
+  } else if (kind === 'mod-marker') {
+    const item = state.mapMarkers.find(x => x.id === itemId);
+    if (!item) return;
+    headerText = item.title || 'Метка POI';
+    if (item.status !== 'approved') {
+      items.push({ action: 'mod-approve', modType: 'marker', icon: 'mdi-check-circle-outline', label: 'Одобрить' });
+    }
+    if (item.status !== 'rejected') {
+      items.push({ action: 'mod-reject', modType: 'marker', icon: 'mdi-close-circle-outline', label: 'Отклонить' });
+    }
+    items.push({ action: 'mod-delete', modType: 'marker', icon: 'mdi-delete-outline', label: 'Удалить', danger: true });
+  } else if (kind === 'gps-anchor') {
+    const bCfg = state.gpsConfig?.buildings?.C || state.gpsConfig || {};
+    const anchors = Array.isArray(bCfg.anchors) ? bCfg.anchors : (Array.isArray(state.gpsConfig?.anchors) ? state.gpsConfig.anchors : []);
+    const anchor = anchors.find(a => (a.id || '') === itemId);
+    headerText = anchor ? (anchor.label || anchor.id) : 'Опорная точка';
+    items.push({ action: 'delete-gps-anchor', icon: 'mdi-delete-outline', label: 'Удалить точку', danger: true });
+  }
+
+  if (items.length === 0) return;
 
   menu.innerHTML = `
-    <div class="admin-context-menu-header">${escapeHtml(displayName)}</div>
-    ${u.telegramId ? `
-      <button type="button" class="admin-context-item" role="menuitem" data-ctx-action="test-user-lesson" data-uid="${escapeHtml(u.id)}">Тест пары</button>
-      <button type="button" class="admin-context-item" role="menuitem" data-ctx-action="msg-user-tg" data-uid="${escapeHtml(u.id)}">Сообщение</button>
-    ` : ''}
-    <button type="button" class="admin-context-item" role="menuitem" data-ctx-action="edit-user" data-uid="${escapeHtml(u.id)}">Изменить</button>
-    <button type="button" class="admin-context-item danger" role="menuitem" data-ctx-action="delete-user" data-uid="${escapeHtml(u.id)}">Удалить</button>
+    <div class="admin-context-menu-header">${escapeHtml(headerText)}</div>
+    ${items.map(it => `
+      <button type="button" class="admin-context-item ${it.danger ? 'danger' : ''}" role="menuitem"
+        data-ctx-action="${escapeHtml(it.action)}"
+        ${it.modType ? `data-mod-type="${escapeHtml(it.modType)}"` : ''}
+        data-item-id="${escapeHtml(itemId)}">
+        <i class="mdi ${escapeHtml(it.icon || 'mdi-dots-horizontal')}"></i>
+        <span>${escapeHtml(it.label)}</span>
+      </button>
+    `).join('')}
   `;
 
   menu.classList.add('open');
   menu.setAttribute('aria-hidden', 'false');
 
-  // Позиционирование в пределах вьюпорта
   menu.style.left = `${clientX}px`;
   menu.style.top = `${clientY}px`;
   const rect = menu.getBoundingClientRect();
@@ -739,24 +844,68 @@ function openUserContextMenu(userId, clientX, clientY, rowEl) {
   menu.style.top = `${nextTop}px`;
 
   menu.querySelectorAll('[data-ctx-action]').forEach(btn => {
-    btn.addEventListener('click', (ev) => {
+    btn.addEventListener('click', async (ev) => {
       ev.stopPropagation();
       const action = btn.dataset.ctxAction;
-      const uid = btn.dataset.uid;
+      const targetId = btn.dataset.itemId;
+      const modType = btn.dataset.modType || '';
       closeUserContextMenu();
-      if (action === 'edit-user') {
-        openUserModal(uid);
-      } else if (action === 'delete-user') {
-        confirmDeleteUser(uid);
-      } else if (action === 'test-user-lesson') {
-        sendTestLessonToUser(uid);
-      } else if (action === 'msg-user-tg') {
-        const targetUser = state.users.find(x => x.id === uid);
-        if (!targetUser || !targetUser.telegramId) return;
-        switchTab('bot');
-        const sel = document.getElementById('bot-direct-user-select');
-        if (sel) sel.value = targetUser.id;
-        document.getElementById('bot-direct-text')?.focus();
+
+      try {
+        if (action === 'edit-user') {
+          openUserModal(targetId);
+        } else if (action === 'delete-user') {
+          await confirmDeleteUser(targetId);
+        } else if (action === 'test-user-lesson') {
+          await sendTestLessonToUser(targetId);
+        } else if (action === 'msg-user-tg') {
+          const targetUser = state.users.find(x => x.id === targetId);
+          if (!targetUser || !targetUser.telegramId) return;
+          switchTab('bot');
+          const sel = document.getElementById('bot-direct-user-select');
+          if (sel) sel.value = targetUser.id;
+          document.getElementById('bot-direct-text')?.focus();
+        } else if (action === 'delete-code') {
+          await adminFetch('/api/admin/auth/action', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'delete-code', code: targetId })
+          });
+          showToast(`Код ${targetId} удалён`);
+          await loadAllAdminData();
+        } else if (action === 'delete-session') {
+          await adminFetch('/api/admin/auth/action', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'delete-session', token: targetId })
+          });
+          showToast('Сессия удалена');
+          await loadAllAdminData();
+        } else if (action === 'edit-room') {
+          openRoomModal(targetId);
+        } else if (action === 'delete-room') {
+          await adminFetch('/api/admin/rooms/save', {
+            method: 'POST',
+            body: JSON.stringify({ mode: 'delete', roomId: targetId })
+          });
+          showToast(`Помещение ${targetId} удалено`);
+          await loadAllAdminData();
+        } else if (action === 'mod-approve' || action === 'mod-reject' || action === 'mod-delete') {
+          const modAction = action.replace('mod-', '');
+          await adminFetch('/api/admin/moderation/action', {
+            method: 'POST',
+            body: JSON.stringify({ itemType: modType, action: modAction, id: targetId })
+          });
+          showToast(modAction === 'delete' ? 'Запись удалена' : 'Статус обновлён');
+          await loadAllAdminData();
+        } else if (action === 'delete-gps-anchor') {
+          await adminFetch('/api/admin/gps/save', {
+            method: 'POST',
+            body: JSON.stringify({ gpsConfig: { deleteAnchorId: targetId } })
+          });
+          showToast('Опорная точка удалена');
+          await loadAllAdminData();
+        }
+      } catch (err) {
+        showToast(err.message);
       }
     });
   });
@@ -1141,55 +1290,37 @@ function renderCloudTab() {
   const codesBody = document.getElementById('codes-table-body');
   if (codesBody) {
     if (state.authCodes.length === 0) {
-      codesBody.innerHTML = `<tr><td colspan="4" class="admin-empty-cell">Активных 6-значных кодов нет</td></tr>`;
+      codesBody.innerHTML = `<tr><td colspan="3" class="admin-empty-cell">Активных 6-значных кодов нет</td></tr>`;
     } else {
       codesBody.innerHTML = state.authCodes.map(item => `
-        <tr>
-          <td><strong class="tabular-nums" style="font-size:15px">${escapeHtml(item.code)}</strong></td>
+        <tr class="admin-table-row" data-row-kind="code" data-row-id="${escapeHtml(item.code)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+          <td>
+            ${renderRowLeadCell('code', item.code, `<strong class="tabular-nums" style="font-size:15px">${escapeHtml(item.code)}</strong>`)}
+          </td>
           <td class="tabular-nums">ID ${escapeHtml(item.telegramId)} · ${escapeHtml(item.firstName || item.username || '—')}</td>
           <td class="tabular-nums">${escapeHtml(formatTimeLeft(item.expiresAt))}</td>
-          <td class="text-right">
-            <button type="button" class="admin-icon-btn danger" data-del-code="${escapeHtml(item.code)}">Удалить</button>
-          </td>
         </tr>
       `).join('');
-      codesBody.querySelectorAll('[data-del-code]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          await adminFetch('/api/admin/auth/action', {
-            method: 'POST',
-            body: JSON.stringify({ action: 'delete-code', code: btn.dataset.delCode })
-          });
-          await loadAllAdminData();
-        });
-      });
+      bindRowMenuHandlers(codesBody);
     }
   }
 
   const sessBody = document.getElementById('sessions-table-body');
   if (sessBody) {
     if (state.authSessions.length === 0) {
-      sessBody.innerHTML = `<tr><td colspan="5" class="admin-empty-cell">Активных браузерных сессий нет</td></tr>`;
+      sessBody.innerHTML = `<tr><td colspan="4" class="admin-empty-cell">Активных браузерных сессий нет</td></tr>`;
     } else {
       sessBody.innerHTML = state.authSessions.map(item => `
-        <tr>
-          <td class="tabular-nums">${escapeHtml(item.token.slice(0, 12))}…</td>
+        <tr class="admin-table-row" data-row-kind="session" data-row-id="${escapeHtml(item.token)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+          <td class="tabular-nums">
+            ${renderRowLeadCell('session', item.token, `${escapeHtml(item.token.slice(0, 12))}…`)}
+          </td>
           <td>${item.status === 'verified' ? 'Подтверждена' : 'Ожидает в боте'}</td>
           <td class="tabular-nums">${escapeHtml(item.userId || '—')}</td>
           <td class="tabular-nums">${escapeHtml(formatTimeLeft(item.expiresAt))}</td>
-          <td class="text-right">
-            <button type="button" class="admin-icon-btn danger" data-del-sess="${escapeHtml(item.token)}">Удалить</button>
-          </td>
         </tr>
       `).join('');
-      sessBody.querySelectorAll('[data-del-sess]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          await adminFetch('/api/admin/auth/action', {
-            method: 'POST',
-            body: JSON.stringify({ action: 'delete-session', token: btn.dataset.delSess })
-          });
-          await loadAllAdminData();
-        });
-      });
+      bindRowMenuHandlers(sessBody);
     }
   }
 }
@@ -1251,27 +1382,27 @@ function renderRoomsTab() {
 
   tbody.innerHTML = filtered.map(([roomId, r]) => {
     const typeLabel = ROOM_TYPE_LABELS[r.type] || r.type || '—';
+    const svgFloors = Array.isArray(state.svgRoomUsage?.[roomId]) ? state.svgRoomUsage[roomId] : [];
+    const svgBadge = svgFloors.length > 0
+      ? `<span class="admin-svg-badge is-used" title="Используется на векторных планах: ${escapeHtml(svgFloors.join(', '))} эт."><i class="mdi mdi-check-circle-outline"></i><span>Используется (${escapeHtml(svgFloors.join(', '))} эт.)</span></span>`
+      : `<span class="admin-svg-badge is-unused" title="ID не найден ни на одном векторном плане этажа"><i class="mdi mdi-minus-circle-outline"></i><span>Не используется</span></span>`;
     return `
-      <tr>
-        <td class="tabular-nums">${escapeHtml(roomId)}</td>
+      <tr class="admin-table-row" data-row-kind="room" data-row-id="${escapeHtml(roomId)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+        <td class="tabular-nums">
+          ${renderRowLeadCell('room', roomId, escapeHtml(roomId))}
+        </td>
         <td><strong>${escapeHtml(r.shortName || '—')}</strong></td>
         <td>${escapeHtml(r.name || '—')}</td>
         <td class="tabular-nums">${escapeHtml(r.floor != null ? `${r.floor} эт.` : '—')}</td>
         <td>${escapeHtml(typeLabel)}</td>
         <td class="tabular-nums">${escapeHtml(r.classroom || '—')}</td>
+        <td>${svgBadge}</td>
         <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.description || '—')}</td>
-        <td class="text-right">
-          <div class="admin-row-actions">
-            <button type="button" class="admin-icon-btn" data-edit-room="${escapeHtml(roomId)}">Изменить</button>
-          </div>
-        </td>
       </tr>
     `;
   }).join('');
 
-  tbody.querySelectorAll('[data-edit-room]').forEach(btn => {
-    btn.addEventListener('click', () => openRoomModal(btn.dataset.editRoom));
-  });
+  bindRowMenuHandlers(tbody);
 }
 
 function openRoomModal(roomId = null) {
@@ -1293,7 +1424,7 @@ function openRoomModal(roomId = null) {
   if (titleEl) titleEl.textContent = existing ? `Помещение: ${existing.name || roomId}` : 'Новое помещение';
   if (idInput) {
     idInput.value = existing ? roomId : 'C_auditori_';
-    idInput.readOnly = Boolean(existing);
+    idInput.readOnly = false;
   }
   if (shortInput) shortInput.value = existing ? (existing.shortName || '') : '';
   if (nameInput) nameInput.value = existing ? (existing.name || '') : '';
@@ -1314,6 +1445,7 @@ function closeRoomModal() {
 
 async function saveRoomFromModal() {
   const roomId = document.getElementById('edit-room-id')?.value.trim() || '';
+  const previousRoomId = state.editingRoomId || null;
   const room = {
     shortName: document.getElementById('edit-room-short')?.value.trim() || '',
     name: document.getElementById('edit-room-name')?.value.trim() || '',
@@ -1327,10 +1459,12 @@ async function saveRoomFromModal() {
   try {
     await adminFetch('/api/admin/rooms/save', {
       method: 'POST',
-      body: JSON.stringify({ mode: 'upsert', roomId, room })
+      body: JSON.stringify({ mode: 'upsert', previousRoomId, roomId, room })
     });
     closeRoomModal();
-    showToast(`Помещение ${room.name} сохранено в rooms.json`);
+    showToast(previousRoomId && previousRoomId !== roomId
+      ? `ID помещения изменён: ${previousRoomId} → ${roomId}`
+      : `Помещение ${room.name} сохранено в rooms.json`);
     await loadAllAdminData();
   } catch (e) {
     showToast(e.message);
@@ -1435,28 +1569,27 @@ function renderModerationTab() {
   if (descTbody) {
     const filteredDescs = filterByStatus(state.descriptionSuggestions);
     if (filteredDescs.length === 0) {
-      descTbody.innerHTML = `<tr><td colspan="6" class="admin-empty-cell">Предложений описаний кабинетов нет</td></tr>`;
+      descTbody.innerHTML = `<tr><td colspan="5" class="admin-empty-cell">Предложений описаний кабинетов нет</td></tr>`;
     } else {
       descTbody.innerHTML = filteredDescs.map(item => {
         const roomMeta = state.rooms[item.roomId];
         const roomTitle = roomMeta ? `${roomMeta.name || item.roomId} (${roomMeta.floor ?? ''} эт.)` : item.roomId;
         return `
-          <tr>
-            <td><strong>${escapeHtml(roomTitle)}</strong><div class="admin-row-sub tabular-nums">${escapeHtml(item.roomId)}</div></td>
+          <tr class="admin-table-row" data-row-kind="mod-description" data-row-id="${escapeHtml(item.id)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+            <td>
+              ${renderRowLeadCell('mod-description', item.id, `
+                <strong>${escapeHtml(roomTitle)}</strong>
+                <div class="admin-row-sub tabular-nums">${escapeHtml(item.roomId)}</div>
+              `)}
+            </td>
             <td style="max-width:340px;white-space:pre-wrap">${escapeHtml(item.description)}</td>
             <td>${escapeHtml(item.authorName || 'Студент')}</td>
             <td>${statusBadgeHtml(item.status)}</td>
             <td class="tabular-nums">${escapeHtml(formatDateTime(item.createdAt))}</td>
-            <td class="text-right">
-              <div class="admin-row-actions">
-                ${item.status !== 'approved' ? `<button type="button" class="admin-icon-btn" data-mod-type="description" data-mod-action="approve" data-mod-id="${escapeHtml(item.id)}">Одобрить и записать</button>` : ''}
-                ${item.status !== 'rejected' ? `<button type="button" class="admin-icon-btn" data-mod-type="description" data-mod-action="reject" data-mod-id="${escapeHtml(item.id)}">Отклонить</button>` : ''}
-                <button type="button" class="admin-icon-btn danger" data-mod-type="description" data-mod-action="delete" data-mod-id="${escapeHtml(item.id)}" title="Удалить">Удалить</button>
-              </div>
-            </td>
           </tr>
         `;
       }).join('');
+      bindRowMenuHandlers(descTbody);
     }
   }
 
@@ -1465,28 +1598,27 @@ function renderModerationTab() {
   if (revTbody) {
     const filteredRevs = filterByStatus(state.roomReviews);
     if (filteredRevs.length === 0) {
-      revTbody.innerHTML = `<tr><td colspan="6" class="admin-empty-cell">Отзывов о буфетах и столовых нет</td></tr>`;
+      revTbody.innerHTML = `<tr><td colspan="5" class="admin-empty-cell">Отзывов о буфетах и столовых нет</td></tr>`;
     } else {
       revTbody.innerHTML = filteredRevs.map(item => {
         const roomMeta = state.rooms[item.roomId];
         const roomTitle = roomMeta ? (roomMeta.name || item.roomId) : item.roomId;
         return `
-          <tr>
-            <td><strong>${escapeHtml(roomTitle)}</strong><div class="admin-row-sub tabular-nums">${escapeHtml(item.roomId)}</div></td>
+          <tr class="admin-table-row" data-row-kind="mod-review" data-row-id="${escapeHtml(item.id)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+            <td>
+              ${renderRowLeadCell('mod-review', item.id, `
+                <strong>${escapeHtml(roomTitle)}</strong>
+                <div class="admin-row-sub tabular-nums">${escapeHtml(item.roomId)}</div>
+              `)}
+            </td>
             <td style="color:#f59e0b;font-weight:700" class="tabular-nums">${'★'.repeat(Number(item.rating) || 5)} (${escapeHtml(item.rating)})</td>
             <td style="max-width:320px;white-space:pre-wrap">${escapeHtml(item.text || '—')}</td>
             <td>${escapeHtml(item.authorName || 'Студент')}</td>
             <td>${statusBadgeHtml(item.status)}</td>
-            <td class="text-right">
-              <div class="admin-row-actions">
-                ${item.status !== 'approved' ? `<button type="button" class="admin-icon-btn" data-mod-type="review" data-mod-action="approve" data-mod-id="${escapeHtml(item.id)}">Опубликовать</button>` : ''}
-                ${item.status !== 'rejected' ? `<button type="button" class="admin-icon-btn" data-mod-type="review" data-mod-action="reject" data-mod-id="${escapeHtml(item.id)}">Скрыть</button>` : ''}
-                <button type="button" class="admin-icon-btn danger" data-mod-type="review" data-mod-action="delete" data-mod-id="${escapeHtml(item.id)}" title="Удалить">Удалить</button>
-              </div>
-            </td>
           </tr>
         `;
       }).join('');
+      bindRowMenuHandlers(revTbody);
     }
   }
 
@@ -1496,45 +1628,22 @@ function renderModerationTab() {
   if (markTbody) {
     const filteredMarkers = filterByStatus(state.mapMarkers);
     if (filteredMarkers.length === 0) {
-      markTbody.innerHTML = `<tr><td colspan="6" class="admin-empty-cell">Пользовательских меток на карте нет</td></tr>`;
+      markTbody.innerHTML = `<tr><td colspan="5" class="admin-empty-cell">Пользовательских меток на карте нет</td></tr>`;
     } else {
       markTbody.innerHTML = filteredMarkers.map(item => `
-        <tr>
-          <td><strong>${escapeHtml(catNames[item.category] || item.category)} · ${escapeHtml(item.title)}</strong></td>
+        <tr class="admin-table-row" data-row-kind="mod-marker" data-row-id="${escapeHtml(item.id)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+          <td>
+            ${renderRowLeadCell('mod-marker', item.id, `<strong>${escapeHtml(catNames[item.category] || item.category)} · ${escapeHtml(item.title)}</strong>`)}
+          </td>
           <td class="tabular-nums">Корпус ${escapeHtml(item.building)} · ${escapeHtml(item.floor)} эт. (${escapeHtml(item.x)}, ${escapeHtml(item.y)})</td>
           <td style="max-width:260px">${escapeHtml(item.description || '—')}</td>
           <td>${escapeHtml(item.authorName || 'Администратор')}</td>
           <td>${statusBadgeHtml(item.status)}</td>
-          <td class="text-right">
-            <div class="admin-row-actions">
-              ${item.status !== 'approved' ? `<button type="button" class="admin-icon-btn" data-mod-type="marker" data-mod-action="approve" data-mod-id="${escapeHtml(item.id)}">Одобрить</button>` : ''}
-              ${item.status !== 'rejected' ? `<button type="button" class="admin-icon-btn" data-mod-type="marker" data-mod-action="reject" data-mod-id="${escapeHtml(item.id)}">Отклонить</button>` : ''}
-              <button type="button" class="admin-icon-btn danger" data-mod-type="marker" data-mod-action="delete" data-mod-id="${escapeHtml(item.id)}" title="Удалить">Удалить</button>
-            </div>
-          </td>
         </tr>
       `).join('');
+      bindRowMenuHandlers(markTbody);
     }
   }
-
-  document.querySelectorAll('[data-mod-action]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      try {
-        await adminFetch('/api/admin/moderation/action', {
-          method: 'POST',
-          body: JSON.stringify({
-            itemType: btn.dataset.modType,
-            action: btn.dataset.modAction,
-            id: btn.dataset.modId
-          })
-        });
-        showToast('Статус обновлён');
-        await loadAllAdminData();
-      } catch (e) {
-        showToast(e.message);
-      }
-    });
-  });
 
   // 4. Настройки GPS и таблица опорных точек
   const bCfg = state.gpsConfig?.buildings?.C || state.gpsConfig || { centerLat: 54.613783, centerLon: 39.723850, rotationDeg: 42.72, scaleMetersPerSvgUnit: 0.1065, anchors: [] };
@@ -1553,42 +1662,26 @@ function renderModerationTab() {
   const anchorsTbody = document.getElementById('gps-anchors-tbody');
   if (anchorsTbody) {
     if (!anchors.length) {
-      anchorsTbody.innerHTML = '<tr><td colspan="5" class="admin-empty-cell">Опорные точки не заданы</td></tr>';
+      anchorsTbody.innerHTML = '<tr><td colspan="4" class="admin-empty-cell">Опорные точки не заданы</td></tr>';
     } else {
       anchorsTbody.innerHTML = anchors.map(a => {
         const ax = Math.round(Number(a.x ?? a.svgX ?? 0));
         const ay = Math.round(Number(a.y ?? a.svgY ?? 0));
         const alat = Number(a.lat || 0).toFixed(6);
         const alon = Number(a.lon ?? a.lng ?? 0).toFixed(6);
+        const anchorId = a.id || '';
         return `
-          <tr>
-            <td><strong>${escapeHtml(a.label || a.id || 'Точка')}</strong></td>
+          <tr class="admin-table-row" data-row-kind="gps-anchor" data-row-id="${escapeHtml(anchorId)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+            <td>
+              ${renderRowLeadCell('gps-anchor', anchorId, `<strong>${escapeHtml(a.label || a.id || 'Точка')}</strong>`)}
+            </td>
             <td class="tabular-nums">${escapeHtml(String(a.floor ?? 1))} эт.</td>
             <td class="tabular-nums">X: ${ax}, Y: ${ay}</td>
             <td class="tabular-nums">${alat}, ${alon}</td>
-            <td class="text-right">
-              <button type="button" class="admin-icon-btn danger" data-del-gps-anchor="${escapeHtml(a.id || '')}">Удалить</button>
-            </td>
           </tr>
         `;
       }).join('');
-
-      anchorsTbody.querySelectorAll('[data-del-gps-anchor]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const anchorId = btn.dataset.delGpsAnchor;
-          if (!anchorId) return;
-          try {
-            await adminFetch('/api/admin/gps/save', {
-              method: 'POST',
-              body: JSON.stringify({ gpsConfig: { deleteAnchorId: anchorId } })
-            });
-            showToast('Опорная точка удалена');
-            await loadAllAdminData();
-          } catch (e) {
-            showToast(e.message);
-          }
-        });
-      });
+      bindRowMenuHandlers(anchorsTbody);
     }
   }
 }
