@@ -821,6 +821,8 @@ async function checkUpcomingLessonNotifications() {
 }
 
 let botLaunched = false;
+let botMetadataInitialized = false;
+let botShutdownHookRegistered = false;
 let notifyTimer = null;
 
 function startBot(retryCount = 0) {
@@ -829,34 +831,43 @@ function startBot(retryCount = 0) {
 
   userStore.init().catch(() => {});
 
-  bot.telegram.getMe()
-    .then((me) => {
-      if (me && me.username) {
-        cachedBotUsername = me.username;
-        console.log(`[bot] Аккаунт бота: @${cachedBotUsername}`);
-      }
-    })
-    .catch(() => {});
+  if (!botMetadataInitialized) {
+    botMetadataInitialized = true;
+    bot.telegram.getMe()
+      .then((me) => {
+        if (me && me.username) {
+          cachedBotUsername = me.username;
+          console.log(`[bot] Аккаунт бота: @${cachedBotUsername}`);
+        }
+      })
+      .catch(() => {});
 
-  bot.telegram.setMyCommands([
-    { command: 'start', description: 'Главное меню' },
-    { command: 'login', description: 'Код входа на сайте' },
-    { command: 'my', description: 'Мой профиль и уведомления' },
-    { command: 'map', description: 'Интерактивная карта' },
-    { command: 'schedule', description: 'Расписание занятий' },
-    { command: 'free', description: 'Свободные аудитории' },
-    { command: 'help', description: 'Помощь и команды' }
-  ]).catch(err => {
-    console.warn('[bot] Не удалось установить команды бота:', err.message);
-  });
+    bot.telegram.setMyCommands([
+      { command: 'start', description: 'Главное меню' },
+      { command: 'login', description: 'Код входа на сайте' },
+      { command: 'my', description: 'Мой профиль и уведомления' },
+      { command: 'map', description: 'Интерактивная карта' },
+      { command: 'schedule', description: 'Расписание занятий' },
+      { command: 'free', description: 'Свободные аудитории' },
+      { command: 'help', description: 'Помощь и команды' }
+    ]).catch(err => {
+      console.warn('[bot] Не удалось установить команды бота:', err.message);
+    });
 
-  bot.telegram.setChatMenuButton({
-    menuButton: { type: 'commands' }
-  }).catch(() => {});
+    bot.telegram.setChatMenuButton({
+      menuButton: { type: 'commands' }
+    }).catch(() => {});
+  }
 
   if (!notifyTimer) {
     setTimeout(checkUpcomingLessonNotifications, 4000);
     notifyTimer = setInterval(checkUpcomingLessonNotifications, 30 * 1000);
+  }
+
+  if (!botShutdownHookRegistered) {
+    botShutdownHookRegistered = true;
+    process.once('SIGINT', () => { try { bot.stop('SIGINT'); } catch (e) {} });
+    process.once('SIGTERM', () => { try { bot.stop('SIGTERM'); } catch (e) {} });
   }
 
   bot.launch()
@@ -865,15 +876,18 @@ function startBot(retryCount = 0) {
     })
     .catch((err) => {
       botLaunched = false;
-      console.error('❌ Ошибка запуска Telegram-бота:', err.message);
-      if (String(err.message).includes('409') && retryCount < 3) {
-        console.log('[bot] Повторная попытка подключения через 3 сек...');
-        setTimeout(() => startBot(retryCount + 1), 3000);
+      const msg = String(err?.message || err || '');
+      if (msg.includes('409')) {
+        try { bot.stop('409_conflict'); } catch (e) {}
+        if (retryCount < 1) {
+          setTimeout(() => startBot(retryCount + 1), 4000);
+          return;
+        }
+        console.log('[bot] Polling уже активен в другом экземпляре — локальный сервер работает в режиме отправки уведомлений.');
+        return;
       }
+      console.error('❌ Ошибка запуска Telegram-бота:', msg);
     });
-
-  process.once('SIGINT', () => { try { bot.stop('SIGINT'); } catch (e) {} });
-  process.once('SIGTERM', () => { try { bot.stop('SIGTERM'); } catch (e) {} });
 }
 
 if (require.main === module) {

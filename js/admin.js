@@ -701,6 +701,11 @@ function bindRowMenuHandlers(container) {
   if (!container) return;
   container.querySelectorAll('tr[data-row-kind]').forEach(row => {
     row.addEventListener('contextmenu', (e) => {
+      const selText = window.getSelection ? String(window.getSelection().toString() || '').trim() : '';
+      if (selText) {
+        closeUserContextMenu();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       const kind = row.dataset.rowKind;

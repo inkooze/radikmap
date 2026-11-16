@@ -267,22 +267,6 @@
     "floor": 0,
     "classroom": "436"
   },
-  "C_auditori_021a": {
-    "name": "Аудитория 021а",
-    "shortName": "021а",
-    "type": "room",
-    "building": "C",
-    "floor": 0,
-    "classroom": "255"
-  },
-  "C_auditori_021": {
-    "name": "Аудитория 021",
-    "shortName": "021",
-    "type": "room",
-    "building": "C",
-    "floor": 0,
-    "classroom": "286"
-  },
   "C_auditori_038b": {
     "name": "Аудитория 038б",
     "shortName": "038б",
@@ -300,64 +284,64 @@
     "classroom": "456"
   },
   "C_auditori_42": {
-    "name": "Аудитория 42",
-    "shortName": "42",
+    "name": "Аудитория 042",
+    "shortName": "042",
     "type": "room",
     "building": "C",
     "floor": 0,
     "classroom": "184"
   },
   "C_auditori_46": {
-    "name": "Аудитория 46",
-    "shortName": "46",
+    "name": "Аудитория 046",
+    "shortName": "046",
     "type": "room",
     "building": "C",
     "floor": 0,
     "classroom": "431"
   },
   "C_auditori_50c": {
-    "name": "Аудитория 50с",
-    "shortName": "50с",
+    "name": "Аудитория 050с",
+    "shortName": "050с",
     "type": "room",
     "building": "C",
     "floor": 0,
     "classroom": "192"
   },
   "C_auditori_50": {
-    "name": "Аудитория 50",
-    "shortName": "50",
+    "name": "Аудитория 050",
+    "shortName": "050",
     "type": "room",
     "building": "C",
     "floor": 0,
     "classroom": "190"
   },
   "C_auditori_51": {
-    "name": "Аудитория 51",
-    "shortName": "51",
+    "name": "Аудитория 051",
+    "shortName": "051",
     "type": "room",
     "building": "C",
     "floor": 0,
     "classroom": "229"
   },
   "C_auditori_55a": {
-    "name": "Аудитория 55а",
-    "shortName": "55а",
+    "name": "Аудитория 055а",
+    "shortName": "055а",
     "type": "room",
     "building": "C",
     "floor": 0,
     "classroom": "486"
   },
   "C_auditori_55": {
-    "name": "Аудитория 55",
-    "shortName": "55",
+    "name": "Аудитория 055",
+    "shortName": "055",
     "type": "room",
     "building": "C",
     "floor": 0,
     "classroom": "490"
   },
   "C_auditori_57": {
-    "name": "Аудитория 57",
-    "shortName": "57",
+    "name": "Аудитория 057",
+    "shortName": "057",
     "type": "room",
     "building": "C",
     "floor": 0,
@@ -406,8 +390,8 @@
     "floor": 0
   },
   "C_spec_38": {
-    "name": "Служебное помещение АХР (38)",
-    "shortName": "38",
+    "name": "Служебное помещение АХР (038)",
+    "shortName": "038",
     "type": "utility",
     "building": "C",
     "floor": 0
@@ -546,36 +530,36 @@
     "floor": 0
   },
   "C_auditori_40": {
-    "name": "Лабораторная кафедры МНЭЛ (40)",
-    "shortName": "40",
+    "name": "Лабораторная кафедры МНЭЛ (040)",
+    "shortName": "040",
     "type": "room",
     "building": "C",
     "floor": 0
   },
   "C_auditori_40a": {
-    "name": "Мастерская кафедры МНЭЛ (40а)",
-    "shortName": "40а",
+    "name": "Мастерская кафедры МНЭЛ (040а)",
+    "shortName": "040а",
     "type": "room",
     "building": "C",
     "floor": 0
   },
   "C_auditori_44": {
-    "name": "Лаборатория кафедры МНЭЛ (44)",
-    "shortName": "44",
+    "name": "Лаборатория кафедры МНЭЛ (044)",
+    "shortName": "044",
     "type": "room",
     "building": "C",
     "floor": 0
   },
   "C_auditori_48": {
-    "name": "Преподавательская кафедры КТ (48)",
-    "shortName": "48",
+    "name": "Преподавательская кафедры КТ (048)",
+    "shortName": "048",
     "type": "room",
     "building": "C",
     "floor": 0
   },
   "C_auditori_53": {
-    "name": "Лаборатория кафедры ОиЭФ (53)",
-    "shortName": "53",
+    "name": "Лаборатория кафедры ОиЭФ (053)",
+    "shortName": "053",
     "type": "room",
     "building": "C",
     "floor": 0
@@ -602,8 +586,8 @@
     "floor": 0
   },
   "C_utility_f0_1": {
-    "name": "Электрощитовая (36)",
-    "shortName": "36",
+    "name": "Электрощитовая (036)",
+    "shortName": "036",
     "type": "utility",
     "building": "C",
     "floor": 0
@@ -1872,11 +1856,92 @@
     "floor": 2
   },
   "C_auditori_245": {
-    "name": "Отдел документационного обеспечения (245)",
+    "name": "Отдел делопроизводства и электронного документооборота (245)",
     "shortName": "245",
-    "type": "room",
+    "type": "admin",
+    "building": "C",
+    "floor": 2,
+    "description": "Отдел документационного обеспечения"
+  },
+  "rektorat": {
+    "name": "Ректор (243)",
+    "shortName": "243",
+    "type": "admin",
+    "building": "C",
+    "floor": 2,
+    "description": "Приёмная и кабинет ректора РГРТУ"
+  },
+  "rektorat_2": {
+    "name": "Проректор по образовательной деятельности и проректор по молодёжной политике и социальным вопросам (241)",
+    "shortName": "241",
+    "type": "admin",
     "building": "C",
     "floor": 2
+  },
+  "rektorat_3": {
+    "name": "Секретариат учёного совета (237)",
+    "shortName": "237",
+    "type": "admin",
+    "building": "C",
+    "floor": 2
+  },
+  "rektorat_4": {
+    "name": "Зал учёного совета (235)",
+    "shortName": "235",
+    "type": "admin",
+    "building": "C",
+    "floor": 2
+  },
+  "C_auditori_233": {
+    "name": "Помещение 233",
+    "shortName": "233",
+    "type": "admin",
+    "building": "C",
+    "floor": 2
+  },
+  "rektorat_10": {
+    "name": "Проректор по научной работе и инновациям (240)",
+    "shortName": "240",
+    "type": "admin",
+    "building": "C",
+    "floor": 2
+  },
+  "rektorat_9": {
+    "name": "Проректор по инфраструктуре (238)",
+    "shortName": "238",
+    "type": "admin",
+    "building": "C",
+    "floor": 2
+  },
+  "rektorat_8": {
+    "name": "Помещение 236",
+    "shortName": "236",
+    "type": "admin",
+    "building": "C",
+    "floor": 2
+  },
+  "rektorat_7": {
+    "name": "Деканат факультета радиотехники и телекоммуникаций (234)",
+    "shortName": "234",
+    "type": "dekanat",
+    "building": "C",
+    "floor": 2,
+    "description": "Деканат ФРТ"
+  },
+  "rektorat_6": {
+    "name": "Помещение 232",
+    "shortName": "232",
+    "type": "admin",
+    "building": "C",
+    "floor": 2
+  },
+  "rektorat_5": {
+    "name": "Отдел информационного обеспечения (230)",
+    "shortName": "230",
+    "type": "admin",
+    "building": "C",
+    "floor": 2,
+    "description": "Расположен прямо возле клоповника — центральной зоны отдыха 2 этажа"
   },
   "C_auditori_246": {
     "name": "Научный отдел (246)",
@@ -3395,5 +3460,117 @@
     "type": "room",
     "building": "C",
     "floor": 3
+  },
+  "C_auditori_017": {
+    "name": "Аудитория 017",
+    "shortName": "017",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_016": {
+    "name": "Аудитория 016",
+    "shortName": "016",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_015": {
+    "name": "Аудитория 015",
+    "shortName": "015",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_014": {
+    "name": "Аудитория 014",
+    "shortName": "014",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_013": {
+    "name": "Аудитория 013",
+    "shortName": "013",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_012": {
+    "name": "Аудитория 012",
+    "shortName": "012",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_011": {
+    "name": "Аудитория 011",
+    "shortName": "011",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_010": {
+    "name": "Аудитория 010",
+    "shortName": "010",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_009": {
+    "name": "Аудитория 009",
+    "shortName": "009",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_008": {
+    "name": "Аудитория 008",
+    "shortName": "008",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_007": {
+    "name": "Аудитория 007",
+    "shortName": "007",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_006": {
+    "name": "Аудитория 006",
+    "shortName": "006",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_005": {
+    "name": "Аудитория 005",
+    "shortName": "005",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_004": {
+    "name": "Аудитория 004",
+    "shortName": "004",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_003": {
+    "name": "Аудитория 003",
+    "shortName": "003",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
+  },
+  "C_auditori_002": {
+    "name": "Аудитория 002",
+    "shortName": "002",
+    "building": "C",
+    "floor": 0,
+    "type": "classroom"
   }
 }

@@ -5,6 +5,7 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 const { URL } = require('url');
 const cheerio = require('cheerio');
+const { WebSocketServer } = require('ws');
 require('dotenv').config({ path: path.join(__dirname, '.env'), override: true });
 const {
   searchRoomsInMeta,
@@ -29,6 +30,7 @@ const GRAPH_BACKUP_FILE = path.join(ROOT, 'data', 'graph.backup.json');
 const USERS_FILE = path.join(ROOT, 'data', 'users.json');
 const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 const ENTITY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const CAMPUS_CHAT_ENABLED = false;
 
 const userStore = defaultUserStore;
 
@@ -4452,6 +4454,67 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // --- API: Глобальный чат кампуса и радар настроения/движа на карте ---
+  if (url.pathname === '/api/chat/messages' && !CAMPUS_CHAT_ENABLED) {
+    sendJsonCompressed(req, res, 404, { ok: false, error: 'Глобальный чат временно отключён' });
+    return;
+  }
+
+  if (url.pathname === '/api/chat/messages' && req.method === 'GET') {
+    await userStore.init().catch(() => {});
+    const messages = userStore.getChatMessages();
+    sendJsonCompressed(req, res, 200, { ok: true, messages, serverNow: Date.now() });
+    return;
+  }
+
+  if (url.pathname === '/api/chat/messages' && req.method === 'POST') {
+    try {
+      await userStore.init().catch(() => {});
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const userId = String(body.userId || '').trim();
+      const isAnonymous = body.isAnonymous !== false;
+      const text = String(body.text || '').trim();
+      if (!text) {
+        sendJsonCompressed(req, res, 400, { ok: false, error: 'Введите текст сообщения' });
+        return;
+      }
+      const message = userStore.addChatMessage({
+        userId,
+        isAnonymous,
+        authorName: body.authorName || '',
+        text,
+        pin: body.pin || null
+      });
+      userStore.pushToCloud([]).catch(() => {});
+      broadcastChatEvent({ type: 'chat:message', message, serverNow: Date.now() });
+      sendJsonCompressed(req, res, 200, { ok: true, message, serverNow: Date.now() });
+    } catch (e) {
+      sendJsonCompressed(req, res, 400, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/chat/messages' && req.method === 'DELETE') {
+    try {
+      await userStore.init().catch(() => {});
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const id = String(body.id || url.searchParams.get('id') || '').trim();
+      const userId = String(body.userId || '').trim();
+      const isAdmin = isEditorAuthorized(req);
+      const removed = userStore.deleteChatMessage(id, { userId, isAdmin });
+      if (!removed) {
+        sendJsonCompressed(req, res, 403, { ok: false, error: 'Сообщение не найдено или нет прав на удаление' });
+        return;
+      }
+      userStore.pushToCloud([]).catch(() => {});
+      broadcastChatEvent({ type: 'chat:delete', id, serverNow: Date.now() });
+      sendJsonCompressed(req, res, 200, { ok: true, id });
+    } catch (e) {
+      sendJsonCompressed(req, res, 400, { ok: false, error: e.message });
+    }
+    return;
+  }
+
   // --- API: Экспорт PNG (мгновенное сохранение без блокировки и без лишней подписи в Telegram) ---
   if (url.pathname === '/api/export-png' && req.method === 'POST') {
     try {
@@ -4711,6 +4774,74 @@ const server = http.createServer(async (req, res) => {
     });
   });
 });
+
+let chatWss = null;
+
+function broadcastChatEvent(payload) {
+  if (!CAMPUS_CHAT_ENABLED || !chatWss) return;
+  const serialized = JSON.stringify(payload);
+  chatWss.clients.forEach((client) => {
+    if (client.readyState === 1) {
+      try {
+        client.send(serialized);
+      } catch (e) {}
+    }
+  });
+}
+
+if (CAMPUS_CHAT_ENABLED) {
+  chatWss = new WebSocketServer({ server, path: '/ws/chat' });
+  chatWss.on('connection', async (ws) => {
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+
+    try {
+      await userStore.init().catch(() => {});
+      const messages = userStore.getChatMessages();
+      ws.send(JSON.stringify({ type: 'chat:init', messages, serverNow: Date.now() }));
+    } catch (e) {}
+
+    ws.on('message', async (raw) => {
+      try {
+        const msg = JSON.parse(String(raw || '{}'));
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'chat:ping') {
+          ws.send(JSON.stringify({ type: 'chat:pong', serverNow: Date.now() }));
+          return;
+        }
+        if (msg.type === 'chat:send') {
+          await userStore.init().catch(() => {});
+          const created = userStore.addChatMessage({
+            userId: msg.userId || '',
+            isAnonymous: msg.isAnonymous !== false,
+            authorName: msg.authorName || '',
+            text: msg.text || '',
+            pin: msg.pin || null
+          });
+          userStore.pushToCloud([]).catch(() => {});
+          broadcastChatEvent({ type: 'chat:message', message: created, serverNow: Date.now() });
+        }
+      } catch (e) {
+        try {
+          ws.send(JSON.stringify({ type: 'chat:error', error: e.message || 'Ошибка отправки' }));
+        } catch (err) {}
+      }
+    });
+  });
+
+  const chatHeartbeat = setInterval(() => {
+    if (!chatWss) return;
+    chatWss.clients.forEach((ws) => {
+      if (ws.isAlive === false) {
+        try { ws.terminate(); } catch (e) {}
+        return;
+      }
+      ws.isAlive = false;
+      try { ws.ping(); } catch (e) {}
+    });
+  }, 30000);
+  if (chatHeartbeat && typeof chatHeartbeat.unref === 'function') chatHeartbeat.unref();
+}
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');

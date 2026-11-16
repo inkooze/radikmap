@@ -28,19 +28,19 @@
       "notificationsEnabled": true,
       "theme": "light",
       "createdAt": 1793634767503,
-      "updatedAt": 1794683443858,
-      "lastNotifiedSlot": "2026-11-13|700",
+      "updatedAt": 1794778174964,
+      "lastNotifiedSlot": "nextday|2026-11-16",
       "favorites": [
         "group:546"
       ],
       "recentViews": {
         "group:546": {
-          "count": 57,
-          "lastViewedAt": 1794681422385
+          "count": 90,
+          "lastViewedAt": 1794776463835
         },
         "group:546М": {
-          "count": 18,
-          "lastViewedAt": 1794557993998
+          "count": 20,
+          "lastViewedAt": 1794756903432
         },
         "classroom:350": {
           "count": 1,
@@ -55,20 +55,20 @@
           "lastViewedAt": 1794514725255
         },
         "classroom:358": {
-          "count": 1,
-          "lastViewedAt": 1794087655184
+          "count": 2,
+          "lastViewedAt": 1794691854036
         },
         "lecturer:доц. Гринченко Н.Н.": {
           "count": 1,
           "lastViewedAt": 1794088847819
         },
         "group:5425": {
-          "count": 1,
-          "lastViewedAt": 1794502317814
+          "count": 2,
+          "lastViewedAt": 1794692702642
         },
         "lecturer:проф. Скворцов С.В.": {
-          "count": 8,
-          "lastViewedAt": 1794514938536
+          "count": 9,
+          "lastViewedAt": 1794692352851
         },
         "group:320М": {
           "count": 3,
@@ -83,8 +83,16 @@
           "lastViewedAt": 1794514795793
         },
         "lecturer:доц. Устюков Д.И.": {
+          "count": 3,
+          "lastViewedAt": 1794694585288
+        },
+        "group:648": {
           "count": 1,
-          "lastViewedAt": 1794563008788
+          "lastViewedAt": 1794692508044
+        },
+        "group:646": {
+          "count": 1,
+          "lastViewedAt": 1794749828886
         }
       },
       "notifiedSlots": [
@@ -92,13 +100,75 @@
         "2026-11-10|08:10–09:45|Иностранный язык, Иностранный язык|C_auditori_322",
         "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346",
         "nextday|2026-11-13",
-        "2026-11-13|700"
+        "2026-11-13|700",
+        "nextday|2026-11-16"
       ],
       "lessonNotes": {
         "Понедельник|09:55–11:30|Высшая математика": "может быть проверка ргр-2",
         "Понедельник|13:35–15:10|Интеллектуальные методы оптимизации": "сделать домашку, которую он дал по обиде"
       },
-      "localMarkers": []
+      "localMarkers": [
+        {
+          "id": "lpoi_1794740189619_2ff03d",
+          "building": "C",
+          "floor": 2,
+          "x": 1228,
+          "y": 188,
+          "category": "info",
+          "icon": "mdi-map-marker-outline",
+          "title": "Фойе",
+          "description": "Клоповник/Мусорка",
+          "moderationStatus": "none",
+          "publicMarkerId": null,
+          "createdAt": 1794740189619,
+          "updatedAt": 1794740189619
+        },
+        {
+          "id": "lpoi_1794740155979_893e38",
+          "building": "C",
+          "floor": 2,
+          "x": 2218,
+          "y": 596,
+          "category": "blocked",
+          "icon": "mdi-alert-circle-outline",
+          "title": "Кирпич",
+          "description": "Проход только для сотрудников",
+          "moderationStatus": "pending",
+          "publicMarkerId": "poi_1794778174962_c0c6d7",
+          "createdAt": 1794740155979,
+          "updatedAt": 1794778174964
+        },
+        {
+          "id": "lpoi_1794740045862_ebab0d",
+          "building": "C",
+          "floor": 1,
+          "x": 1172,
+          "y": 227,
+          "category": "info",
+          "icon": "mdi-map-marker-outline",
+          "title": "Банкомат",
+          "description": "СБЕРБАНК",
+          "moderationStatus": "pending",
+          "publicMarkerId": "poi_1794740081388_b9a0cc",
+          "createdAt": 1794740045862,
+          "updatedAt": 1794740081389
+        },
+        {
+          "id": "lpoi_1794740038482_8cc77e",
+          "building": "C",
+          "floor": 1,
+          "x": 1305,
+          "y": 227,
+          "category": "info",
+          "icon": "mdi-map-marker-outline",
+          "title": "Банкомат",
+          "description": "СБЕРБАНК",
+          "moderationStatus": "pending",
+          "publicMarkerId": "poi_1794740083219_eb1339",
+          "createdAt": 1794740038482,
+          "updatedAt": 1794740083220
+        }
+      ]
     },
     "tg_5004342622": {
       "id": "tg_5004342622",
@@ -115,13 +185,13 @@
       ],
       "recentViews": {
         "group:5425": {
-          "count": 9,
-          "lastViewedAt": 1794468734314
+          "count": 10,
+          "lastViewedAt": 1794751128088
         }
       },
       "lessonNotes": {},
       "createdAt": 1794127259993,
-      "updatedAt": 1794468734197,
+      "updatedAt": 1794751127967,
       "lastNotifiedSlot": null,
       "notifiedSlots": [],
       "localMarkers": []
@@ -226,13 +296,14 @@
       },
       "lessonNotes": {},
       "createdAt": 1794213167042,
-      "updatedAt": 1794572450310,
-      "lastNotifiedSlot": "2026-11-13|700",
+      "updatedAt": 1794755870789,
+      "lastNotifiedSlot": "nextday|2026-11-16",
       "notifiedSlots": [
         "2026-11-09|11:40–13:15|Интеллектуальные методы оптимизации|C_auditori_301",
         "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346",
         "nextday|2026-11-13",
-        "2026-11-13|700"
+        "2026-11-13|700",
+        "nextday|2026-11-16"
       ],
       "localMarkers": []
     },
@@ -330,12 +401,14 @@
       "role": "student",
       "targetName": "",
       "notificationsEnabled": true,
-      "theme": "system",
-      "favorites": [],
+      "theme": "dark",
+      "favorites": [
+        "group:546"
+      ],
       "recentViews": {
         "group:546": {
-          "count": 3,
-          "lastViewedAt": 1794300302088
+          "count": 6,
+          "lastViewedAt": 1794749510928
         },
         "lecturer:ст. преп. Кутузова И.В.": {
           "count": 1,
@@ -344,11 +417,19 @@
         "lecturer:доц. Нелюхин С.А.": {
           "count": 1,
           "lastViewedAt": 1793951060717
+        },
+        "lecturer:проф. Скворцов С.В.": {
+          "count": 1,
+          "lastViewedAt": 1794749514021
+        },
+        "group:5415": {
+          "count": 1,
+          "lastViewedAt": 1794749519124
         }
       },
       "lessonNotes": {},
       "createdAt": 1794300301792,
-      "updatedAt": 1794300301793,
+      "updatedAt": 1794749519686,
       "lastNotifiedSlot": null,
       "notifiedSlots": [],
       "localMarkers": []
@@ -377,6 +458,88 @@
       "lastNotifiedSlot": null,
       "notifiedSlots": [],
       "localMarkers": []
+    },
+    "web_0pkk7dh1fmwgwj3pz": {
+      "id": "web_0pkk7dh1fmwgwj3pz",
+      "telegramId": null,
+      "firstName": "",
+      "username": "",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {
+        "group:546": {
+          "count": 2,
+          "lastViewedAt": 1794690865182
+        }
+      },
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1794690742640,
+      "updatedAt": 1794690865183,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "web_h5ibc0ipemw22rsgv": {
+      "id": "web_h5ibc0ipemw22rsgv",
+      "telegramId": null,
+      "firstName": "",
+      "username": "",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "dark",
+      "favorites": [
+        "group:0020",
+        "group:1ПОДГОТОВИТЕЛЬНЫЕ КУРСЫ",
+        "lecturer:ст. преп. Иняков В.В."
+      ],
+      "recentViews": {
+        "group:546": {
+          "count": 15,
+          "lastViewedAt": 1794742796335
+        },
+        "lecturer:асс. Анисимов К.В.": {
+          "count": 3,
+          "lastViewedAt": 1793794286541
+        },
+        "group:510": {
+          "count": 1,
+          "lastViewedAt": 1793794316669
+        },
+        "lecturer:доц. Купцов М.И.": {
+          "count": 1,
+          "lastViewedAt": 1793794347113
+        },
+        "lecturer:ст. преп. Иняков В.В.": {
+          "count": 10,
+          "lastViewedAt": 1794742788694
+        },
+        "group:1ПОДГОТОВИТЕЛЬНЫЕ КУРСЫ": {
+          "count": 2,
+          "lastViewedAt": 1794742792618
+        },
+        "group:0020": {
+          "count": 3,
+          "lastViewedAt": 1794742794987
+        },
+        "lecturer:ст. преп. Конькова Д.П.": {
+          "count": 4,
+          "lastViewedAt": 1794742807379
+        },
+        "group:518": {
+          "count": 5,
+          "lastViewedAt": 1794742828164
+        }
+      },
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1794742281937,
+      "updatedAt": 1794742830846,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
     }
   },
   "authCodes": {},
@@ -385,7 +548,9 @@
     "start_welcome": "Приветствую, *{{name}}*! У нас:\n- 🗺️ интерактивная карта;\n- 🗓️ полное расписание семестра;\n- ⚡️ свободные и занятые аудитории сейчас;\n- 🔔 уведомления о своих парах;\n- 📝 заметки к парам;\n- 📍 маршруты и геолокация;\n- ☕️ метки Wi-Fi, кофе, зарядок и пр.\n> 🛜 Оффлайн-доступ: хотя бы раз зайдите на сайт с интернетом - после этого можно смело пользоваться без него!",
     "start_webauth_success": "Вход подтверждён, удобного использования!",
     "login_callback": "# `{{code}}`\n\nВведи его в меню профиля (👤) на сайте Карты РГРТУ.",
-    "login_command": "`123456`\n---\nВведи его в меню профиля (👤) на сайте Карты РГРТУ."
+    "login_command": "`123456`\n---\nВведи его в меню профиля (👤) на сайте Карты РГРТУ.",
+    "next_day_reminder": "Расписание на завтра *{{date}} ({{dayName}})* к `{{firstLessonTime}}`:\n> {{lessonsList}}",
+    "lesson_reminder": "Через *{{minutesLeft}} мин.* пара!\n> {{typeTagEmoji}} *{{typeTag}} {{subject}}*\n> • {{room}} ({{building}}, {{floor}} этаж)\n> • `{{time}}` (перерыв `{{breakTime}}`)\n> • {{lecturer}}"
   },
   "botTemplateConfigs": {
     "start_welcome": {
@@ -412,6 +577,57 @@
     }
   },
   "mapMarkers": [
+    {
+      "id": "poi_1794778174962_c0c6d7",
+      "building": "C",
+      "floor": 2,
+      "x": 2218,
+      "y": 596,
+      "category": "blocked",
+      "icon": "mdi-alert-circle-outline",
+      "title": "Кирпич",
+      "description": "Проход только для сотрудников",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "localOwnerId": "tg_1252333122",
+      "localMarkerId": "lpoi_1794740155979_893e38",
+      "createdAt": 1794778174962,
+      "updatedAt": 1794778174962
+    },
+    {
+      "id": "poi_1794744181553_58159d",
+      "building": "C",
+      "floor": 2,
+      "x": 675,
+      "y": 510,
+      "category": "info",
+      "title": "261б кладовая",
+      "description": "",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794744181553,
+      "updatedAt": 1794744181553
+    },
+    {
+      "id": "poi_1794740083219_eb1339",
+      "building": "C",
+      "floor": 1,
+      "x": 1305,
+      "y": 227,
+      "category": "info",
+      "icon": "mdi-map-marker-outline",
+      "title": "Банкомат",
+      "description": "СБЕРБАНК",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "localOwnerId": "tg_1252333122",
+      "localMarkerId": "lpoi_1794740038482_8cc77e",
+      "createdAt": 1794740083219,
+      "updatedAt": 1794740083219
+    },
     {
       "id": "poi_1794671636249_7964a8",
       "building": "C",
@@ -473,6 +689,162 @@
     }
   ],
   "descriptionSuggestions": [
+    {
+      "id": "desc_1794744482945_8cca77",
+      "roomId": "C_archive_f2_klad_2",
+      "roomName": "Кладовая (у лестницы левого крыла, 2)",
+      "currentDescription": "",
+      "suggestedDescription": "261б кладовая",
+      "description": "261б кладовая",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794744482945,
+      "updatedAt": 1794744482945
+    },
+    {
+      "id": "desc_1794744455286_a18e65",
+      "roomId": "C_auditori_261",
+      "roomName": "ЭТО (261)",
+      "currentDescription": "",
+      "suggestedDescription": "эксплуатационно технический отдел",
+      "description": "эксплуатационно технический отдел",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794744455286,
+      "updatedAt": 1794744455286
+    },
+    {
+      "id": "desc_1794744422528_5123d5",
+      "roomId": "C_auditori_248",
+      "roomName": "Госприемка (248)",
+      "currentDescription": "",
+      "suggestedDescription": "454 военное представительство мо рф",
+      "description": "454 военное представительство мо рф",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794744422528,
+      "updatedAt": 1794744422528
+    },
+    {
+      "id": "desc_1794744382404_a09d27",
+      "roomId": "C_auditori_255",
+      "roomName": "Начальник управления кадров (255)",
+      "currentDescription": "",
+      "suggestedDescription": "административно хоз управ",
+      "description": "административно хоз управ",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794744382404,
+      "updatedAt": 1794744382404
+    },
+    {
+      "id": "desc_1794744363947_a83809",
+      "roomId": "C_wc_f2_l2",
+      "roomName": "Туалет",
+      "currentDescription": "",
+      "suggestedDescription": "мцжской",
+      "description": "мцжской",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794744363947,
+      "updatedAt": 1794744363947
+    },
+    {
+      "id": "desc_1794744261248_878d25",
+      "roomId": "C_auditori_249",
+      "roomName": "ОК сотрудников (249)",
+      "currentDescription": "",
+      "suggestedDescription": "отдел кадров",
+      "description": "отдел кадров",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794744261248,
+      "updatedAt": 1794744261248
+    },
+    {
+      "id": "desc_1794743867926_0e4cec",
+      "roomId": "C_spec_153b",
+      "roomName": "ЦМТСО (153б)",
+      "currentDescription": "",
+      "suggestedDescription": "147 управление информатизации",
+      "description": "147 управление информатизации",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794743867926,
+      "updatedAt": 1794743867926
+    },
+    {
+      "id": "desc_1794743776824_d806a6",
+      "roomId": "C_spec_151b",
+      "roomName": "Специализированное АМР (151б)",
+      "currentDescription": "",
+      "suggestedDescription": "151 центр новых информационных технологий",
+      "description": "151 центр новых информационных технологий",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794743776824,
+      "updatedAt": 1794743776824
+    },
+    {
+      "id": "desc_1794743750543_b2061d",
+      "roomId": "C_kafedra_KT",
+      "roomName": "Кафедра КТ (149)",
+      "currentDescription": "",
+      "suggestedDescription": "преподавательская",
+      "description": "преподавательская",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794743750543,
+      "updatedAt": 1794743750543
+    },
+    {
+      "id": "desc_1794743750309_a2f3b6",
+      "roomId": "C_kafedra_KT",
+      "roomName": "Кафедра КТ (149)",
+      "currentDescription": "",
+      "suggestedDescription": "преподавательская",
+      "description": "преподавательская",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794743750309,
+      "updatedAt": 1794743750309
+    },
+    {
+      "id": "desc_1794742989401_8ae312",
+      "roomId": "C_wc_f3_l1",
+      "roomName": "Туалет",
+      "currentDescription": "",
+      "suggestedDescription": "женский",
+      "description": "женский",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794742989401,
+      "updatedAt": 1794742989401
+    },
+    {
+      "id": "desc_1794742945527_2b9901",
+      "roomId": "C_wc_f3_l2",
+      "roomName": "Туалет",
+      "currentDescription": "",
+      "suggestedDescription": "мужской",
+      "description": "мужской",
+      "status": "pending",
+      "authorId": "tg_1252333122",
+      "authorName": "Роман",
+      "createdAt": 1794742945527,
+      "updatedAt": 1794742945527
+    },
     {
       "id": "desc_1794085294286_947614",
       "roomId": "C_buffet_f1_l",
@@ -969,5 +1341,6 @@
       }
     ],
     "updatedAt": 1794601054619
-  }
+  },
+  "chatMessages": []
 }

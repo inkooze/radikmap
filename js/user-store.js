@@ -960,6 +960,52 @@ function sanitizeLocalMarkers(list) {
   return out;
 }
 
+const CHAT_MAX_MESSAGES = 120;
+const CHAT_PIN_TTL_MS = 6 * 60 * 60 * 1000;
+
+function sanitizeChatMessageItem(m) {
+  if (!m || typeof m !== 'object') return null;
+  const text = String(m.text || '').replace(/\r\n/g, '\n').trim().slice(0, 280);
+  if (!text) return null;
+  const createdAt = Number(m.createdAt) || Date.now();
+  const isAnonymous = Boolean(m.isAnonymous);
+  const authorId = isAnonymous ? '' : String(m.authorId || '').trim().slice(0, 80);
+  const rawName = String(m.authorName || '').trim().slice(0, 64);
+  const authorName = isAnonymous ? 'Аноним' : (rawName || 'Студент');
+  const authorTarget = isAnonymous ? '' : String(m.authorTarget || '').trim().slice(0, 80);
+
+  let pin = null;
+  if (m.pin && typeof m.pin === 'object') {
+    const px = Math.round(Number(m.pin.x));
+    const py = Math.round(Number(m.pin.y));
+    const pFloor = Number(m.pin.floor);
+    const expiresAt = Number(m.pin.expiresAt) || (createdAt + CHAT_PIN_TTL_MS);
+    if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pFloor)) {
+      pin = {
+        building: String(m.pin.building || 'C').trim().slice(0, 10) || 'C',
+        floor: pFloor,
+        x: px,
+        y: py,
+        source: m.pin.source === 'gps' ? 'gps' : 'map',
+        label: String(m.pin.label || '').trim().slice(0, 80),
+        expiresAt
+      };
+    }
+  }
+
+  return {
+    id: String(m.id || `chat_${createdAt}_${crypto.randomBytes(4).toString('hex')}`).slice(0, 80),
+    text,
+    isAnonymous,
+    ...(authorId ? { authorId } : {}),
+    ...(authorId ? { ownerHash: m.ownerHash ? String(m.ownerHash).slice(0, 40) : '' } : (m.ownerHash ? { ownerHash: String(m.ownerHash).slice(0, 40) } : {})),
+    authorName,
+    ...(authorTarget ? { authorTarget } : {}),
+    ...(pin ? { pin } : {}),
+    createdAt
+  };
+}
+
 function mergeUserRecords(existing, incoming) {
   if (!existing) return incoming;
   if (!incoming) return existing;
@@ -1046,7 +1092,8 @@ class UserStore {
       mapMarkers: [...DEFAULT_COMMUNITY_MARKERS],
       roomReviews: [],
       descriptionSuggestions: [],
-      gpsConfig: JSON.parse(JSON.stringify(DEFAULT_GPS_CONFIG))
+      gpsConfig: JSON.parse(JSON.stringify(DEFAULT_GPS_CONFIG)),
+      chatMessages: []
     };
     this._saveTimer = null;
     this._cloudPushTimer = null;
@@ -1139,6 +1186,7 @@ class UserStore {
       let cloudRoomReviews = null;
       let cloudDescriptionSuggestions = null;
       let cloudGpsConfig = null;
+      let cloudChatMessages = null;
       let snapshotExists = false;
 
       const resp = await fetch(snapshotUrl, {
@@ -1177,6 +1225,9 @@ class UserStore {
         }
         if (f.gpsConfigJson && f.gpsConfigJson.stringValue) {
           try { cloudGpsConfig = JSON.parse(f.gpsConfigJson.stringValue); } catch (e) {}
+        }
+        if (f.chatMessagesJson && f.chatMessagesJson.stringValue) {
+          try { cloudChatMessages = JSON.parse(f.chatMessagesJson.stringValue); } catch (e) {}
         }
       } else if (resp.status !== 404) {
         const errText = await resp.text().catch(() => '');
@@ -1283,6 +1334,23 @@ class UserStore {
         this.data.gpsConfig = normalizeGpsConfig(cloudGpsConfig);
         changedLocally = true;
       }
+      if (Array.isArray(cloudChatMessages) && cloudChatMessages.length > 0) {
+        const mergedMap = new Map();
+        (Array.isArray(this.data.chatMessages) ? this.data.chatMessages : []).forEach(msg => {
+          const clean = sanitizeChatMessageItem(msg);
+          if (clean) mergedMap.set(clean.id, clean);
+        });
+        cloudChatMessages.forEach(msg => {
+          const clean = sanitizeChatMessageItem(msg);
+          if (clean && !mergedMap.has(clean.id)) {
+            mergedMap.set(clean.id, clean);
+            changedLocally = true;
+          }
+        });
+        this.data.chatMessages = Array.from(mergedMap.values())
+          .sort((a, b) => a.createdAt - b.createdAt)
+          .slice(-CHAT_MAX_MESSAGES);
+      }
 
       this.cleanupExpired();
       if (changedLocally) {
@@ -1339,6 +1407,7 @@ class UserStore {
           roomReviewsJson: { stringValue: JSON.stringify(this.data.roomReviews || []) },
           descriptionSuggestionsJson: { stringValue: JSON.stringify(this.data.descriptionSuggestions || []) },
           gpsConfigJson: { stringValue: JSON.stringify(this.data.gpsConfig || DEFAULT_GPS_CONFIG) },
+          chatMessagesJson: { stringValue: JSON.stringify(this.data.chatMessages || []) },
           updatedAt: { integerValue: String(now) }
         }
       };
@@ -1462,6 +1531,13 @@ class UserStore {
           } else {
             this.data.gpsConfig = normalizeGpsConfig(DEFAULT_GPS_CONFIG);
           }
+          if (Array.isArray(parsed.chatMessages)) {
+            this.data.chatMessages = parsed.chatMessages
+              .map(sanitizeChatMessageItem)
+              .filter(Boolean)
+              .sort((a, b) => a.createdAt - b.createdAt)
+              .slice(-CHAT_MAX_MESSAGES);
+          }
           this._lastMtime = stat.mtimeMs;
         }
       }
@@ -1537,6 +1613,20 @@ class UserStore {
     }
     for (const [token, info] of Object.entries(this.data.authSessions)) {
       if (!info || info.expiresAt < now) delete this.data.authSessions[token];
+    }
+    if (Array.isArray(this.data.chatMessages)) {
+      this.data.chatMessages = this.data.chatMessages
+        .map(m => {
+          if (!m) return null;
+          if (m.pin && Number(m.pin.expiresAt || 0) <= now) {
+            const copy = { ...m };
+            delete copy.pin;
+            return copy;
+          }
+          return m;
+        })
+        .filter(Boolean)
+        .slice(-CHAT_MAX_MESSAGES);
     }
   }
 
@@ -2528,6 +2618,120 @@ class UserStore {
     return Object.values(this.data.users).filter(
       u => u && u.telegramId && u.notificationsEnabled && u.targetName
     );
+  }
+
+  // ================ ГЛОБАЛЬНЫЙ ЧАТ КАМПУСА И РАДАР НАСТРОЕНИЯ ================
+
+  getChatMessages() {
+    this.reloadIfChanged();
+    this.cleanupExpired();
+    const list = Array.isArray(this.data.chatMessages) ? this.data.chatMessages : [];
+    const now = Date.now();
+    return list.map(m => {
+      const hasActivePin = Boolean(m.pin && Number(m.pin.expiresAt || 0) > now);
+      return {
+        id: m.id,
+        text: m.text,
+        isAnonymous: Boolean(m.isAnonymous),
+        authorId: m.isAnonymous ? '' : (m.authorId || ''),
+        authorName: m.isAnonymous ? 'Аноним' : (m.authorName || 'Студент'),
+        authorTarget: m.isAnonymous ? '' : (m.authorTarget || ''),
+        ...(hasActivePin ? { pin: { ...m.pin } } : {}),
+        createdAt: m.createdAt
+      };
+    });
+  }
+
+  addChatMessage(payload = {}) {
+    this.reloadIfChanged();
+    this.cleanupExpired();
+    if (!Array.isArray(this.data.chatMessages)) this.data.chatMessages = [];
+    const now = Date.now();
+    const rawUserId = String(payload.userId || '').trim();
+    const user = rawUserId ? this.data.users[rawUserId] : null;
+    const isAnonymous = payload.isAnonymous !== false;
+
+    let displayAuthorName = 'Аноним';
+    let displayTarget = '';
+    if (!isAnonymous && user && (user.telegramId || user.username)) {
+      displayAuthorName = user.firstName || (user.username ? `@${user.username}` : 'Студент');
+      displayTarget = user.targetName || '';
+    } else if (!isAnonymous && payload.authorName) {
+      displayAuthorName = String(payload.authorName).trim().slice(0, 64) || 'Гость';
+    } else if (!isAnonymous) {
+      displayAuthorName = 'Гость';
+    }
+
+    const ownerHash = rawUserId
+      ? crypto.createHash('sha256').update(`chat_owner_${rawUserId}`).digest('hex').slice(0, 20)
+      : '';
+
+    let pin = null;
+    if (payload.pin && typeof payload.pin === 'object') {
+      const px = Math.round(Number(payload.pin.x));
+      const py = Math.round(Number(payload.pin.y));
+      const pFloor = Number(payload.pin.floor);
+      if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pFloor)) {
+        pin = {
+          building: String(payload.pin.building || 'C').trim().slice(0, 10) || 'C',
+          floor: pFloor,
+          x: px,
+          y: py,
+          source: payload.pin.source === 'gps' ? 'gps' : 'map',
+          label: String(payload.pin.label || '').trim().slice(0, 80),
+          expiresAt: now + CHAT_PIN_TTL_MS
+        };
+      }
+    }
+
+    const clean = sanitizeChatMessageItem({
+      id: `chat_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      text: payload.text,
+      isAnonymous,
+      authorId: isAnonymous ? '' : rawUserId,
+      ownerHash,
+      authorName: displayAuthorName,
+      authorTarget: displayTarget,
+      pin,
+      createdAt: now
+    });
+    if (!clean) throw new Error('Сообщение не может быть пустым');
+
+    this.data.chatMessages.push(clean);
+    if (this.data.chatMessages.length > CHAT_MAX_MESSAGES) {
+      this.data.chatMessages = this.data.chatMessages.slice(-CHAT_MAX_MESSAGES);
+    }
+    this.save(true);
+    return {
+      id: clean.id,
+      text: clean.text,
+      isAnonymous: clean.isAnonymous,
+      authorId: clean.isAnonymous ? '' : (clean.authorId || ''),
+      authorName: clean.authorName,
+      authorTarget: clean.authorTarget || '',
+      ...(clean.pin ? { pin: { ...clean.pin } } : {}),
+      createdAt: clean.createdAt
+    };
+  }
+
+  deleteChatMessage(id, { userId = '', isAdmin = false } = {}) {
+    this.reloadIfChanged();
+    if (!Array.isArray(this.data.chatMessages)) return false;
+    const msgId = String(id || '').trim();
+    if (!msgId) return false;
+    const target = this.data.chatMessages.find(m => m && m.id === msgId);
+    if (!target) return false;
+    const ownerHash = userId
+      ? crypto.createHash('sha256').update(`chat_owner_${userId}`).digest('hex').slice(0, 20)
+      : '';
+    const isOwner = Boolean(
+      (userId && target.authorId && target.authorId === userId) ||
+      (ownerHash && target.ownerHash && target.ownerHash === ownerHash)
+    );
+    if (!isAdmin && !isOwner) return false;
+    this.data.chatMessages = this.data.chatMessages.filter(m => m && m.id !== msgId);
+    this.save(true);
+    return true;
   }
 }
 

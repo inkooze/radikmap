@@ -404,10 +404,18 @@
 
 /* ============ Контекстное поп-ап меню для строк таблиц (⋮ и ПКМ) ============ */
 
+.admin-table,
+.admin-table th,
+.admin-table td,
 .admin-user-row,
 .admin-table-row {
-  cursor: context-menu;
-  user-select: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.admin-user-row,
+.admin-table-row {
+  cursor: auto;
 }
 
 .admin-user-row.context-active,
@@ -440,6 +448,8 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;

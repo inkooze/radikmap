@@ -117,6 +117,10 @@
         </span>
       </button>
       <div class="map-floating-tools" id="map-floating-tools">
+        <button type="button" id="map-chat-btn" class="map-tool-fab hidden" title="Чат кампуса и радар настроения" aria-label="Чат кампуса" aria-hidden="true">
+          <i class="mdi mdi-forum-outline"></i>
+          <span id="map-chat-unread-dot" class="map-chat-unread-dot hidden" aria-hidden="true"></span>
+        </button>
         <button type="button" id="map-layers-btn" class="map-tool-fab" title="Слои карты" aria-label="Слои карты">
           <svg class="map-tool-fab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="12 3.5 3 9 12 14.5 21 9 12 3.5"/>
@@ -148,6 +152,11 @@
         <div class="map-gps-banner-actions">
           <button type="button" id="map-gps-refine-btn" class="map-gps-banner-btn" title="Указать точку на коридоре вручную">Уточнить</button>
         </div>
+      </div>
+
+      <div id="chat-pin-pick-banner" class="chat-pin-pick-banner hidden" role="status">
+        <span>Коснитесь точки на карте, чтобы прикрепить облачко чата</span>
+        <button type="button" id="chat-pin-pick-cancel" class="chat-pin-pick-cancel">Отмена</button>
       </div>
 
       <!-- Панель живой диагностики сигнала GPS и полевой калибровки в 1 клик по аудитории -->
@@ -268,6 +277,18 @@
         </div>
       </div>
 
+      <div class="user-dropdown-section hidden" id="user-chat-bubbles-section">
+        <div class="user-dropdown-label">Отображение на карте</div>
+        <label class="user-layer-switch-row" for="user-chat-bubbles-checkbox">
+          <span class="user-layer-switch-text">
+            <i class="mdi mdi-comment-text-outline" aria-hidden="true"></i>
+            <span>Сообщения чата на карте</span>
+          </span>
+          <input type="checkbox" id="user-chat-bubbles-checkbox" class="user-layer-checkbox">
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+      </div>
+
       <div class="user-dropdown-section">
         <div class="user-dropdown-label">Режим работы</div>
         <div class="user-segmented user-netmode-segmented" role="group" aria-label="Режим работы">
@@ -313,6 +334,48 @@
         </div>
       </div>
       <div class="cheatsheet-modal-body community-modal-body" id="community-modal-body"></div>
+    </div>
+  </div>
+
+  <div id="campus-chat-backdrop" class="cheatsheet-modal-backdrop campus-chat-backdrop hidden" role="dialog" aria-modal="true" aria-label="Чат кампуса">
+    <div class="cheatsheet-modal-card campus-chat-card">
+      <div class="cheatsheet-modal-header">
+        <div class="community-modal-title-group">
+          <div class="cheatsheet-modal-title">Чат кампуса</div>
+          <div class="modal-subtitle" id="campus-chat-sub">Анонимный радар настроения и движа</div>
+        </div>
+        <div class="cheatsheet-modal-header-actions">
+          <button type="button" class="cheatsheet-modal-close" id="campus-chat-close" aria-label="Закрыть чат">✕</button>
+        </div>
+      </div>
+      <div class="campus-chat-messages" id="campus-chat-messages"></div>
+      <form class="campus-chat-composer" id="campus-chat-form" autocomplete="off">
+        <div class="campus-chat-pin-chip hidden" id="campus-chat-pin-chip">
+          <span id="campus-chat-pin-label">Точка на карте</span>
+          <button type="button" id="campus-chat-pin-clear" class="campus-chat-pin-clear" aria-label="Убрать точку">✕</button>
+        </div>
+        <div class="campus-chat-options">
+          <label class="campus-chat-anon-label" for="campus-chat-anon">
+            <input type="checkbox" id="campus-chat-anon" checked>
+            <span class="campus-chat-anon-box" aria-hidden="true"><i class="mdi mdi-check"></i></span>
+            <span>Анонимно</span>
+          </label>
+          <div class="campus-chat-pin-actions">
+            <button type="button" id="campus-chat-pick-map" class="campus-chat-opt-btn" title="Выбрать точку на карте">
+              <i class="mdi mdi-map-marker-plus-outline"></i> На карте
+            </button>
+            <button type="button" id="campus-chat-pick-gps" class="campus-chat-opt-btn" title="Привязать текущее местоположение (GPS)">
+              <i class="mdi mdi-crosshairs-gps"></i> Моё место
+            </button>
+          </div>
+        </div>
+        <div class="campus-chat-input-row">
+          <input type="text" id="campus-chat-input" class="campus-chat-input" maxlength="280" placeholder="Что происходит в корпусе?">
+          <button type="submit" id="campus-chat-send" class="campus-chat-send" aria-label="Отправить">
+            <i class="mdi mdi-send"></i>
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 

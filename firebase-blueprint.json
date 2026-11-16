@@ -25,6 +25,10 @@
           "type": "string",
           "description": "Serialized JSON map of customizable Telegram bot message templates"
         },
+        "chatMessagesJson": {
+          "type": "string",
+          "description": "Serialized JSON array of global campus chat messages and temporary mood pins"
+        },
         "updatedAt": {
           "type": "number",
           "description": "Epoch timestamp in milliseconds of last update"
