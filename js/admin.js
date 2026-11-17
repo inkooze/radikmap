@@ -12,6 +12,8 @@ const state = {
   roomReviews: [],
   descriptionSuggestions: [],
   gpsConfig: {},
+  knowledgeBase: { siteGuide: '', customFacts: [], updatedAt: 0 },
+  kbDirty: false,
   selectedTemplateId: 'start_welcome',
   templateSearch: '',
   cloud: {},
@@ -29,7 +31,11 @@ const state = {
   editingUserId: null,
   editingRoomId: null,
   editingTemplateButtons: [],
-  loadedButtonsTplId: ''
+  editingTemplateButtonMode: 'inline',
+  editingTemplateButtonsPerRow: 1,
+  editingTemplateCustomVars: {},
+  loadedButtonsTplId: '',
+  botConfig: {}
 };
 
 const ROOM_TYPE_LABELS = {
@@ -91,125 +97,271 @@ function formatVariablePreviewMarkdown(escapedVal) {
   return v;
 }
 
+function isPreviewTableSep(line) {
+  const t = String(line || '').trim();
+  if (!t.includes('|') || !t.includes('-')) return false;
+  const cells = t.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  return cells.length > 0 && cells.every(c => /^:?-{2,}:?$/.test(c));
+}
+
+function isPreviewTableRow(line) {
+  const t = String(line || '').trim();
+  return t.startsWith('|') && t.endsWith('|') && t.length >= 3 && (t.match(/\|/g) || []).length >= 2;
+}
+
+function splitPreviewTableCells(line) {
+  return String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+}
+
+function parsePreviewTableAligns(sepLine) {
+  return splitPreviewTableCells(sepLine).map(cell => {
+    if (cell.startsWith(':') && cell.endsWith(':')) return 'center';
+    if (cell.endsWith(':')) return 'right';
+    return 'left';
+  });
+}
+
 /**
- * Клиентский рендерер Markdown -> Telegram HTML для живого превью в админ-панели.
+ * Клиентский рендерер Markdown -> Telegram Rich HTML для живого превью в админ-панели.
  */
 function renderTelegramMarkdownPreview(markdownText, variables = {}) {
   const raw = String(markdownText == null ? '' : markdownText);
   if (!raw) return '<span style="color:var(--text-dim)">Пустой шаблон…</span>';
 
-  const richMarkdownKeys = new Set(['lessonsList', 'roomsList']);
+  const inlineExpandKeys = new Set(['lessonsList', 'roomsList']);
   const varTokens = [];
-  const withVarTokens = raw.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key) => {
+  const expandedRaw = raw.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key) => {
     const val = Object.prototype.hasOwnProperty.call(variables, key)
       ? String(variables[key] == null ? '' : variables[key])
       : `{{${key}}}`;
+    if (inlineExpandKeys.has(key)) {
+      return val;
+    }
     const idx = varTokens.length;
-    const escaped = escapeHtml(val);
-    varTokens.push(richMarkdownKeys.has(key) ? formatVariablePreviewMarkdown(escaped) : escaped);
+    varTokens.push(escapeHtml(val));
     return `ZXVVARTOKEN${idx}VXZ`;
   });
 
-  let text = escapeHtml(withVarTokens);
+  let text = escapeHtml(expandedRaw);
 
   const codeBlocks = [];
-  text = text.replace(/```([\s\S]*?)```/g, (_, code) => {
+  text = text.replace(/```(?:[a-zA-Z0-9_-]*\n)?([\s\S]*?)```/g, (_, code) => {
     const idx = codeBlocks.length;
     codeBlocks.push(`<pre><code>${code.replace(/^\n+|\n+$/g, '')}</code></pre>`);
     return `ZXVCODEBLOCK${idx}VXZ`;
   });
 
-  const inlineCodes = [];
-  text = text.replace(/`([^`\n]+)`/g, (_, code) => {
-    const idx = inlineCodes.length;
-    inlineCodes.push(`<code>${code}</code>`);
-    return `ZXVINLINECODE${idx}VXZ`;
-  });
+  function formatInlinePreview(src) {
+    let s = String(src == null ? '' : src);
+    const localCodes = [];
+    s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = localCodes.length;
+      localCodes.push(`<code>${code}</code>`);
+      return `ZXVINLINECODE${idx}VXZ`;
+    });
 
-  // Сворачиваемые блоки :::collapse Заголовок\nТекст\n:::
-  text = text.replace(/:::collapse(?:\s+([^\n]*))?\n([\s\S]*?):::/g, (_, title, body) => {
-    const cleanBody = String(body || '').replace(/^\n+|\n+$/g, '');
-    const header = title && title.trim() ? `<b>${title.trim()}</b>\n` : '';
-    return `<blockquote expandable class="tg-expandable-quote">${header}${cleanBody}</blockquote>`;
-  });
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|ZXVVARTOKEN\d+VXZ)\)/g, (_, label, url) => {
+      return `<a href="${url}" target="_blank" rel="noopener">${label}</a>`;
+    });
 
-  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
-    return `<a href="${url}" target="_blank" rel="noopener">${label}</a>`;
-  });
+    s = s.replace(/~\{([^}\n]+)\}/g, (_, subText) => `<sub class="tg-sub">${toSubscriptPreview(subText)}</sub>`);
+    s = s.replace(/\^\{([^}\n]+)\}/g, (_, supText) => `<sup class="tg-sup">${toSuperscriptPreview(supText)}</sup>`);
+    s = s.replace(/\[--([^\]\n]+)--\]/g, '<span class="tg-small"><i>$1</i></span>');
+    s = s.replace(/==([^\n=]+)==/g, '<mark class="tg-mark">$1</mark>');
+    s = s.replace(/\|\|([^\n|]+)\|\|/g, '<tg-spoiler title="Наведите курсор, чтобы раскрыть спойлер">$1</tg-spoiler>');
+    s = s.replace(/~~([^\n~]+)~~/g, '<s>$1</s>');
+    s = s.replace(/\*\*([^\n*]+)\*\*/g, '<b>$1</b>');
+    s = s.replace(/__([^\n_]+)__/g, '<u>$1</u>');
+    s = s.replace(/(^|[\s(>«"'—–-])\*([^\n*]+)\*(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<b>$2</b>');
+    s = s.replace(/(^|[\s(>«"'—–-])_([^\n_]+)_(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<i>$2</i>');
 
-  const lines = text.split('\n');
-  const processedLines = [];
-  let quoteBuffer = [];
-  let expandableQuoteBuffer = [];
+    s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
+    s = s.replace(/ZXVINLINECODE(\d+)VXZ/g, (_, idx) => localCodes[Number(idx)] || '');
+    s = s.replace(/ZXVVARTOKEN(\d+)VXZ/g, (_, idx) => varTokens[Number(idx)] || '');
+    return s;
+  }
 
-  const flushQuote = () => {
-    if (quoteBuffer.length > 0) {
-      processedLines.push(`<blockquote>${quoteBuffer.join('\n')}</blockquote>`);
-      quoteBuffer = [];
-    }
-  };
-  const flushExpandableQuote = () => {
-    if (expandableQuoteBuffer.length > 0) {
-      processedLines.push(`<blockquote expandable class="tg-expandable-quote">${expandableQuoteBuffer.join('\n')}</blockquote>`);
-      expandableQuoteBuffer = [];
-    }
-  };
+  function parsePreviewBlocks(lineList) {
+    const blocks = [];
+    let i = 0;
 
-  for (const line of lines) {
-    if (/^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(line)) {
-      flushQuote();
-      expandableQuoteBuffer.push(line.replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, ''));
-    } else if (/^&gt;\s?(.*)$/.test(line)) {
-      flushExpandableQuote();
-      quoteBuffer.push(line.replace(/^&gt;\s?/, ''));
-    } else {
-      flushQuote();
-      flushExpandableQuote();
-      if (/^\s*(?:---|___|\*\*\*)\s*$/.test(line)) {
-        processedLines.push('<span class="tg-hr-line">────────────────────</span>');
-      } else if (/^######\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^######\s+(.+)$/, '<b><i><u>$1</u></i></b>'));
-      } else if (/^#####\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^#####\s+(.+)$/, '<b><i>$1</i></b>'));
-      } else if (/^####\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^####\s+(.+)$/, '<b>$1</b>'));
-      } else if (/^###\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^###\s+(.+)$/, '<span class="tg-h3"><b>$1</b></span>'));
-      } else if (/^##\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^##\s+(.+)$/, '<span class="tg-h2"><b><u>$1</u></b></span>'));
-      } else if (/^#\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^#\s+(.+)$/, '<span class="tg-h1"><b><u>$1</u></b></span>'));
-      } else if (/^\s*[-*•]\s+\[(?:x|X|✓|✔)\]\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^\s*[-*•]\s+\[(?:x|X|✓|✔)\]\s+(.+)$/, '☑️ <s>$1</s>'));
-      } else if (/^\s*[-*•]\s+\[\s?\]\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^\s*[-*•]\s+\[\s?\]\s+(.+)$/, '⬜ $1'));
-      } else if (/^\s*[-*]\s+(.+)$/.test(line)) {
-        processedLines.push(line.replace(/^\s*[-*]\s+(.+)$/, '• $1'));
-      } else {
-        processedLines.push(line);
+    while (i < lineList.length) {
+      const line = lineList[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+
+      if (/^ZXVCODEBLOCK\d+VXZ$/.test(trimmed)) {
+        const matchIdx = trimmed.match(/^ZXVCODEBLOCK(\d+)VXZ$/)[1];
+        blocks.push(codeBlocks[Number(matchIdx)] || '');
+        i++;
+        continue;
+      }
+
+      if (/^\s*(?:---|___|\*\*\*+)\s*$/.test(line)) {
+        blocks.push('<hr class="tg-rich-hr">');
+        i++;
+        continue;
+      }
+
+      const collapseMatch = line.match(/^:::collapse(?:\s+(open))?(?:\s+(.+))?$/i);
+      if (collapseMatch) {
+        const isOpen = Boolean(collapseMatch[1]);
+        const summaryTitle = formatInlinePreview((collapseMatch[2] || 'Подробнее').trim());
+        const innerLines = [];
+        i++;
+        while (i < lineList.length && !/^:::\s*$/.test(lineList[i])) {
+          innerLines.push(lineList[i]);
+          i++;
+        }
+        if (i < lineList.length && /^:::\s*$/.test(lineList[i])) i++;
+        blocks.push(`<details class="tg-rich-details"${isOpen ? ' open' : ''}><summary>${summaryTitle}</summary>${parsePreviewBlocks(innerLines)}</details>`);
+        continue;
+      }
+
+      const hMatch = line.match(/^(#{1,6})\s+(.+)$/);
+      if (hMatch) {
+        const lvl = hMatch[1].length;
+        const inner = formatInlinePreview(hMatch[2].trim());
+        if (lvl === 1) blocks.push(`<div class="tg-h1"><b>${inner}</b></div>`);
+        else if (lvl === 2) blocks.push(`<div class="tg-h2"><b>${inner}</b></div>`);
+        else if (lvl === 3) blocks.push(`<div class="tg-h3"><b>${inner}</b></div>`);
+        else blocks.push(`<div><b>${inner}</b></div>`);
+        i++;
+        continue;
+      }
+
+      const footerMatch = trimmed.match(/^\[--([\s\S]+)--\]$/);
+      if (footerMatch && !trimmed.slice(3, -3).includes('[--')) {
+        blocks.push(`<span class="tg-rich-footer">${formatInlinePreview(footerMatch[1].trim())}</span>`);
+        i++;
+        continue;
+      }
+
+      if (isPreviewTableRow(line) && i + 1 < lineList.length && isPreviewTableSep(lineList[i + 1])) {
+        const headers = splitPreviewTableCells(line);
+        const aligns = parsePreviewTableAligns(lineList[i + 1]);
+        i += 2;
+        const trs = [
+          '<tr>' + headers.map((h, ci) => `<th style="text-align:${aligns[ci] || 'left'}">${formatInlinePreview(h)}</th>`).join('') + '</tr>'
+        ];
+        while (i < lineList.length && isPreviewTableRow(lineList[i])) {
+          const cells = splitPreviewTableCells(lineList[i]);
+          trs.push(
+            '<tr>' + headers.map((_, ci) => `<td style="text-align:${aligns[ci] || 'left'}">${formatInlinePreview(cells[ci] || '')}</td>`).join('') + '</tr>'
+          );
+          i++;
+        }
+        blocks.push(`<table class="tg-rich-table">${trs.join('')}</table>`);
+        continue;
+      }
+
+      if (/^&gt;&gt;&gt;\s?(.*)$/.test(line)) {
+        const qLines = [];
+        while (i < lineList.length && /^&gt;&gt;&gt;\s?(.*)$/.test(lineList[i])) {
+          qLines.push(formatInlinePreview(lineList[i].replace(/^&gt;&gt;&gt;\s?/, '')));
+          i++;
+        }
+        blocks.push(`<aside class="tg-rich-aside">${qLines.join('<br>')}</aside>`);
+        continue;
+      }
+
+      if (/^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(line)) {
+        const qLines = [];
+        while (i < lineList.length && /^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(lineList[i])) {
+          const inner = lineList[i].replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, '').replace(/^[-*]\s+/, '• ');
+          qLines.push(formatInlinePreview(inner));
+          i++;
+        }
+        blocks.push(`<blockquote expandable class="tg-expandable-quote">${qLines.join('<br>')}</blockquote>`);
+        continue;
+      }
+
+      if (/^&gt;\s?(.*)$/.test(line)) {
+        const qLines = [];
+        while (i < lineList.length && /^&gt;\s?(.*)$/.test(lineList[i])) {
+          const inner = lineList[i].replace(/^&gt;\s?/, '').replace(/^[-*]\s+/, '• ');
+          qLines.push(formatInlinePreview(inner));
+          i++;
+        }
+        blocks.push(`<blockquote>${qLines.join('<br>')}</blockquote>`);
+        continue;
+      }
+
+      if (/^\s*(?:[-*•]\s+)?\[\s*(?:[xXхХ✓✔]|\s*)\s*\]\s+/.test(line)) {
+        const items = [];
+        while (i < lineList.length && /^\s*(?:[-*•]\s+)?\[\s*(?:[xXхХ✓✔]|\s*)\s*\]\s+/.test(lineList[i])) {
+          const checkedMatch = lineList[i].match(/^\s*(?:[-*•]\s+)?\[\s*([xXхХ✓✔])\s*\]\s+(.+)$/);
+          if (checkedMatch) {
+            items.push(`<li>☑️ <s>${formatInlinePreview(checkedMatch[2])}</s></li>`);
+          } else {
+            const uncheckedMatch = lineList[i].match(/^\s*(?:[-*•]\s+)?\[\s*\]\s+(.+)$/);
+            items.push(`<li>⬜ ${formatInlinePreview(uncheckedMatch ? uncheckedMatch[1] : lineList[i])}</li>`);
+          }
+          i++;
+        }
+        blocks.push(`<ul class="tg-rich-list" style="list-style:none;padding-left:4px">${items.join('')}</ul>`);
+        continue;
+      }
+
+      if (/^\s*[-*•]\s+/.test(line)) {
+        const items = [];
+        while (i < lineList.length && /^\s*[-*•]\s+/.test(lineList[i])) {
+          items.push(`<li>${formatInlinePreview(lineList[i].replace(/^\s*[-*•]\s+/, ''))}</li>`);
+          i++;
+        }
+        blocks.push(`<ul class="tg-rich-list">${items.join('')}</ul>`);
+        continue;
+      }
+
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items = [];
+        while (i < lineList.length && /^\s*\d+\.\s+/.test(lineList[i])) {
+          items.push(`<li>${formatInlinePreview(lineList[i].replace(/^\s*\d+\.\s+/, ''))}</li>`);
+          i++;
+        }
+        blocks.push(`<ol class="tg-rich-list">${items.join('')}</ol>`);
+        continue;
+      }
+
+      const pLines = [];
+      while (i < lineList.length) {
+        const cur = lineList[i];
+        const curTrim = cur.trim();
+        if (!curTrim) break;
+        if (
+          /^ZXVCODEBLOCK\d+VXZ$/.test(curTrim) ||
+          /^\s*(?:---|___|\*\*\*+)\s*$/.test(cur) ||
+          /^:::collapse/i.test(cur) ||
+          /^(#{1,6})\s+/.test(cur) ||
+          /^\[--([\s\S]+)--\]$/.test(curTrim) ||
+          (isPreviewTableRow(cur) && i + 1 < lineList.length && isPreviewTableSep(lineList[i + 1])) ||
+          /^&gt;/.test(cur) ||
+          /^(?:\*\*&gt;|&gt;&gt;)/.test(cur) ||
+          /^\s*(?:[-*•]\s+)?\[\s*(?:[xXхХ✓✔]|\s*)\s*\]\s+/.test(cur) ||
+          /^\s*[-*•]\s+/.test(cur) ||
+          /^\s*\d+\.\s+/.test(cur)
+        ) {
+          break;
+        }
+        pLines.push(formatInlinePreview(cur));
+        i++;
+      }
+      if (pLines.length > 0) {
+        blocks.push(`<div style="margin:3px 0">${pLines.join('<br>')}</div>`);
       }
     }
+
+    return blocks.join('');
   }
-  flushQuote();
-  flushExpandableQuote();
-  text = processedLines.join('\n');
 
-  text = text.replace(/~\{([^}\n]+)\}/g, (_, subText) => `<sub class="tg-sub">${toSubscriptPreview(subText)}</sub>`);
-  text = text.replace(/\^\{([^}\n]+)\}/g, (_, supText) => `<sup class="tg-sup">${toSuperscriptPreview(supText)}</sup>`);
-  text = text.replace(/\[--([^\]\n]+)--\]/g, '<span class="tg-small"><i>$1</i></span>');
-  text = text.replace(/==([^\n=]+)==/g, '<mark class="tg-mark"><b><u>$1</u></b></mark>');
-  text = text.replace(/\|\|([^\n|]+)\|\|/g, '<tg-spoiler title="Наведите курсор, чтобы раскрыть спойлер">$1</tg-spoiler>');
-  text = text.replace(/~~([^\n~]+)~~/g, '<s>$1</s>');
-  text = text.replace(/\*\*([^\n*]+)\*\*/g, '<b>$1</b>');
-  text = text.replace(/__([^\n_]+)__/g, '<u>$1</u>');
-  text = text.replace(/(^|[\s(>«"'—–-])\*([^\n*]+)\*(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<b>$2</b>');
-  text = text.replace(/(^|[\s(>«"'—–-])_([^\n_]+)_(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<i>$2</i>');
-
-  text = text.replace(/ZXVINLINECODE(\d+)VXZ/g, (_, idx) => inlineCodes[Number(idx)] || '');
-  text = text.replace(/ZXVCODEBLOCK(\d+)VXZ/g, (_, idx) => codeBlocks[Number(idx)] || '');
-  text = text.replace(/ZXVVARTOKEN(\d+)VXZ/g, (_, idx) => varTokens[Number(idx)] || '');
-
-  return text;
+  let out = parsePreviewBlocks(text.split('\n'));
+  out = out.replace(/ZXVVARTOKEN(\d+)VXZ/g, (_, idx) => varTokens[Number(idx)] || '');
+  out = out.replace(/ZXVCODEBLOCK(\d+)VXZ/g, (_, idx) => codeBlocks[Number(idx)] || '');
+  return out || '<span style="color:var(--text-dim)">Пустой шаблон…</span>';
 }
 
 function insertAtTextareaCursor(textarea, textToInsert) {
@@ -350,6 +502,29 @@ function applyMarkdownActionToTextarea(textarea, action) {
       const innerText = selected || 'Скрытые подробности блока…';
       const needNL = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
       const replacement = `${needNL}:::collapse Подробнее\n${innerText}\n:::`;
+      textarea.value = before + replacement + after;
+      textarea.focus();
+      textarea.setSelectionRange(start + needNL.length, start + replacement.length);
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    case 'collapseopen': {
+      const innerText = selected || 'Раскрытый по умолчанию блок…';
+      const needNL = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+      const replacement = `${needNL}:::collapse open Секция\n${innerText}\n:::`;
+      textarea.value = before + replacement + after;
+      textarea.focus();
+      textarea.setSelectionRange(start + needNL.length, start + replacement.length);
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    case 'table': {
+      const needNL = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+      const replacement =
+        `${needNL}| Параметр | Значение |\n` +
+        `| :--- | :--- |\n` +
+        `| Пункт 1 | *Значение 1* |\n` +
+        `| Пункт 2 | \`Значение 2\` |\n`;
       textarea.value = before + replacement + after;
       textarea.focus();
       textarea.setSelectionRange(start + needNL.length, start + replacement.length);
@@ -577,10 +752,19 @@ async function loadAllAdminData() {
     state.authCodes = Array.isArray(overview.authCodes) ? overview.authCodes : [];
     state.authSessions = Array.isArray(overview.authSessions) ? overview.authSessions : [];
     state.botTemplates = Array.isArray(overview.botTemplates) ? overview.botTemplates : [];
+    state.botConfig = (overview.botConfig && typeof overview.botConfig === 'object') ? overview.botConfig : {};
     state.mapMarkers = Array.isArray(overview.mapMarkers) ? overview.mapMarkers : [];
     state.roomReviews = Array.isArray(overview.roomReviews) ? overview.roomReviews : [];
     state.descriptionSuggestions = Array.isArray(overview.descriptionSuggestions) ? overview.descriptionSuggestions : [];
     state.gpsConfig = overview.gpsConfig || {};
+    state.knowledgeBase = (overview.knowledgeBase && typeof overview.knowledgeBase === 'object')
+      ? {
+          siteGuide: String(overview.knowledgeBase.siteGuide || ''),
+          customFacts: Array.isArray(overview.knowledgeBase.customFacts) ? overview.knowledgeBase.customFacts.map(f => ({ ...f })) : [],
+          updatedAt: Number(overview.knowledgeBase.updatedAt) || 0
+        }
+      : { siteGuide: '', customFacts: [], updatedAt: 0 };
+    state.kbDirty = false;
     state.cloud = overview.cloud || {};
     state.bot = overview.bot || {};
     state.cache = overview.cache || {};
@@ -1035,7 +1219,53 @@ function renderBotTab() {
     if (currentVal) sel.value = currentVal;
   }
 
+  const cfg = state.botConfig || {};
+  const webUrlInp = document.getElementById('bot-cfg-webapp-url');
+  const pageSizeInp = document.getElementById('bot-cfg-free-page-size');
+  const testTgInp = document.getElementById('bot-cfg-test-tgid');
+  const mergeSubInp = document.getElementById('bot-cfg-merge-subgroups');
+  const showBreakInp = document.getElementById('bot-cfg-show-break');
+  const openDaysInp = document.getElementById('bot-cfg-open-all-days');
+
+  if (webUrlInp) webUrlInp.value = String(cfg.webappUrl || 'https://radikmap.ai.studio/');
+  if (pageSizeInp) pageSizeInp.value = String(cfg.freePageSize || 10);
+  if (testTgInp) testTgInp.value = String(cfg.testRecipientTgId || 1252333122);
+  if (mergeSubInp) mergeSubInp.checked = cfg.scheduleMergeSubgroups !== false;
+  if (showBreakInp) showBreakInp.checked = cfg.scheduleShowBreak !== false;
+  if (openDaysInp) openDaysInp.checked = Boolean(cfg.scheduleOpenAllDays);
+
   renderBotTemplateStudio();
+  renderKnowledgeBaseEditor();
+}
+
+function renderKnowledgeBaseEditor() {
+  const guideEl = document.getElementById('kb-site-guide');
+  const listEl = document.getElementById('kb-facts-list');
+  const statusEl = document.getElementById('kb-save-status');
+  if (guideEl && !state.kbDirty) {
+    guideEl.value = state.knowledgeBase.siteGuide || '';
+  }
+  if (statusEl) {
+    if (state.knowledgeBase.updatedAt) {
+      const dt = new Date(state.knowledgeBase.updatedAt);
+      statusEl.textContent = `Обновлено: ${dt.toLocaleString('ru-RU')}`;
+    } else {
+      statusEl.textContent = '';
+    }
+  }
+  if (!listEl) return;
+  const facts = Array.isArray(state.knowledgeBase.customFacts) ? state.knowledgeBase.customFacts : [];
+  if (facts.length === 0) {
+    listEl.innerHTML = `<div class="admin-kb-empty">Дополнительных фактов пока нет — нажмите «+ Добавить факт», чтобы обучить ИИ'шку деталям о корпусе, графиках и сервисах.</div>`;
+    return;
+  }
+  listEl.innerHTML = facts.map((fact, idx) => `
+    <div class="admin-kb-fact-row" data-fact-idx="${idx}">
+      <input type="text" class="admin-input kb-fact-title" data-fact-idx="${idx}" placeholder="Тема / ключевое слово (напр. Столовая)" value="${escapeHtml(fact.title || '')}">
+      <textarea class="admin-textarea kb-fact-content" data-fact-idx="${idx}" rows="2" placeholder="Точный факт или ответ…">${escapeHtml(fact.answer ?? fact.content ?? '')}</textarea>
+      <button type="button" class="btn-secondary btn-sm btn-kb-remove-fact" data-fact-idx="${idx}" title="Удалить факт">✕</button>
+    </div>
+  `).join('');
 }
 
 function renderBotTemplateStudio() {
@@ -1124,11 +1354,12 @@ function renderSelectedTemplateEditor() {
     senderEl.textContent = state.bot.username ? `Карта РГРТУ (@${state.bot.username})` : 'Карта РГРТУ · Бот';
   }
 
+  const baseWebUrl = String((state.botConfig && state.botConfig.webappUrl) || 'https://radikmap.ai.studio/').replace(/\/?$/, '/');
   if (varsEl) {
     const vars = Array.isArray(tpl.variables) ? tpl.variables : [];
     const extraVars = [
-      { key: 'webappUrl', label: 'Ссылка на Карту', sample: 'https://ais-pre-irnfdqzemrx7nu7xzzdevi-814881682897.us-east1.run.app/' },
-      { key: 'scheduleUrl', label: 'Ссылка на Расписание', sample: 'https://ais-pre-irnfdqzemrx7nu7xzzdevi-814881682897.us-east1.run.app/?view=schedule' }
+      { key: 'webappUrl', label: 'Ссылка на Карту', sample: baseWebUrl },
+      { key: 'scheduleUrl', label: 'Ссылка на Расписание', sample: `${baseWebUrl}?view=schedule` }
     ];
     const allVars = [...vars];
     for (const ev of extraVars) {
@@ -1162,13 +1393,65 @@ function renderSelectedTemplateEditor() {
     state.editingTemplateButtons = sourceButtons.map(b => ({
       text: String(b.text || ''),
       type: String(b.type || 'callback'),
+      style: String(b.style || ''),
       value: String(b.value || '')
     }));
+    state.editingTemplateButtonMode = (tpl.buttonMode === 'embedded' || tpl.buttonMode === 'none') ? tpl.buttonMode : 'inline';
+    state.editingTemplateButtonsPerRow = Number(tpl.buttonsPerRow) === 2 ? 2 : 1;
+    state.editingTemplateCustomVars = (tpl.customVars && typeof tpl.customVars === 'object') ? { ...tpl.customVars } : {};
     state.loadedButtonsTplId = tpl.id;
   }
 
+  const btnModeSel = document.getElementById('bot-tpl-button-mode');
+  const btnRowSel = document.getElementById('bot-tpl-buttons-per-row');
+  if (btnModeSel) btnModeSel.value = state.editingTemplateButtonMode || 'inline';
+  if (btnRowSel) btnRowSel.value = String(state.editingTemplateButtonsPerRow || 1);
+
+  renderTemplateCustomVarsEditor(tpl);
   renderTemplateButtonsEditor();
   updateLiveTemplatePreview();
+}
+
+function renderTemplateCustomVarsEditor(tpl) {
+  const wrapEl = document.getElementById('bot-tpl-vars-editor-wrap');
+  const listEl = document.getElementById('bot-tpl-custom-vars-list');
+  if (!wrapEl || !listEl || !tpl) return;
+
+  const vars = Array.isArray(tpl.variables) ? tpl.variables : [];
+  if (vars.length === 0) {
+    wrapEl.style.display = 'none';
+    return;
+  }
+  wrapEl.style.display = '';
+
+  listEl.innerHTML = vars.map(v => {
+    const customVal = state.editingTemplateCustomVars && state.editingTemplateCustomVars[v.key] !== undefined
+      ? state.editingTemplateCustomVars[v.key]
+      : '';
+    return `
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <label style="font-size:11px;color:var(--text-muted);display:flex;align-items:center;justify-content:space-between;gap:4px">
+          <span><code>{{${escapeHtml(v.key)}}}</code> · ${escapeHtml(v.label || v.key)}</span>
+        </label>
+        <input type="text" class="admin-input tpl-custom-var-input" data-var-key="${escapeHtml(v.key)}"
+          value="${escapeHtml(customVal)}" placeholder="${escapeHtml(String(v.sample || '').replace(/\n+/g, ' ').slice(0, 65))}">
+      </div>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('.tpl-custom-var-input').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const k = inp.dataset.varKey;
+      if (!k) return;
+      if (!state.editingTemplateCustomVars) state.editingTemplateCustomVars = {};
+      if (inp.value.trim()) {
+        state.editingTemplateCustomVars[k] = inp.value;
+      } else {
+        delete state.editingTemplateCustomVars[k];
+      }
+      updateLiveTemplatePreview();
+    });
+  });
 }
 
 function renderTemplateButtonsEditor() {
@@ -1177,20 +1460,27 @@ function renderTemplateButtonsEditor() {
 
   const buttons = Array.isArray(state.editingTemplateButtons) ? state.editingTemplateButtons : [];
   if (buttons.length === 0) {
-    listEl.innerHTML = `<div class="admin-tpl-buttons-empty">У этого шаблона сейчас нет прикреплённых кнопок. Нажмите «Добавить кнопку», чтобы прикрепить WebApp, ссылку или команду.</div>`;
+    listEl.innerHTML = `<div class="admin-tpl-buttons-empty">У этого шаблона сейчас нет прикреплённых кнопок. Нажмите «Добавить кнопку», чтобы прикрепить WebApp, ссылку, копирование или команду.</div>`;
     return;
   }
 
   listEl.innerHTML = buttons.map((btn, idx) => `
     <div class="admin-tpl-button-row" data-btn-idx="${idx}">
-      <input type="text" class="admin-input tpl-btn-text-input" data-btn-idx="${idx}" value="${escapeHtml(btn.text)}" placeholder="Текст на кнопке (напр. 🗺 Карта)">
+      <input type="text" class="admin-input tpl-btn-text-input" data-btn-idx="${idx}" value="${escapeHtml(btn.text)}" placeholder="Текст (напр. 🗺 Карта)">
       <select class="admin-select tpl-btn-type-select" data-btn-idx="${idx}">
-        <option value="webapp" ${btn.type === 'webapp' ? 'selected' : ''}>WebApp (мини-приложение)</option>
-        <option value="url" ${btn.type === 'url' ? 'selected' : ''}>URL (внешняя ссылка)</option>
-        <option value="callback" ${btn.type === 'callback' ? 'selected' : ''}>Callback (команда боту)</option>
-        <option value="reply" ${btn.type === 'reply' ? 'selected' : ''}>Reply (нижняя кнопка)</option>
+        <option value="webapp" ${btn.type === 'webapp' ? 'selected' : ''}>WebApp (мини-прил.)</option>
+        <option value="url" ${btn.type === 'url' ? 'selected' : ''}>URL (ссылка)</option>
+        <option value="callback" ${btn.type === 'callback' ? 'selected' : ''}>Callback (команда)</option>
+        <option value="copy_text" ${btn.type === 'copy_text' ? 'selected' : ''}>Copy Text (копировать)</option>
+        <option value="reply" ${btn.type === 'reply' ? 'selected' : ''}>Reply (нижняя)</option>
       </select>
-      <input type="text" class="admin-input tpl-btn-val-input tabular-nums" data-btn-idx="${idx}" value="${escapeHtml(btn.value)}" placeholder="URL или callback (напр. {{webappUrl}} или my_profile)">
+      <select class="admin-select tpl-btn-style-select" data-btn-idx="${idx}" title="Цвет кнопки (Telegram Bot API 10.x)">
+        <option value="" ${!btn.style ? 'selected' : ''}>Стиль: Обычный</option>
+        <option value="primary" ${btn.style === 'primary' ? 'selected' : ''}>Primary (синяя)</option>
+        <option value="success" ${btn.style === 'success' ? 'selected' : ''}>Success (зелёная)</option>
+        <option value="danger" ${btn.style === 'danger' ? 'selected' : ''}>Danger (красная)</option>
+      </select>
+      <input type="text" class="admin-input tpl-btn-val-input tabular-nums" data-btn-idx="${idx}" value="${escapeHtml(btn.value)}" placeholder="URL, {{code}} или callback">
       <button type="button" class="admin-icon-btn danger tpl-btn-remove" data-btn-idx="${idx}" title="Удалить кнопку">
         <i class="mdi mdi-delete-outline"></i>
       </button>
@@ -1212,6 +1502,16 @@ function renderTemplateButtonsEditor() {
       const idx = Number(sel.dataset.btnIdx);
       if (state.editingTemplateButtons[idx]) {
         state.editingTemplateButtons[idx].type = sel.value;
+        updateLiveTemplatePreview();
+      }
+    });
+  });
+
+  listEl.querySelectorAll('.tpl-btn-style-select').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const idx = Number(sel.dataset.btnIdx);
+      if (state.editingTemplateButtons[idx]) {
+        state.editingTemplateButtons[idx].style = sel.value;
         updateLiveTemplatePreview();
       }
     });
@@ -1245,32 +1545,55 @@ function updateLiveTemplatePreview() {
   const previewBtns = document.getElementById('bot-tpl-preview-buttons');
   if (!tpl || !textarea || !previewBody) return;
 
+  const baseWebUrl = String((state.botConfig && state.botConfig.webappUrl) || 'https://radikmap.ai.studio/').replace(/\/?$/, '/');
   const sampleVars = {
-    webappUrl: 'https://ais-pre-irnfdqzemrx7nu7xzzdevi-814881682897.us-east1.run.app/',
-    scheduleUrl: 'https://ais-pre-irnfdqzemrx7nu7xzzdevi-814881682897.us-east1.run.app/?view=schedule',
-    roomUrl: 'https://ais-pre-irnfdqzemrx7nu7xzzdevi-814881682897.us-east1.run.app/?room=322'
+    webappUrl: baseWebUrl,
+    scheduleUrl: `${baseWebUrl}?view=schedule`,
+    roomUrl: `${baseWebUrl}?room=322`,
+    name: 'Роман',
+    username: 'r0mchik22',
+    role: 'Студент',
+    target: '546М',
+    notifStatus: 'Включены ✅'
   };
   for (const v of (tpl.variables || [])) {
     sampleVars[v.key] = v.sample || '';
+  }
+  if (state.editingTemplateCustomVars && typeof state.editingTemplateCustomVars === 'object') {
+    for (const [k, val] of Object.entries(state.editingTemplateCustomVars)) {
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        sampleVars[k] = String(val);
+      }
+    }
   }
 
   previewBody.innerHTML = renderTelegramMarkdownPreview(textarea.value, sampleVars);
 
   if (previewTime) {
     const now = new Date();
-    const statusNote = tpl.enabled === false ? ' · ОТКЛЮЧЁН' : ' · HTML/Markdown';
+    const statusNote = tpl.enabled === false ? ' · ОТКЛЮЧЁН' : ' · Rich Message';
     previewTime.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}${statusNote}`;
   }
 
   if (previewBtns) {
+    const btnMode = state.editingTemplateButtonMode || 'inline';
+    const perRow = Number(state.editingTemplateButtonsPerRow) === 2 ? 2 : 1;
     const buttons = (state.editingTemplateButtons || []).filter(b => b && String(b.text || '').trim());
-    if (buttons.length === 0) {
+    if (buttons.length === 0 || btnMode === 'none') {
       previewBtns.innerHTML = '';
+      previewBtns.style.gridTemplateColumns = '';
     } else {
+      previewBtns.style.display = 'grid';
+      previewBtns.style.gridTemplateColumns = perRow === 2 ? 'repeat(2, minmax(0, 1fr))' : '1fr';
+      previewBtns.style.gap = '6px';
       previewBtns.innerHTML = buttons.map(b => {
         const label = String(b.text || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, k) => sampleVars[k] || `{{${k}}}`);
-        const badgeIcon = b.type === 'webapp' ? '🌐' : (b.type === 'url' ? '↗' : (b.type === 'reply' ? '⌨' : '⚡'));
-        return `<div class="admin-tg-preview-btn ${b.type === 'reply' ? 'is-reply' : 'is-inline'}" title="${escapeHtml(b.type)}: ${escapeHtml(b.value)}"><span>${escapeHtml(label)}</span><small>${badgeIcon}</small></div>`;
+        const badgeIcon = b.type === 'webapp' ? '🌐'
+          : (b.type === 'url' ? '↗'
+            : (b.type === 'copy_text' ? '📋'
+              : (b.type === 'reply' ? '⌨' : '⚡')));
+        const styleClass = (b.style === 'primary' || b.style === 'success' || b.style === 'danger') ? ` is-${b.style}` : '';
+        return `<div class="admin-tg-preview-btn ${b.type === 'reply' ? 'is-reply' : 'is-inline'}${styleClass}" title="${escapeHtml(b.type)}: ${escapeHtml(b.value)}"><span>${escapeHtml(label)}</span><small>${badgeIcon}</small></div>`;
       }).join('');
     }
   }
@@ -1822,12 +2145,32 @@ function setupEventHandlers() {
     closeUserContextMenu();
   }, { passive: true });
 
+  // Режим отображения кнопок и количество в ряду
+  document.getElementById('bot-tpl-button-mode')?.addEventListener('change', (e) => {
+    state.editingTemplateButtonMode = e.target.value || 'inline';
+    updateLiveTemplatePreview();
+  });
+
+  document.getElementById('bot-tpl-buttons-per-row')?.addEventListener('change', (e) => {
+    state.editingTemplateButtonsPerRow = Number(e.target.value) === 2 ? 2 : 1;
+    updateLiveTemplatePreview();
+  });
+
+  document.getElementById('btn-bot-tpl-clear-custom-vars')?.addEventListener('click', () => {
+    state.editingTemplateCustomVars = {};
+    const tpl = getSelectedTemplateObject();
+    if (tpl) renderTemplateCustomVarsEditor(tpl);
+    updateLiveTemplatePreview();
+    showToast('Тестовые переменные возвращены к стандартным примерам');
+  });
+
   // Добавление кнопки к шаблону
   document.getElementById('btn-bot-tpl-add-button')?.addEventListener('click', () => {
     if (!Array.isArray(state.editingTemplateButtons)) state.editingTemplateButtons = [];
     state.editingTemplateButtons.push({
       text: '🗺 Открыть карту',
       type: 'webapp',
+      style: '',
       value: '{{webappUrl}}'
     });
     renderTemplateButtonsEditor();
@@ -1856,6 +2199,34 @@ function setupEventHandlers() {
     }
   });
 
+  // Мгновенная отправка теста редактируемого шаблона Роману (tg_1252333122)
+  document.getElementById('btn-bot-tpl-test-roman')?.addEventListener('click', async () => {
+    const tpl = getSelectedTemplateObject();
+    const textarea = document.getElementById('bot-tpl-textarea');
+    if (!tpl || !textarea) return;
+    const customTgId = Number(document.getElementById('bot-cfg-test-tgid')?.value) || Number(state.botConfig?.testRecipientTgId) || 1252333122;
+    try {
+      showToast(`Отправляю тест шаблона «${tpl.title}» Роману…`);
+      const res = await adminFetch('/api/admin/bot/templates', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'test-send',
+          templateId: tpl.id,
+          userId: 'tg_1252333122',
+          telegramId: customTgId,
+          text: textarea.value,
+          buttons: state.editingTemplateButtons,
+          buttonMode: state.editingTemplateButtonMode,
+          buttonsPerRow: state.editingTemplateButtonsPerRow,
+          customVars: state.editingTemplateCustomVars
+        })
+      });
+      showToast(`Тест шаблона «${tpl.title}» доставлен в Telegram (${res.recipientName || 'Роман'})!`);
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+
   document.getElementById('btn-bot-tpl-save')?.addEventListener('click', async () => {
     const tpl = getSelectedTemplateObject();
     const textarea = document.getElementById('bot-tpl-textarea');
@@ -1869,7 +2240,10 @@ function setupEventHandlers() {
           templateId: tpl.id,
           text: textarea.value,
           enabled: enabledToggle ? enabledToggle.checked : true,
-          buttons: state.editingTemplateButtons
+          buttons: state.editingTemplateButtons,
+          buttonMode: state.editingTemplateButtonMode,
+          buttonsPerRow: state.editingTemplateButtonsPerRow,
+          customVars: state.editingTemplateCustomVars
         })
       });
       state.botTemplates = Array.isArray(res.botTemplates) ? res.botTemplates : state.botTemplates;
@@ -1898,7 +2272,56 @@ function setupEventHandlers() {
       if (textarea) textarea.dataset.loadedTplId = '';
       state.loadedButtonsTplId = '';
       renderBotTab();
-      showToast(`Шаблон «${tpl.title}» сброшен`);
+      showToast(`Шаблон «${tpl.title}» сброшен к стандарту`);
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+
+  document.getElementById('btn-bot-tpl-reset-all')?.addEventListener('click', async () => {
+    const textarea = document.getElementById('bot-tpl-textarea');
+    try {
+      const res = await adminFetch('/api/admin/bot/templates', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'reset-all' })
+      });
+      state.botTemplates = Array.isArray(res.botTemplates) ? res.botTemplates : state.botTemplates;
+      if (textarea) textarea.dataset.loadedTplId = '';
+      state.loadedButtonsTplId = '';
+      renderBotTab();
+      showToast('Все шаблоны обновлены до актуального стандарта Rich Messages');
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+
+  // Сохранение глобальных настроек Telegram-бота
+  document.getElementById('btn-bot-cfg-save')?.addEventListener('click', async () => {
+    const webappUrl = document.getElementById('bot-cfg-webapp-url')?.value.trim() || 'https://radikmap.ai.studio/';
+    const freePageSize = Number(document.getElementById('bot-cfg-free-page-size')?.value) || 10;
+    const testRecipientTgId = Number(document.getElementById('bot-cfg-test-tgid')?.value) || 1252333122;
+    const scheduleMergeSubgroups = Boolean(document.getElementById('bot-cfg-merge-subgroups')?.checked);
+    const scheduleShowBreak = Boolean(document.getElementById('bot-cfg-show-break')?.checked);
+    const scheduleOpenAllDays = Boolean(document.getElementById('bot-cfg-open-all-days')?.checked);
+    try {
+      const res = await adminFetch('/api/admin/bot/templates', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'save-config',
+          botConfig: {
+            webappUrl,
+            freePageSize,
+            testRecipientTgId,
+            scheduleMergeSubgroups,
+            scheduleShowBreak,
+            scheduleOpenAllDays
+          }
+        })
+      });
+      if (res.botConfig) state.botConfig = res.botConfig;
+      if (Array.isArray(res.botTemplates)) state.botTemplates = res.botTemplates;
+      renderBotTab();
+      showToast('Глобальные настройки Telegram-бота сохранены');
     } catch (e) {
       showToast(e.message);
     }
@@ -1968,6 +2391,83 @@ function setupEventHandlers() {
       }
     } catch (e) {
       showToast(e.message);
+    }
+  });
+
+  // База знаний и инструкция ИИ'шки
+  document.getElementById('kb-site-guide')?.addEventListener('input', (e) => {
+    state.kbDirty = true;
+    state.knowledgeBase.siteGuide = e.target.value;
+  });
+
+  document.getElementById('btn-kb-add-fact')?.addEventListener('click', () => {
+    state.kbDirty = true;
+    if (!Array.isArray(state.knowledgeBase.customFacts)) {
+      state.knowledgeBase.customFacts = [];
+    }
+    state.knowledgeBase.customFacts.push({
+      id: `fact_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: '',
+      answer: ''
+    });
+    renderKnowledgeBaseEditor();
+  });
+
+  document.getElementById('kb-facts-list')?.addEventListener('input', (e) => {
+    const idx = Number(e.target.dataset.factIdx);
+    if (!Number.isInteger(idx) || !state.knowledgeBase.customFacts[idx]) return;
+    state.kbDirty = true;
+    if (e.target.classList.contains('kb-fact-title')) {
+      state.knowledgeBase.customFacts[idx].title = e.target.value;
+    } else if (e.target.classList.contains('kb-fact-content')) {
+      state.knowledgeBase.customFacts[idx].answer = e.target.value;
+    }
+  });
+
+  document.getElementById('kb-facts-list')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.btn-kb-remove-fact');
+    if (!btn) return;
+    const idx = Number(btn.dataset.factIdx);
+    if (!Number.isInteger(idx)) return;
+    state.kbDirty = true;
+    state.knowledgeBase.customFacts.splice(idx, 1);
+    renderKnowledgeBaseEditor();
+  });
+
+  document.getElementById('btn-kb-save')?.addEventListener('click', async () => {
+    const guideEl = document.getElementById('kb-site-guide');
+    const siteGuide = guideEl ? guideEl.value : (state.knowledgeBase.siteGuide || '');
+    const customFacts = (state.knowledgeBase.customFacts || []).filter(f => f && (String(f.title || '').trim() || String(f.answer ?? f.content ?? '').trim()));
+    try {
+      const res = await adminFetch('/api/admin/knowledge-base', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'save',
+          siteGuide,
+          customFacts
+        })
+      });
+      state.knowledgeBase = res.knowledgeBase || { siteGuide, customFacts, updatedAt: Date.now() };
+      state.kbDirty = false;
+      renderKnowledgeBaseEditor();
+      showToast('База знаний ИИ\'шки сохранена и синхронизирована');
+    } catch (e) {
+      showToast(e.message || 'Не удалось сохранить базу знаний');
+    }
+  });
+
+  document.getElementById('btn-kb-reset-guide')?.addEventListener('click', async () => {
+    try {
+      const res = await adminFetch('/api/admin/knowledge-base', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'reset-guide' })
+      });
+      state.knowledgeBase = res.knowledgeBase || state.knowledgeBase;
+      state.kbDirty = false;
+      renderKnowledgeBaseEditor();
+      showToast('Инструкция по умолчанию восстановлена');
+    } catch (e) {
+      showToast(e.message || 'Не удалось сбросить инструкцию');
     }
   });
 

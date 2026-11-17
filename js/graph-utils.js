@@ -726,10 +726,11 @@ function parseRaspSchedulePageHtml(html, options = {}) {
     while ((m = tdRegex.exec(rows[r])) !== null) cells.push(m[1]);
     if (cells.length < 2) continue;
 
-    const timeDivs = [];
-    const divRe = /<div[^>]*>([\s\S]*?)<\/div>/gi;
-    while ((m = divRe.exec(cells[0])) !== null) timeDivs.push(stripTags(m[1]));
-    const timeRange = timeDivs.length >= 2 ? `${timeDivs[0]}–${timeDivs[1]}` : stripTags(cells[0]);
+    const timeMatches = stripTags(cells[0]).match(/\b\d{1,2}:\d{2}\b/g) || [];
+    const rawTimeRange = timeMatches.length >= 2
+      ? `${timeMatches[0]}–${timeMatches[1]}`
+      : stripTags(cells[0]);
+    const timeRange = normalizeScheduleTimeSlot(rawTimeRange);
 
     for (let c = 1; c < cells.length && (c - 1) < days.length; c++) {
       const cellLessons = parseScheduleCellHtml(cells[c], timeRange, {
@@ -749,6 +750,21 @@ function parseRaspSchedulePageHtml(html, options = {}) {
     availableWeeks,
     selectedWeek
   };
+}
+
+function normalizeScheduleTimeSlot(rawTime) {
+  const s = String(rawTime || '').trim();
+  if (!s) return '';
+  const m = s.match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+  if (!m) return s.replace('-', '–');
+  const h1 = m[1].padStart(2, '0');
+  const m1 = m[2];
+  const h2 = m[3].padStart(2, '0');
+  const m2 = m[4];
+  const norm = `${h1}:${m1}–${h2}:${m2}`;
+  if (norm === '18:50–20:15' || norm === '18:45–20:10') return '18:45–20:10';
+  if (norm === '20:20–21:45' || norm === '20:25–21:50') return '20:25–21:50';
+  return norm;
 }
 
 const SUBJECT_SHORT_OVERRIDES = [
@@ -1076,7 +1092,7 @@ function consolidateSameSlotLessons(rawLessons = []) {
 }
 
 /**
- * Finds upcoming lessons starting within [minLead, maxLead] minutes (default 1..20 min)
+ * Finds upcoming lessons starting within [minLead, maxLead] minutes (default 1..15 min)
  * for a Telegram-subscribed user, with fallback matching by weekday name if ISO date differs.
  */
 function findUpcomingLessonRemindersForUser({
@@ -1086,7 +1102,7 @@ function findUpcomingLessonRemindersForUser({
   todayDayName = '',
   nowMin = 0,
   minLead = 1,
-  maxLead = 20
+  maxLead = 15
 }) {
   if (!user || !user.telegramId || !user.notificationsEnabled || !user.targetName) return [];
   if (!Array.isArray(days) || days.length === 0) return [];
@@ -1287,6 +1303,287 @@ function snapPointToGraphCorridor(graph, building, floor, rawX, rawY, maxSnapDis
   };
 }
 
+/**
+ * Normalizes a room query like "ауд. 50", "кабинет 050", "116a" into canonical lookup variants.
+ */
+function normalizeRoomCodeQuery(rawQuery) {
+  let clean = String(rawQuery || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/(?:^|\s)(?:аудитория|ауд\.?|кабинет|каб\.?|комната|ком\.?|номер|№)(?=\s|\d|$)/gi, ' ')
+    .replace(/[?!.,;:()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Map Latin lookalike suffixes used in room codes (a/b/v/g -> а/б/в/г)
+  clean = clean.replace(/(\d)([abcekmoptx])/gi, (_, d, ch) => {
+    const map = { a: 'а', b: 'в', c: 'с', e: 'е', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т', x: 'х' };
+    return `${d}${map[ch.toLowerCase()] || ch}`;
+  });
+
+  const variants = [];
+  if (clean) variants.push(clean);
+
+  // If pure 1-2 digits or digits + letter (e.g., "50", "50а", "050"), generate zero-padded & stripped variants
+  const numMatch = clean.match(/^(0*)(\d{1,3})([а-я]?)$/i);
+  if (numMatch) {
+    const [, zeros, digits, suffix] = numMatch;
+    const bare = `${digits}${suffix}`;
+    if (!variants.includes(bare)) variants.push(bare);
+    if (digits.length <= 2) {
+      const padded3 = `${digits.padStart(3, '0')}${suffix}`;
+      if (!variants.includes(padded3)) variants.push(padded3);
+    }
+    if (zeros && !variants.includes(`${zeros}${digits}${suffix}`)) {
+      variants.push(`${zeros}${digits}${suffix}`);
+    }
+  }
+
+  return { clean, variants };
+}
+
+/**
+ * Smart room disambiguator: distinguishes exact normalized room hits from ambiguous partial matches.
+ */
+function smartFindRooms(roomsMeta, query, limit = 8) {
+  const { clean, variants } = normalizeRoomCodeQuery(query);
+  if (!clean || !roomsMeta) return { exact: [], candidates: [], ambiguous: false };
+
+  const exact = [];
+  const exactIds = new Set();
+
+  for (const [id, meta] of Object.entries(roomsMeta)) {
+    if (!meta || meta.type === 'stairs') continue;
+    const shortRaw = String(meta.shortName || '').toLowerCase().replace(/ё/g, 'е').trim();
+    const shortNoZero = shortRaw.replace(/^0+(?=\d)/, '');
+    const nameLower = String(meta.name || '').toLowerCase().replace(/ё/g, 'е').trim();
+
+    if (variants.some(v => v === shortRaw || v === shortNoZero || v === nameLower)) {
+      exact.push({ id, meta, score: 300 });
+      exactIds.add(id);
+    }
+  }
+
+  const baseSearch = searchRoomsInMeta(roomsMeta, clean, limit + 4);
+  const candidates = [...exact];
+  for (const hit of baseSearch) {
+    if (!exactIds.has(hit.id) && candidates.length < limit) {
+      candidates.push(hit);
+    }
+  }
+
+  // If query is short digits with no exact match and hits multiple classrooms, OR matches >1 distinct rooms equally -> ambiguous
+  const isBareNumber = /^\d{1,3}[а-я]?$/i.test(clean);
+  const classroomHits = candidates.filter(c => c.meta && (c.meta.classroom || c.meta.type === 'room'));
+  const ambiguous = exact.length > 1 || (exact.length === 0 && isBareNumber && classroomHits.length >= 2);
+
+  return {
+    exact,
+    candidates: candidates.slice(0, limit),
+    ambiguous
+  };
+}
+
+/**
+ * Searches customFacts + siteGuide markdown sections from the Admin Knowledge Base.
+ */
+function searchKnowledgeBase(kb, query, limit = 4) {
+  if (!kb || typeof kb !== 'object') return [];
+  const stopWords = new Set(['как', 'что', 'где', 'когда', 'почему', 'зачем', 'можно', 'ли', 'есть', 'на', 'в', 'по', 'для', 'от', 'до', 'и', 'или', 'на', 'сайте', 'тут', 'здесь', 'мне', 'расскажи', 'подскажи']);
+  const tokens = tokenizeText(query).filter(t => t.length >= 2 && !stopWords.has(t));
+  if (tokens.length === 0) return [];
+
+  const results = [];
+
+  // 1. Custom Admin Facts (higher priority when matched)
+  const facts = Array.isArray(kb.customFacts) ? kb.customFacts : [];
+  for (const fact of facts) {
+    const rawAns = fact ? (fact.answer ?? fact.content ?? '') : '';
+    if (!fact || (!fact.title && !rawAns)) continue;
+    const kwList = Array.isArray(fact.keywords)
+      ? fact.keywords
+      : String(fact.keywords || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+    const hayTitle = String(fact.title || '').toLowerCase().replace(/ё/g, 'е');
+    const hayKw = kwList.join(' ').toLowerCase().replace(/ё/g, 'е');
+    const hayAns = String(rawAns).toLowerCase().replace(/ё/g, 'е');
+    const hayWords = tokenizeText(`${hayTitle} ${hayKw} ${hayAns}`);
+
+    let score = 0;
+    for (const t of tokens) {
+      const stem = t.length > 4 ? t.slice(0, -1) : t;
+      if (kwList.some(k => k.toLowerCase().replace(/ё/g, 'е') === t)) score += 90;
+      else if (hayKw.includes(t) || (stem.length >= 3 && hayKw.includes(stem))) score += 60;
+      else if (hayTitle.includes(t) || (stem.length >= 3 && hayTitle.includes(stem))) score += 50;
+      else if (hayWords.some(w => w === t || (stem.length >= 4 && w.startsWith(stem)))) score += 25;
+    }
+
+    if (score >= 45) {
+      results.push({
+        source: 'custom_fact',
+        id: fact.id || fact.title,
+        title: fact.title || 'Справка',
+        excerpt: String(rawAns).trim(),
+        score
+      });
+    }
+  }
+
+  // 2. Site Guide Sections (split by ## or ### headings)
+  const guideText = String(kb.siteGuide || '').trim();
+  if (guideText) {
+    const sections = guideText.split(/\n(?=#{2,3}\s+)/g).map(s => s.trim()).filter(Boolean);
+    for (const sec of sections) {
+      const lines = sec.split('\n');
+      const heading = lines[0].replace(/^#{1,4}\s+/, '').trim();
+      const body = lines.slice(1).join('\n').trim();
+      if (!body) continue;
+
+      const headNorm = heading.toLowerCase().replace(/ё/g, 'е');
+      const bodyNorm = body.toLowerCase().replace(/ё/g, 'е');
+      const words = tokenizeText(`${headNorm} ${bodyNorm}`);
+
+      let score = 0;
+      for (const t of tokens) {
+        const stem = t.length > 4 ? t.slice(0, -1) : t;
+        if (headNorm.includes(t) || (stem.length >= 3 && headNorm.includes(stem))) score += 55;
+        else if (words.some(w => w === t || (stem.length >= 4 && w.startsWith(stem)))) score += 22;
+      }
+
+      if (score >= 40) {
+        results.push({
+          source: 'site_guide',
+          id: heading,
+          title: heading,
+          excerpt: body.slice(0, 700),
+          score
+        });
+      }
+    }
+  }
+
+  results.sort((a, b) => b.score - a.score);
+  return results.slice(0, limit);
+}
+
+/**
+ * Finds common free bell slots (windows) between two entities across days of the week.
+ */
+function computeCommonWindowsFromDays(daysA = [], daysB = [], bellSlots = [], dayFilter = null) {
+  const slots = Array.isArray(bellSlots) && bellSlots.length > 0
+    ? bellSlots.slice(0, 6) // standard daytime pairs 1..6 (08:10..18:40)
+    : [
+        { num: 1, start: '08:10', end: '09:45' },
+        { num: 2, start: '09:55', end: '11:30' },
+        { num: 3, start: '11:40', end: '13:15' },
+        { num: 4, start: '13:35', end: '15:10' },
+        { num: 5, start: '15:20', end: '16:55' },
+        { num: 6, start: '17:05', end: '18:40' }
+      ];
+
+  const byDayNameB = new Map();
+  for (const d of (daysB || [])) {
+    if (!d) continue;
+    const k = String(d.dayName || d.date || '').toLowerCase();
+    if (k) byDayNameB.set(k, d);
+  }
+
+  const slotKeyOf = (timeStr) => {
+    const m = String(timeStr || '').match(/^(\d{1,2}:\d{2})/);
+    return m ? m[1] : '';
+  };
+
+  const results = [];
+  for (const dA of (daysA || [])) {
+    if (!dA) continue;
+    const dayName = String(dA.dayName || '');
+    if (dayFilter && dayName.toLowerCase() !== String(dayFilter).toLowerCase()) continue;
+    if (dayName.toLowerCase() === 'воскресенье') continue;
+
+    const dB = byDayNameB.get(dayName.toLowerCase()) || { lessons: [] };
+    const lessonsA = Array.isArray(dA.lessons) ? dA.lessons : [];
+    const lessonsB = Array.isArray(dB.lessons) ? dB.lessons : [];
+
+    // Consider campus window between min/max active campus day if at least one has classes that day
+    if (lessonsA.length === 0 && lessonsB.length === 0) continue;
+
+    const busyA = new Set(lessonsA.map(l => slotKeyOf(l.time)).filter(Boolean));
+    const busyB = new Set(lessonsB.map(l => slotKeyOf(l.time)).filter(Boolean));
+
+    // Only consider windows during the span when people are actually on campus or all standard pairs if needed
+    const occupiedNums = slots
+      .filter(s => busyA.has(s.start) || busyB.has(s.start))
+      .map(s => s.num);
+    const minNum = occupiedNums.length ? Math.max(1, Math.min(...occupiedNums)) : 1;
+    const maxNum = occupiedNums.length ? Math.min(6, Math.max(...occupiedNums)) : 5;
+
+    const commonSlots = [];
+    for (const s of slots) {
+      if (s.num < minNum || s.num > maxNum) continue;
+      if (!busyA.has(s.start) && !busyB.has(s.start)) {
+        commonSlots.push({
+          pairNum: s.num,
+          time: `${s.start}–${s.end}`
+        });
+      }
+    }
+
+    // Also detect shared end/after-classes time if both end earlier than pair 6
+    const maxA = Math.max(0, ...slots.filter(s => busyA.has(s.start)).map(s => s.num));
+    const maxB = Math.max(0, ...slots.filter(s => busyB.has(s.start)).map(s => s.num));
+    const bothFreeAfterNum = Math.max(maxA, maxB);
+    const bothFreeAfterTime = bothFreeAfterNum > 0 && bothFreeAfterNum < 6
+      ? (slots.find(s => s.num === bothFreeAfterNum)?.end || '')
+      : '';
+
+    results.push({
+      date: dA.date || '',
+      dayName,
+      lessonsCountA: lessonsA.length,
+      lessonsCountB: lessonsB.length,
+      commonSlots,
+      bothFreeAfterTime
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Evaluates whether a student can grab food at a buffet during the remaining break.
+ */
+function evaluateMealFeasibility({
+  breakRemainingMin = 0,
+  roundTripWalkMin = 4,
+  queueBufferMin = 8,
+  targetCanteenName = 'Буфет'
+}) {
+  const remaining = Math.max(0, Math.round(Number(breakRemainingMin) || 0));
+  const walkMin = Math.max(1, Math.round(Number(roundTripWalkMin) || 1));
+  const neededMin = walkMin + Math.max(4, Math.round(Number(queueBufferMin) || 8));
+  const marginMin = remaining - neededMin;
+
+  let verdict = 'unlikely';
+  let verdictLabel = 'Не успеть';
+  if (marginMin >= 4) {
+    verdict = 'fits';
+    verdictLabel = 'Успеешь спокойно';
+  } else if (marginMin >= -2) {
+    verdict = 'tight';
+    verdictLabel = 'Впритык';
+  }
+
+  return {
+    verdict,
+    verdictLabel,
+    breakRemainingMin: remaining,
+    roundTripWalkMin: walkMin,
+    queueBufferMin,
+    neededMin,
+    marginMin,
+    targetCanteenName
+  };
+}
+
 module.exports = {
   generateNextNodeId,
   dijkstra,
@@ -1296,10 +1593,16 @@ module.exports = {
   computeTurn,
   searchRoomsInMeta,
   findBestRooms,
+  normalizeRoomCodeQuery,
+  smartFindRooms,
+  searchKnowledgeBase,
+  computeCommonWindowsFromDays,
+  evaluateMealFeasibility,
   levenshtein,
   extractGroupTokens,
   formatWeekTriggerLabel,
   normalizeLessonType,
+  normalizeScheduleTimeSlot,
   normalizeSubjectNameForCheatSheet,
   parseScheduleCellHtml,
   parseRaspSchedulePageHtml,

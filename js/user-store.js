@@ -9,33 +9,44 @@ const APP_STORAGE_KEY = 'radikmap-v1-store';
 /**
  * Полный каталог шаблонов сообщений Telegram-бота с описанием переменных и дефолтным Markdown-текстом.
  */
+const DEFAULT_BOT_CONFIG = {
+  webappUrl: 'https://radikmap.ai.studio/',
+  testRecipientTgId: 1252333122,
+  testRecipientName: 'Роман',
+  freePageSize: 10,
+  scheduleShowBreak: true,
+  scheduleMergeSubgroups: true,
+  scheduleOpenAllDays: false,
+  defaultButtonMode: 'inline',
+  defaultButtonsPerRow: 1
+};
+
 const DEFAULT_BOT_TEMPLATES = {
   start_welcome: {
     id: 'start_welcome',
     title: 'Главное приветствие (/start)',
     category: 'Авторизация и старт',
     trigger: 'Команда /start',
-    description: 'Первое приветственное сообщение при запуске бота вместе с 6-значным кодом быстрого входа.',
+    description: 'Первое Rich-сообщение при запуске бота вместе с 6-значным кодом быстрого входа.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' },
-      { key: 'username', label: 'Telegram @username', sample: 'alex_rsreu' },
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
+      { key: 'username', label: 'Telegram @username', sample: 'roman_rsreu' },
       { key: 'code', label: '6-значный код входа', sample: '482910' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' },
       { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' }
     ],
     defaultText:
-      'Привет, *{{name}}*! 👋\n\n' +
-      'Это бот интерактивной карты и расписания РГРТУ:\n' +
-      '• 🗺 интерактивная карта Главного корпуса\n' +
-      '• 📅 расписание всех групп и преподавателей\n' +
-      '• 🟢 свободные аудитории прямо сейчас\n' +
-      '• 🔔 уведомления за 15 минут до начала твоих пар\n' +
-      '• 🔑 код для быстрого входа на сайте: `{{code}}`\n\n' +
-      'Кнопки *«🗺 Карта»* и *«📅 Расписание»* закреплены внизу чата.',
+      '### 👋 Добро пожаловать в RadikMap, {{name}}!\n\n' +
+      '> 🗺️ *Интерактивная карта* корпусов, этажей и маршрутов в 2.5D\n' +
+      '> 🗓️ *Актуальное расписание* групп, преподавателей и общих окон\n' +
+      '> ⚡️ *Свободные аудитории* в реальном времени по этажам\n' +
+      '> 🔔 *Напоминания* за 15 мин до каждой пары и вечерняя сводка\n' +
+      '> 📝 *Личные заметки* к парам и полезные метки Wi-Fi / розеток\n\n' +
+      '> 🛜 *Оффлайн-доступ:* открой карту с интернетом хотя бы один раз — планы этажей и загруженные расписания будут работать даже без сети!\n\n' +
+      '> 🔑 Код быстрого входа на сайте: =={{code}}==',
     defaultButtons: [
-      { text: '🗺 Карта', type: 'webapp', value: '{{webappUrl}}' },
-      { text: '📅 Расписание', type: 'webapp', value: '{{scheduleUrl}}' },
-      { text: '👤 Мой профиль', type: 'reply', value: '👤 Мой профиль' }
+      { text: '🗺 Открыть карту РГРТУ', type: 'webapp', value: '{{webappUrl}}', style: 'primary' },
+      { text: '📅 Открыть расписание', type: 'webapp', value: '{{scheduleUrl}}', style: 'success' }
     ]
   },
   start_menu_prompt: {
@@ -43,15 +54,18 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Меню действий под приветствием (/start)',
     category: 'Авторизация и старт',
     trigger: 'Второе сообщение при /start (с inline-кнопками)',
-    description: 'Текст над inline-кнопками «Получить код входа», «Моё расписание» и «Свободные аудитории».',
+    description: 'Компактная панель быстрых действий после приветствия.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' }
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' }
     ],
-    defaultText: 'Выбери действие ниже или напиши любой вопрос *ИИ\'шке* прямо в чат:',
+    defaultText:
+      '### ⚡ Быстрые действия\n\n' +
+      '> Выбери нужный раздел кнопкой ниже или просто напиши вопрос *ИИ\'шке* прямо сюда в чат.\n\n' +
+      '[--Например: «Где сейчас Скворцов?», «Свободные на 3 этаже», «Расписание 546 на завтра»--]',
     defaultButtons: [
-      { text: '🔑 Получить код входа для сайта', type: 'callback', value: 'get_login_code' },
-      { text: '👤 Моё расписание и уведомления', type: 'callback', value: 'my_profile' },
-      { text: '🟢 Свободные аудитории', type: 'callback', value: 'free_now' }
+      { text: '🔑 Код входа для сайта', type: 'callback', value: 'login_code', style: 'primary' },
+      { text: '👤 Профиль и уведомления', type: 'callback', value: 'my_profile' },
+      { text: '🟢 Свободные аудитории', type: 'callback', value: 'free_now', style: 'success' }
     ]
   },
   start_webauth_success: {
@@ -61,18 +75,18 @@ const DEFAULT_BOT_TEMPLATES = {
     trigger: 'Переход по кнопке «Войти через Telegram» с сайта',
     description: 'Отправляется после успешного подтверждения браузерной сессии входа.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' },
-      { key: 'username', label: 'Telegram @username', sample: 'alex_rsreu' },
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
+      { key: 'username', label: 'Telegram @username', sample: 'roman_rsreu' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' },
       { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' }
     ],
     defaultText:
-      '✅ Привет, *{{name}}*! Вход на сайте Карты РГРТУ подтверждён.\n\n' +
-      'Можешь вернуться в браузер — твой профиль и настройки расписания уже подключены автоматически.',
+      '### ✅ Вход на сайт подтверждён, {{name}}!\n\n' +
+      '> 🔄 *Синхронизация активна:* твой профиль, заметки к парам, избранные кабинеты и настройки уведомлений успешно привязаны.\n\n' +
+      '[--Можешь вернуться обратно в браузер или открыть приложение кнопкой ниже.--]',
     defaultButtons: [
-      { text: '🗺 Карта', type: 'webapp', value: '{{webappUrl}}' },
-      { text: '📅 Расписание', type: 'webapp', value: '{{scheduleUrl}}' },
-      { text: '👤 Мой профиль', type: 'reply', value: '👤 Мой профиль' }
+      { text: '🗺 Открыть карту', type: 'webapp', value: '{{webappUrl}}', style: 'primary' },
+      { text: '📅 Открыть расписание', type: 'webapp', value: '{{scheduleUrl}}' }
     ]
   },
   start_webauth_manage_prompt: {
@@ -80,13 +94,14 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Подсказка профиля после входа',
     category: 'Авторизация и старт',
     trigger: 'Второе сообщение после авто-входа',
-    description: 'Короткий заголовок над inline-кнопкой «👤 Мой профиль и уведомления».',
+    description: 'Короткий блок над inline-кнопкой «👤 Мой профиль и уведомления».',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' }
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' }
     ],
-    defaultText: 'Управление профилем:',
+    defaultText:
+      '> 🔔 Управлять расписанием и напоминаниями за 15 минут до пар можно прямо в боте:',
     defaultButtons: [
-      { text: '👤 Мой профиль и уведомления', type: 'callback', value: 'my_profile' }
+      { text: '👤 Мой профиль и уведомления', type: 'callback', value: 'my_profile', style: 'primary' }
     ]
   },
   login_command: {
@@ -94,33 +109,32 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Код входа по команде /login',
     category: 'Авторизация и старт',
     trigger: 'Команда /login',
-    description: 'Отправляет пользователю новый 6-значный одноразовый код для входа на сайте.',
+    description: 'Отправляет пользователю новый 6-значный одноразовый код без лишних кнопок.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' },
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
       { key: 'code', label: '6-значный код входа', sample: '482910' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
     ],
     defaultText:
-      '🔑 *Твой одноразовый код для входа на сайте:*\n\n' +
-      '`{{code}}`\n\n' +
-      'Открой меню профиля (👤) в правом верхнем углу на сайте и введи этот код _(действует 10 минут)_.',
-    defaultButtons: [
-      { text: '🗺 Открыть сайт Карты РГРТУ', type: 'webapp', value: '{{webappUrl}}' }
-    ]
+      '### 🔑 Новый код входа: =={{code}}==\n\n' +
+      '> Введи этот 6-значный код в окне профиля (👤) на сайте Карты РГРТУ.\n' +
+      '> ⏱ *Срок действия:* 10 минут (код одноразовый).',
+    defaultButtons: []
   },
   login_callback: {
     id: 'login_callback',
     title: 'Код входа по inline-кнопке',
     category: 'Авторизация и старт',
-    trigger: 'Кнопка «🔑 Получить код входа для сайта»',
+    trigger: 'Кнопка «🔑 Код входа для сайта»',
     description: 'Ответ бота при нажатии inline-кнопки получения кода входа.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' },
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
       { key: 'code', label: '6-значный код входа', sample: '482910' }
     ],
     defaultText:
-      '🔑 Одноразовый код для входа на сайте: `{{code}}`\n' +
-      'Введи его в меню профиля (👤) на сайте Карты РГРТУ.',
+      '### 🔑 Новый код входа: =={{code}}==\n\n' +
+      '> Введи его в окне профиля (👤) на сайте Карты РГРТУ.\n' +
+      '> ⏱ *Действует 10 минут.*',
     defaultButtons: []
   },
   profile_card: {
@@ -128,24 +142,26 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Карточка профиля и уведомлений (/my)',
     category: 'Профиль и уведомления',
     trigger: 'Команда /my и кнопка «Мой профиль»',
-    description: 'Показывает статус пользователя (Студент/Преподаватель), его группу или ФИО и состояние уведомлений.',
+    description: 'Rich-таблица со статусом пользователя, выбранной группой/ФИО и тумблером уведомлений.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' },
-      { key: 'username', label: 'Telegram @username', sample: 'alex_rsreu' },
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
+      { key: 'username', label: 'Telegram @username', sample: 'roman_rsreu' },
       { key: 'role', label: 'Роль (Студент / Преподаватель)', sample: 'Студент' },
       { key: 'target', label: 'Выбранная группа или ФИО', sample: '546' },
       { key: 'notifStatus', label: 'Статус уведомлений', sample: 'Включены ✅' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
     ],
     defaultText:
-      '👤 *Твой профиль Карты РГРТУ:*\n\n' +
-      '• Статус: *{{role}}*\n' +
-      '• Целевое расписание: *{{target}}*\n' +
-      '• Уведомления за 15 мин до пары: *{{notifStatus}}*\n\n' +
-      'Ты можешь выбрать свою группу или ФИО преподавателя на сайте в меню профиля (👤).',
+      '### 👤 Профиль RadikMap — {{name}}\n\n' +
+      '| Параметр | Значение |\n' +
+      '| :--- | :--- |\n' +
+      '| 🎓 Статус | *{{role}}* |\n' +
+      '| 📅 Расписание | =={{target}}== |\n' +
+      '| 🔔 Напоминания за 15 мин | *{{notifStatus}}* |\n\n' +
+      '> 💡 Сменить учебную группу или преподавателя можно на сайте в меню профиля (👤) — бот подхватит изменения мгновенно.',
     defaultButtons: [
-      { text: '🔔 Уведомления о парах (Вкл/Выкл)', type: 'callback', value: 'toggle_notif' },
-      { text: '📅 Настроить расписание на сайте', type: 'webapp', value: '{{webappUrl}}' }
+      { text: '🔔 Уведомления (Вкл / Выкл)', type: 'callback', value: 'toggle_notif', style: 'primary' },
+      { text: '📅 Настроить профиль на сайте', type: 'webapp', value: '{{webappUrl}}' }
     ]
   },
   lesson_reminder: {
@@ -153,40 +169,44 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Уведомление за 15 минут до начала пары',
     category: 'Профиль и уведомления',
     trigger: 'Автоматическое напоминание за 15 мин до пары и тест из админки',
-    description: 'Шаблон уведомления о предстоящем занятии. Если пара разделена на подгруппы или ведётся несколькими преподавателями, переменная {{lecturer}} автоматически объединяет всех преподавателей.',
+    description: 'Rich-карточка уведомления о предстоящем занятии со структурированной таблицей деталей и кнопкой аудитории на карте.',
     variables: [
       { key: 'minutesLeft', label: 'Точное число минут до начала пары в момент отправки', sample: '15' },
       { key: 'typeTagEmoji', label: 'Эмодзи типа пары (📖 / ✒️ / 🔬 / 💬 / ✅ / 🎓)', sample: '🔬' },
       { key: 'typeTag', label: 'Тип занятия без скобок (Лек. / Упр. / Лаб. / Конс. / Зач. / Экз.)', sample: 'Лаб.' },
       { key: 'type', label: 'Тип занятия (синоним typeTag)', sample: 'Лаб.' },
-      { key: 'subject', label: 'Название дисциплины', sample: 'Базы данных' },
-      { key: 'time', label: 'Время начала и конца пары', sample: '11:40–13:15' },
-      { key: 'breakTime', label: 'Время 5-минутного перерыва внутри пары', sample: '12:25–12:30' },
-      { key: 'room', label: 'Номер или название аудитории (отдельно)', sample: '210' },
+      { key: 'subject', label: 'Название дисциплины', sample: 'Интеллектуальные методы оптимизации' },
+      { key: 'time', label: 'Время начала и конца пары', sample: '08:10–09:45' },
+      { key: 'startUnix', label: 'UNIX-время начала пары (для tg-time)', sample: '1794818400' },
+      { key: 'breakTime', label: 'Время 5-минутного перерыва внутри пары', sample: '08:55–09:00' },
+      { key: 'room', label: 'Номер или название аудитории (отдельно)', sample: '204а' },
       { key: 'building', label: 'Название корпуса (отдельно)', sample: 'Главный корпус' },
       { key: 'floor', label: 'Номер этажа (отдельно)', sample: '2' },
-      { key: 'lecturer', label: 'ФИО преподавателя или нескольких преподавателей по подгруппам', sample: 'асс. Федосова Е.Б. (п.г. 1), доц. Гринченко Н.Н. (п.г. 2)' },
+      { key: 'lecturer', label: 'ФИО преподавателя или нескольких преподавателей по подгруппам', sample: 'проф. Скворцов С.В. (п.г. 1), асс. Анисимов К.В. (п.г. 2)' },
       { key: 'group', label: 'Номер учебной группы (чистый текст без подписи)', sample: '546' },
       { key: 'subgroup', label: 'Подгруппа (чистый текст без подписи)', sample: 'п.г. 1, п.г. 2' },
-      { key: 'dayName', label: 'День недели занятия (чистый текст)', sample: 'Среда' },
-      { key: 'dayNote', label: 'Пометка дня (чистый текст без скобок)', sample: 'Среда' },
-      { key: 'locationLine', label: 'Составная локация (аудитория, корпус, этаж)', sample: '210, Главный корпус, 2 этаж' },
-      { key: 'extraInfo', label: 'Составная строка (преподаватель, группа, подгруппа)', sample: 'асс. Федосова Е.Б. (п.г. 1), доц. Гринченко Н.Н. (п.г. 2), 546' },
-      { key: 'name', label: 'Имя получателя', sample: 'Алексей' },
+      { key: 'dayName', label: 'День недели занятия (чистый текст)', sample: 'Четверг' },
+      { key: 'dayNote', label: 'Пометка дня (чистый текст без скобок)', sample: 'Четверг' },
+      { key: 'locationLine', label: 'Составная локация (аудитория, корпус, этаж)', sample: '204а, Главный корпус, 2 этаж' },
+      { key: 'extraInfo', label: 'Составная строка (преподаватель, группа, подгруппа)', sample: 'проф. Скворцов С.В. (п.г. 1), асс. Анисимов К.В. (п.г. 2), 546' },
+      { key: 'name', label: 'Имя получателя', sample: 'Роман' },
       { key: 'target', label: 'Целевая группа или ФИО профиля', sample: '546' },
-      { key: 'roomUrl', label: 'Ссылка на аудиторию на карте', sample: 'https://radikmap.ai.studio/?room=c_f2_210' },
+      { key: 'roomUrl', label: 'Ссылка на аудиторию на карте', sample: 'https://radikmap.ai.studio/?room=C_auditori_204a' },
       { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' }
     ],
     defaultText:
-      '🔔 *Через {{minutesLeft}} мин начнётся пара!*\n\n' +
-      '{{typeTagEmoji}} *{{typeTag}} {{subject}}*\n' +
-      '📍 Аудитория: {{room}} ({{building}}, {{floor}} этаж)\n' +
-      '🕒 Время: `{{time}}` (перерыв `{{breakTime}}`)\n' +
-      '👤 Преподаватель: {{lecturer}}\n' +
-      '👥 Группа: {{group}} {{subgroup}}',
+      '### 🔔 Через {{minutesLeft}} мин начало пары!\n\n' +
+      '> {{typeTagEmoji}} =={{typeTag}}== *{{subject}}*\n' +
+      '> 📍 Аудитория *{{room}}* ({{building}}, {{floor}} этаж)\n\n' +
+      '| Деталь | Информация |\n' +
+      '| :--- | :--- |\n' +
+      '| 🕒 Время пары | `{{time}}`<br/>[--пер. {{breakTime}}--] |\n' +
+      '| 👤 Преподаватель | {{lecturer}} |\n' +
+      '| 👥 Группа | `{{target}}` |\n\n' +
+      '[--Открой маршрут до аудитории {{room}} одной кнопкой ниже:--]',
     defaultButtons: [
-      { text: '🗺 Показать ауд. {{room}} на карте', type: 'webapp', value: '{{roomUrl}}' },
-      { text: '📅 Открыть расписание', type: 'webapp', value: '{{scheduleUrl}}' }
+      { text: '🗺 Аудитория {{room}} на карте', type: 'webapp', value: '{{roomUrl}}', style: 'primary' },
+      { text: '📅 Полное расписание', type: 'webapp', value: '{{scheduleUrl}}' }
     ]
   },
   next_day_reminder: {
@@ -194,35 +214,36 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Уведомление на завтра (за день до занятий)',
     category: 'Профиль и уведомления',
     trigger: 'Автоматическое вечернее уведомление за день до пар (после 18:00 МСК) и тест из админки',
-    description: 'Отправляется вечером накануне учебного дня со сводкой всех занятий следующего дня.',
+    description: 'Вечерняя Rich-сводка на завтра с выносной цитатой и таблицей всех занятий (без лишнего столбца Ауд.).',
     variables: [
-      { key: 'name', label: 'Имя получателя', sample: 'Алексей' },
+      { key: 'name', label: 'Имя получателя', sample: 'Роман' },
       { key: 'target', label: 'Целевая группа или ФИО профиля', sample: '546' },
       { key: 'dayName', label: 'День недели завтра', sample: 'Четверг' },
-      { key: 'date', label: 'Дата завтрашнего дня', sample: '13 ноября' },
-      { key: 'lessonsCount', label: 'Количество пар завтра', sample: '3' },
+      { key: 'date', label: 'Дата завтрашнего дня', sample: '19 ноября' },
+      { key: 'lessonsCount', label: 'Количество пар завтра (подгруппы объединены)', sample: '2' },
       { key: 'firstLessonTime', label: 'Время начала первой пары', sample: '08:10' },
       {
         key: 'lessonsList',
-        label: 'Полный список пар на завтра',
+        label: 'Таблица пар на завтра (2 колонки: Время с перерывом | Занятие с аудиторией)',
         sample:
-          '1️⃣ `08:10–09:45` — ✒️ *Упр. Иностранный язык*\n' +
-          '   📍 Ауд. 322 (Главный корпус, 3 этаж) • 👤 ст. преп. Конькова Д.П.\n' +
-          '2️⃣ `09:55–11:30` — 📖 *Лек. Базы данных*\n' +
-          '   📍 Ауд. 358 (Главный корпус, 3 этаж) • 👤 доц. Гринченко Н.Н.\n' +
-          '3️⃣ `11:40–13:15` — 🔬 *Лаб. Базы данных*\n' +
-          '   📍 Ауд. 210 (Главный корпус, 2 этаж) • 👤 асс. Федосова Е.Б. (п.г. 1), доц. Гринченко Н.Н. (п.г. 2)'
+          '| Время | Занятие |\n' +
+          '| :--- | :--- |\n' +
+          '| `08:10–09:45`<br/>[--пер. 08:55–09:00--] | 🔬 *Лаб. Интеллектуальные методы оптимизации*<br/>• _п.г. 1:_ проф. Скворцов С.В. · *ауд. 204а*<br/>• _п.г. 2:_ асс. Анисимов К.В. · *ауд. 204а* |\n' +
+          '| `09:55–11:30`<br/>[--пер. 10:40–10:45--] | 🔬 *Лаб. Интеллектуальные методы оптимизации*<br/>• _п.г. 1:_ проф. Скворцов С.В. · *ауд. 204а*<br/>• _п.г. 2:_ асс. Анисимов К.В. · *ауд. 204а* |'
       },
       { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
     ],
     defaultText:
-      '🌙 *Расписание на завтра ({{dayName}}, {{date}})*\n' +
-      '👥 Профиль: *{{target}}* • Всего пар: *{{lessonsCount}}* (к `{{firstLessonTime}}`)\n\n' +
-      '{{lessonsList}}',
+      '### 🌙 Расписание на завтра — {{dayName}} ({{date}})\n\n' +
+      '> 👥 *{{target}}* · пар завтра: =={{lessonsCount}}== · к первой паре к `{{firstLessonTime}}`\n\n' +
+      ':::collapse open {{dayName}} · {{date}} ({{lessonsCount}} пары)\n' +
+      '{{lessonsList}}\n' +
+      ':::\n\n' +
+      '[--Нажми на заголовок дня, чтобы свернуть или развернуть таблицу.--]',
     defaultButtons: [
-      { text: '📅 Открыть расписание на завтра', type: 'webapp', value: '{{scheduleUrl}}' },
-      { text: '🗺 Открыть карту корпусов', type: 'webapp', value: '{{webappUrl}}' }
+      { text: '📅 Открыть расписание на сайте', type: 'webapp', value: '{{scheduleUrl}}', style: 'primary' },
+      { text: '🗺 Открыть карту корпуса', type: 'webapp', value: '{{webappUrl}}' }
     ]
   },
   help_command: {
@@ -230,21 +251,25 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Справка по командам (/help)',
     category: 'Команды и навигация',
     trigger: 'Команда /help',
-    description: 'Список доступных команд Telegram-бота.',
+    description: 'Rich-таблица доступных команд Telegram-бота и выносная подсказка по ИИ\'шке.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' },
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
     ],
     defaultText:
-      '*Доступные команды:*\n' +
-      '/start — главное меню\n' +
-      '/login — получить 6-значный код для входа на сайте\n' +
-      '/my — профиль и настройки уведомлений о парах\n' +
-      '/map — открыть карту\n' +
-      '/schedule — открыть расписание\n' +
-      '/free — свободные аудитории сейчас\n' +
-      '/help — список команд',
-    defaultButtons: []
+      '### 📖 Команды и возможности RadikMap\n\n' +
+      '| Команда | Назначение |\n' +
+      '| :--- | :--- |\n' +
+      '| `/start` | Главное меню и код быстрого входа |\n' +
+      '| `/schedule` | Расписание группы или преподавателя (`546`, `Скворцов`) |\n' +
+      '| `/free` | Свободные аудитории сейчас (с фильтром по этажам) |\n' +
+      '| `/my` | Профиль и напоминания за 15 минут до пар |\n' +
+      '| `/map` | Открыть интерактивную 2.5D-карту РГРТУ |\n' +
+      '| `/login` | Получить 6-значный код входа на сайт |\n\n' +
+      '> 💬 *ИИ\'шка в чате:* можно просто написать вопрос обычным текстом — например, «какие пары завтра», «где сейчас Скворцов» или «свободные на 3 этаже».',
+    defaultButtons: [
+      { text: '🗺 Открыть карту РГРТУ', type: 'webapp', value: '{{webappUrl}}', style: 'primary' }
+    ]
   },
   map_command: {
     id: 'map_command',
@@ -253,12 +278,15 @@ const DEFAULT_BOT_TEMPLATES = {
     trigger: 'Команда /map',
     description: 'Подсказка для открытия интерактивной карты.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' },
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
     ],
-    defaultText: 'Открой карту по кнопке *«🗺 Карта»* внизу экрана:',
+    defaultText:
+      '### 🗺 Интерактивная карта РГРТУ\n\n' +
+      '> Нажми кнопку ниже, чтобы открыть 2.5D-карту корпусов, маршруты между аудиториями и слои кампуса (деканаты, кафедры, буфеты, ректорат).\n\n' +
+      '[--Карта работает в том числе в оффлайн-режиме после первой загрузки.--]',
     defaultButtons: [
-      { text: '🗺 Открыть карту', type: 'webapp', value: '{{webappUrl}}' }
+      { text: '🗺 Открыть карту РГРТУ', type: 'webapp', value: '{{webappUrl}}', style: 'primary' }
     ]
   },
   schedule_command: {
@@ -268,12 +296,17 @@ const DEFAULT_BOT_TEMPLATES = {
     trigger: 'Команда /schedule',
     description: 'Подсказка для открытия расписания.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' },
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
       { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' }
     ],
-    defaultText: 'Открой расписание по кнопке *«📅 Расписание»* внизу экрана:',
+    defaultText:
+      '### 📅 Расписание занятий РГРТУ\n\n' +
+      '> Напиши номер группы или фамилию преподавателя прямо в чат или после команды:\n' +
+      '> • `/schedule 546`\n' +
+      '> • `/schedule Скворцов`\n\n' +
+      '[--Или открой полную интерактивную таблицу семестра по кнопке ниже:--]',
     defaultButtons: [
-      { text: '📅 Открыть расписание', type: 'webapp', value: '{{scheduleUrl}}' }
+      { text: '📅 Открыть расписание на сайте', type: 'webapp', value: '{{scheduleUrl}}', style: 'primary' }
     ]
   },
   free_loading: {
@@ -283,9 +316,9 @@ const DEFAULT_BOT_TEMPLATES = {
     trigger: 'Команда /free (старт запроса)',
     description: 'Короткое сообщение пока бот запрашивает список свободных кабинетов.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' }
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' }
     ],
-    defaultText: '⏳ Загружаю список…',
+    defaultText: '> ⏳ Проверяю свободные аудитории по текущему расписанию…',
     defaultButtons: []
   },
   free_warming: {
@@ -295,9 +328,11 @@ const DEFAULT_BOT_TEMPLATES = {
     trigger: 'Команда /free (статус 503)',
     description: 'Отправляется, если сервер ещё загружает расписание с сайта РГРТУ.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' }
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' }
     ],
-    defaultText: '⏳ Кэш ещё прогревается. Попробуй через 1–2 минуты.',
+    defaultText:
+      '### ⏳ Кэш расписания прогревается\n\n' +
+      '> Данные с сервера РГРТУ загружаются. Повтори команду `/free` через 30–60 секунд.',
     defaultButtons: []
   },
   free_empty: {
@@ -305,41 +340,59 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Свободных аудиторий нет (/free)',
     category: 'Свободные аудитории',
     trigger: 'Команда /free (пустой список)',
-    description: 'Показывается, если все аудитории Главного корпуса сейчас заняты.',
+    description: 'Показывается, если все аудитории выбранного этажа сейчас заняты.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' }
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' }
     ],
     defaultText:
-      '😔 *Свободных аудиторий сейчас нет.*\n' +
-      'Открой карту по кнопке «🗺 Карта» внизу экрана, чтобы увидеть занятые.',
+      '### 😔 Свободных аудиторий сейчас нет\n\n' +
+      '> Попробуй выбрать другой этаж кнопками ниже или открой карту корпуса, чтобы посмотреть время окончания текущих пар.',
     defaultButtons: []
   },
   free_list: {
     id: 'free_list',
     title: 'Список свободных аудиторий (/free)',
     category: 'Свободные аудитории',
-    trigger: 'Команда /free (список найден)',
-    description: 'Выводит количество и перечень свободных аудиторий Главного корпуса.',
+    trigger: 'Команда /free и переключение этажей/страниц',
+    description: 'Выводит количество и постраничную Rich-таблицу по 10 свободных аудиторий (без колонки Этаж) с кнопками этажей.',
     variables: [
-      { key: 'totalCount', label: 'Всего свободных аудиторий', sample: '14' },
-      { key: 'roomsList', label: 'Список аудиторий с временем (без лишних переносов)', sample: '• 100 — до конца дня\n• 214 — до 13:45\n• 337 — до 15:30' },
-      { key: 'moreFooter', label: 'Приписка если аудиторий больше 20 (без ведущего \\n)', sample: '…и другие. Открой карту по кнопке «🗺 Карта» внизу экрана, чтобы увидеть все.' }
+      { key: 'totalCount', label: 'Свободных аудиторий (по текущему фильтру)', sample: '86' },
+      { key: 'floorLabel', label: 'Текущий фильтр этажа', sample: 'Все этажи (0–4)' },
+      { key: 'pageInfo', label: 'Номер текущей страницы', sample: 'Стр. 1 из 9' },
+      {
+        key: 'roomsList',
+        label: 'Таблица из 10 аудиторий со статусом (2 колонки: Ауд. | Статус)',
+        sample:
+          '| Ауд. | Статус |\n' +
+          '| :--- | :--- |\n' +
+          '| *100* | ==до конца дня== |\n' +
+          '| *106а* | `до 13:15` |\n' +
+          '| *118* | ==до конца дня== |\n' +
+          '| *125* | `до 15:10` |\n' +
+          '| *130* | ==до конца дня== |'
+      },
+      { key: 'moreFooter', label: 'Подпись под таблицей', sample: 'Показаны 1–10 из 86 · выбери этаж или листай страницы кнопками ниже' },
+      { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
     ],
     defaultText:
-      '🟢 *Свободно в Главном корпусе: {{totalCount}}*\n\n' +
-      '{{roomsList}}\n\n{{moreFooter}}',
-    defaultButtons: []
+      '### 🟢 Свободно в Главном корпусе: =={{totalCount}}==\n\n' +
+      '> 🏢 Фильтр: *{{floorLabel}}* · {{pageInfo}}\n\n' +
+      '{{roomsList}}\n\n' +
+      '[--{{moreFooter}}--]',
+    defaultButtons: [
+      { text: '🗺 Посмотреть на карте', type: 'webapp', value: '{{webappUrl}}', style: 'success' }
+    ]
   },
   free_callback_hint: {
     id: 'free_callback_hint',
     title: 'Подсказка по кнопке «Свободные аудитории»',
     category: 'Свободные аудитории',
     trigger: 'Кнопка «🟢 Свободные аудитории»',
-    description: 'Ответ при нажатии inline-кнопки под стартовым меню.',
+    description: 'Используется как резервная подсказка, если интерактивный список отключён.',
     variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Алексей' }
+      { key: 'name', label: 'Имя пользователя', sample: 'Роман' }
     ],
-    defaultText: 'Используй /free',
+    defaultText: '> Нажми `/free`, чтобы открыть интерактивную таблицу свободных аудиторий по этажам.',
     defaultButtons: []
   }
 };
@@ -378,9 +431,10 @@ function cleanInterpolatedLines(str) {
     .map(line => line
       .replace(/\(\s*перерыв\s*(?:<code><\/code>|``)?\s*\)/gi, '')
       .replace(/\s*\(\s*к\s*(?:<code><\/code>|``)?\s*\)/gi, '')
-      .replace(/\(\s*,\s*(\d+\s*этаж)\)/gi, '($1)')
+      .replace(/\(\s*,\s*(\d+\s*эт\.?|\d+\s*этаж)\)/gi, '($1)')
+      .replace(/\(\s*([^,()]+),\s*эт\.?\)/gi, '($1)')
       .replace(/\(\s*([^,()]+),\s*этаж\)/gi, '($1)')
-      .replace(/\(\s*,?\s*этаж\s*\)/gi, '')
+      .replace(/\(\s*,?\s*(?:этаж|эт\.)\s*\)/gi, '')
       .replace(/[ \t]+$/g, '')
     )
     .filter(line => {
@@ -405,6 +459,7 @@ function formatVariableTelegramMarkdown(escapedVal) {
   v = v.replace(/\*\*([^\n*]+)\*\*/g, '<b>$1</b>');
   v = v.replace(/__([^\n_]+)__/g, '<u>$1</u>');
   v = v.replace(/~~([^\n~]+)~~/g, '<s>$1</s>');
+  v = v.replace(/==([^\n=]+)==/g, '<code>$1</code>');
   v = v.replace(/\|\|([^\n|]+)\|\|/g, '<tg-spoiler>$1</tg-spoiler>');
   v = v.replace(/(^|[\s(>«"'—–-])\*([^\n*]+)\*(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<b>$2</b>');
   v = v.replace(/(^|[\s(>«"'—–-])_([^\n_]+)_(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<i>$2</i>');
@@ -412,12 +467,63 @@ function formatVariableTelegramMarkdown(escapedVal) {
   return v;
 }
 
+function formatTelegramLineBlockElements(rawLine) {
+  let line = String(rawLine == null ? '' : rawLine);
+
+  // Разделитель (--- или ─── или ***)
+  if (/^\s*(?:---+|───+|\*\*\*+)\s*$/.test(line)) {
+    return '──────────────────';
+  }
+
+  // Заголовки H1..H6 (# .. ######)
+  const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
+  if (headingMatch) {
+    const level = headingMatch[1].length;
+    const content = headingMatch[2].trim();
+    if (level <= 2) return `<b>${content.toUpperCase()}</b>`;
+    if (level <= 4) return `<b>${content}</b>`;
+    return `<b><i>${content}</i></b>`;
+  }
+
+  // Контрольный список (чек-лист): - [x] / * [x] / • [x] / [ ]
+  line = line
+    .replace(/^(\s*)(?:[-*•]\s+)?\[\s*[xXхХ✓✔]\s*\]\s+(.+)$/, '$1☑️ <s>$2</s>')
+    .replace(/^(\s*)(?:[-*•]\s+)?\[\s*\]\s+(.+)$/, '$1⬜ $2');
+
+  // Маркированный список (- пункт или * пункт -> • пункт; одиночный * без пробела не трогаем)
+  line = line.replace(/^(\s*)[-*]\s+/, '$1• ');
+
+  return line;
+}
+
+function isMarkdownTableSeparatorLine(line) {
+  const trimmed = String(line || '').trim();
+  if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
+  const cells = trimmed.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  if (!cells.length) return false;
+  return cells.every(c => /^:?-{2,}:?$/.test(c));
+}
+
+function splitMarkdownTableCells(line) {
+  const trimmed = String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map(c => c.trim());
+}
+
+function parseTableAlignments(sepLine) {
+  return splitMarkdownTableCells(sepLine).map(cell => {
+    if (cell.startsWith(':') && cell.endsWith(':')) return 'center';
+    if (cell.endsWith(':')) return 'right';
+    return 'left';
+  });
+}
+
+function isMarkdownTableRowLine(line) {
+  const t = String(line || '').trim();
+  return t.startsWith('|') && t.endsWith('|') && t.length >= 3 && (t.match(/\|/g) || []).length >= 2;
+}
+
 /**
- * Конвертирует расширенный Telegram Markdown (Заголовки H1–H6, цитаты >, выносные/сворачиваемые цитаты >> / **>,
- * жирный **текст** / *текст*, курсив _текст_, подчёркнутый __текст__, зачёркнутый ~~текст~~,
- * скрытый/спойлер ||текст||, выделенный ==текст==, подстрочный ~{текст}, надстрочный ^{текст},
- * мелкий шрифт <small>...</small>, разделитель ---, списки, чек-листы, сворачиваемые блоки и ссылки)
- * в безопасный Telegram HTML (parse_mode: 'HTML').
+ * Конвертирует расширенный Telegram Markdown в legacy HTML (parse_mode: 'HTML') для fallback-отправки.
  */
 function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
   const raw = String(markdownText == null ? '' : markdownText);
@@ -433,7 +539,28 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
       : '';
     const idx = varTokens.length;
     const escaped = escapeTelegramHtml(val);
-    varTokens.push(richMarkdownKeys.has(key) ? formatVariableTelegramMarkdown(escaped) : escaped);
+    if (richMarkdownKeys.has(key)) {
+      // Если переменная содержит Markdown-таблицу — переводим её в читаемый список для legacy fallback
+      const rawLines = escaped.split('\n');
+      const fallbackLines = [];
+      for (let i = 0; i < rawLines.length; i++) {
+        const cur = rawLines[i];
+        if (isMarkdownTableRowLine(cur)) {
+          if (i + 1 < rawLines.length && isMarkdownTableSeparatorLine(rawLines[i + 1])) {
+            i++; // пропускаем заголовок + разделитель
+            continue;
+          }
+          const cells = splitMarkdownTableCells(cur).filter(Boolean);
+          if (cells.length) fallbackLines.push(`• ${cells.join(' — ')}`);
+          continue;
+        }
+        if (isMarkdownTableSeparatorLine(cur)) continue;
+        fallbackLines.push(formatTelegramLineBlockElements(cur));
+      }
+      varTokens.push(formatVariableTelegramMarkdown(fallbackLines.join('\n')));
+    } else {
+      varTokens.push(escaped);
+    }
     return `ZXVVARTOKEN${idx}VXZ`;
   });
 
@@ -442,7 +569,7 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
 
   // 3. Защищаем блоки кода ```...``` и инлайн-код `...`
   const codeBlocks = [];
-  text = text.replace(/```([\s\S]*?)```/g, (_, code) => {
+  text = text.replace(/```(?:[a-zA-Z0-9_-]*\n)?([\s\S]*?)```/g, (_, code) => {
     const idx = codeBlocks.length;
     codeBlocks.push(`<pre><code>${code.replace(/^\n+|\n+$/g, '')}</code></pre>`);
     return `ZXVCODEBLOCK${idx}VXZ`;
@@ -455,17 +582,19 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
     return `ZXVINLINECODE${idx}VXZ`;
   });
 
-  // 4. Сворачиваемые блоки :::collapse ... ::: или [collapse]...[/collapse]
-  text = text.replace(/:::collapse\s*\n?([\s\S]*?)\n?:::/gi, (_, inner) => {
-    return `<blockquote expandable>${inner.trim()}</blockquote>`;
+  // 4. Сворачиваемые блоки :::collapse [open] Title\n...\n::: -> <blockquote expandable>
+  text = text.replace(/:::collapse(?:\s+(?:open\s+)?([^\n]*))?\n?([\s\S]*?)\n?:::/gi, (_, title, body) => {
+    const head = title && title.trim() ? `<b>${title.trim()}</b>\n` : '';
+    const innerLines = String(body || '').trim().split('\n').map(formatTelegramLineBlockElements).join('\n');
+    return `<blockquote expandable>${head}${innerLines}</blockquote>`;
   });
 
   // 5. Ссылки [текст](https://...)
-  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|ZXVVARTOKEN\d+VXZ)\)/g, (_, label, url) => {
     return `<a href="${url}">${label}</a>`;
   });
 
-  // 6. Построчная обработка: Заголовки H1-H6, Разделители, Чек-листы, Цитаты и Выносные/Сворачиваемые цитаты
+  // 6. Построчная обработка + таблицы в шаблоне
   const lines = text.split('\n');
   const processedLines = [];
   let quoteBuffer = [];
@@ -482,52 +611,50 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
     }
   };
 
-  for (let line of lines) {
-    // Выносная / сворачиваемая цитата (**> или >>)
-    if (/^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(line)) {
-      if (quoteBuffer.length > 0) flushQuotes();
-      expandableQuoteBuffer.push(line.replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, ''));
-      continue;
-    }
-    // Обычная цитата (> )
-    if (/^&gt;\s?(.*)$/.test(line)) {
-      if (expandableQuoteBuffer.length > 0) flushQuotes();
-      quoteBuffer.push(line.replace(/^&gt;\s?/, ''));
-      continue;
-    }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
 
-    flushQuotes();
-
-    // Разделитель (--- или *** или ___)
-    if (/^\s*(?:---+|───+|\*\*\*+)\s*$/.test(line)) {
-      processedLines.push('──────────────────');
-      continue;
-    }
-
-    // Заголовки H1..H6 (# .. ######)
-    const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
-    if (headingMatch) {
-      const level = headingMatch[1].length;
-      const content = headingMatch[2].trim();
-      if (level <= 2) {
-        processedLines.push(`<b>${content.toUpperCase()}</b>`);
-      } else if (level <= 4) {
-        processedLines.push(`<b>${content}</b>`);
-      } else {
-        processedLines.push(`<b><i>${content}</i></b>`);
+    // Markdown-таблица в legacy fallback -> blockquote со строками
+    if (isMarkdownTableRowLine(line) && i + 1 < lines.length && isMarkdownTableSeparatorLine(lines[i + 1])) {
+      flushQuotes();
+      i += 1; // пропуск разделителя
+      const tableRows = [];
+      while (i + 1 < lines.length && isMarkdownTableRowLine(lines[i + 1])) {
+        i += 1;
+        const cells = splitMarkdownTableCells(lines[i]).map(c => c.replace(/&lt;br\s*\/?&gt;/gi, ' · '));
+        const labelCell = cells[0] || '';
+        const valueCells = cells.slice(1).map(c => c.trim()).filter(Boolean);
+        if (valueCells.length > 0) {
+          tableRows.push(labelCell ? `• ${labelCell}: ${valueCells.join(' — ')}` : `• ${valueCells.join(' — ')}`);
+        }
+      }
+      if (tableRows.length > 0) {
+        processedLines.push(`<blockquote>${tableRows.join('\n')}</blockquote>`);
       }
       continue;
     }
 
-    // Контрольный список (чек-лист): - [x] или - [ ] или [x] / [ ]
-    line = line
-      .replace(/^(\s*(?:[-*•]\s+)?)\[\s*[xXхХ✓✔]\s*\]\s+/, '$1☑️ ')
-      .replace(/^(\s*(?:[-*•]\s+)?)\[\s*\]\s+/, '$1⬜ ');
+    if (/^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(line)) {
+      if (quoteBuffer.length > 0) flushQuotes();
+      const inner = line.replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, '');
+      expandableQuoteBuffer.push(formatTelegramLineBlockElements(inner));
+      continue;
+    }
+    if (/^&gt;&gt;&gt;\s?(.*)$/.test(line)) {
+      if (expandableQuoteBuffer.length > 0) flushQuotes();
+      const inner = line.replace(/^&gt;&gt;&gt;\s?/, '');
+      quoteBuffer.push(formatTelegramLineBlockElements(inner));
+      continue;
+    }
+    if (/^&gt;\s?(.*)$/.test(line)) {
+      if (expandableQuoteBuffer.length > 0) flushQuotes();
+      const inner = line.replace(/^&gt;\s?/, '');
+      quoteBuffer.push(formatTelegramLineBlockElements(inner));
+      continue;
+    }
 
-    // Маркированный список (- пункт -> • пункт)
-    line = line.replace(/^(\s*)-\s+/, '$1• ');
-
-    processedLines.push(line);
+    flushQuotes();
+    processedLines.push(formatTelegramLineBlockElements(line));
   }
   flushQuotes();
   text = processedLines.join('\n');
@@ -536,10 +663,10 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
   text = text.replace(/\^\{([^}\n]+)\}/g, (_, inner) => toUnicodeSuperscript(inner));
   text = text.replace(/~\{([^}\n]+)\}/g, (_, inner) => toUnicodeSubscript(inner));
 
-  // 8. Мелкий шрифт ~small~ или [--текст--]
+  // 8. Мелкий шрифт [--текст--]
   text = text.replace(/\[--([^\n\]]+)--\]/g, '<i>$1</i>');
 
-  // 9. Выделенный текст ==текст== (в Telegram HTML рендерится плашкой <code>)
+  // 9. Выделенный текст ==текст== (в legacy HTML рендерится <code>)
   text = text.replace(/==([^\n=]+)==/g, '<code>$1</code>');
 
   // 10. Спойлер ||текст||
@@ -565,6 +692,318 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
 }
 
 /**
+ * Очищает пустые или неполные фрагменты внутри сгенерированного Telegram Rich HTML.
+ */
+function cleanInterpolatedRichHtml(html) {
+  let out = String(html || '');
+  // Убираем артефакты пустых скобок типа "(Главный корпус, эт.)" или "(, 2 эт.)"
+  out = out
+    .replace(/\(\s*перерыв\s*(?:<code><\/code>|``)?\s*\)/gi, '')
+    .replace(/\(\s*,\s*(\d+\s*(?:эт\.?|этаж))\)/gi, '($1)')
+    .replace(/\(\s*([^,()]+),\s*(?:эт\.?|этаж)\)/gi, '($1)')
+    .replace(/\(\s*,?\s*(?:эт\.?|этаж)\s*\)/gi, '')
+    .replace(/\(\s*\)/g, '');
+
+  // Удаляем пустые строки <tr> в таблицах (где все ячейки значения после 1-го столбца пустые)
+  out = out.replace(/<tr>([\s\S]*?)<\/tr>/g, (full, rowInner) => {
+    if (rowInner.includes('<th')) return full;
+    const cells = [...rowInner.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(m => m[1]);
+    if (cells.length >= 2) {
+      const restPlain = cells.slice(1).map(c => c.replace(/<[^>]+>/g, '').trim()).join('');
+      if (!restPlain) return '';
+    } else if (cells.length === 1) {
+      const onlyPlain = cells[0].replace(/<[^>]+>/g, '').trim();
+      if (!onlyPlain) return '';
+    }
+    return full;
+  });
+
+  // Удаляем пустые <footer></footer> и пустые <p></p>
+  out = out
+    .replace(/<footer>\s*<\/footer>/g, '')
+    .replace(/<p>\s*(?:<br\s*\/?>\s*)*<\/p>/g, '');
+
+  return out.trim();
+}
+
+/**
+ * Конвертирует расширенный Markdown шаблона в нативный Telegram Bot API Rich HTML
+ * (для sendRichMessage / editMessageText с InputRichMessage.html).
+ * Используются только поддерживаемые Telegram Bot API 10.x теги и сущности.
+ */
+function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
+  const raw = String(markdownText == null ? '' : markdownText);
+  if (!raw) return '';
+
+  const inlineExpandKeys = new Set(['lessonsList', 'roomsList']);
+
+  // 1. Встраиваем многострочные markdown-переменные (таблицы/списки) до блочного парсинга,
+  // а обычные скалярные переменные защищаем токенами с безопасным экранированием.
+  const varTokens = [];
+  const expandedRaw = raw.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key) => {
+    const val = Object.prototype.hasOwnProperty.call(variables, key)
+      ? String(variables[key] == null ? '' : variables[key])
+      : '';
+    if (inlineExpandKeys.has(key)) {
+      return val;
+    }
+    const idx = varTokens.length;
+    varTokens.push(escapeTelegramHtml(val));
+    return `ZXVVARTOKEN${idx}VXZ`;
+  });
+
+  // 2. Экранируем HTML-символы шаблона и встроенных списков/таблиц
+  let text = escapeTelegramHtml(expandedRaw);
+
+  // 3. Выделяем fenced-блоки кода ```lang\n...\n```
+  const codeBlocks = [];
+  text = text.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    const cleanCode = code.replace(/^\n+|\n+$/g, '');
+    const cls = lang ? ` class="language-${lang}"` : '';
+    codeBlocks.push(`<pre><code${cls}>${cleanCode}</code></pre>`);
+    return `ZXVCODEBLOCK${idx}VXZ`;
+  });
+
+  function formatRichInline(src, { restoreVars = true } = {}) {
+    let s = String(src == null ? '' : src);
+    const localInlineCodes = [];
+    s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = localInlineCodes.length;
+      localInlineCodes.push(`<code>${code}</code>`);
+      return `ZXVRICHCODE${idx}VXZ`;
+    });
+
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|tg:\/\/[^\s)]+|ZXVVARTOKEN\d+VXZ)\)/g, (_, label, url) => {
+      return `<a href="${url}">${label}</a>`;
+    });
+
+    s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br/>');
+    s = s.replace(/\^\{([^}\n]+)\}/g, (_, inner) => `<sup>${inner}</sup>`);
+    s = s.replace(/~\{([^}\n]+)\}/g, (_, inner) => `<sub>${inner}</sub>`);
+    s = s.replace(/\[--([^\n\]]+)--\]/g, '<i>$1</i>');
+    s = s.replace(/==([^\n=]+)==/g, '<mark>$1</mark>');
+    s = s.replace(/\|\|([^\n|]+)\|\|/g, '<tg-spoiler>$1</tg-spoiler>');
+    s = s.replace(/~~([^\n~]+)~~/g, '<s>$1</s>');
+    s = s.replace(/\*\*([^\n*]+)\*\*/g, '<b>$1</b>');
+    s = s.replace(/__([^\n_]+)__/g, '<u>$1</u>');
+    s = s.replace(/(^|[\s(>«"'—–-])\*([^\n*]+)\*(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<b>$2</b>');
+    s = s.replace(/(^|[\s(>«"'—–-])_([^\n_]+)_(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<i>$2</i>');
+
+    s = s.replace(/ZXVRICHCODE(\d+)VXZ/g, (_, idx) => localInlineCodes[Number(idx)] || '');
+    if (restoreVars) {
+      s = s.replace(/ZXVVARTOKEN(\d+)VXZ/g, (_, idx) => varTokens[Number(idx)] || '');
+    }
+    return s;
+  }
+
+  function parseRichBlocks(lineList) {
+    const blocks = [];
+    let i = 0;
+
+    while (i < lineList.length) {
+      const line = lineList[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+
+      // Кодовый блок на отдельной строке
+      if (/^ZXVCODEBLOCK\d+VXZ$/.test(trimmed)) {
+        const matchIdx = trimmed.match(/^ZXVCODEBLOCK(\d+)VXZ$/)[1];
+        blocks.push(codeBlocks[Number(matchIdx)] || '');
+        i++;
+        continue;
+      }
+
+      // Разделитель --- / ─── / ***
+      if (/^\s*(?:---+|───+|\*\*\*+)\s*$/.test(line)) {
+        blocks.push('<hr/>');
+        i++;
+        continue;
+      }
+
+      // Сворачиваемый блок :::collapse [open] Title ... :::
+      const collapseStart = line.match(/^:::collapse(?:\s+(open))?(?:\s+(.+))?$/i);
+      if (collapseStart) {
+        const isOpen = Boolean(collapseStart[1]);
+        const summaryTitle = formatRichInline((collapseStart[2] || 'Подробнее').trim());
+        const innerLines = [];
+        i++;
+        while (i < lineList.length && !/^:::\s*$/.test(lineList[i])) {
+          innerLines.push(lineList[i]);
+          i++;
+        }
+        if (i < lineList.length && /^:::\s*$/.test(lineList[i])) i++;
+        const innerHtml = parseRichBlocks(innerLines);
+        blocks.push(`<details${isOpen ? ' open' : ''}><summary>${summaryTitle}</summary>${innerHtml}</details>`);
+        continue;
+      }
+
+      // Заголовки H1..H6
+      const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
+      if (headingMatch) {
+        const level = Math.min(6, Math.max(1, headingMatch[1].length));
+        blocks.push(`<h${level}>${formatRichInline(headingMatch[2].trim())}</h${level}>`);
+        i++;
+        continue;
+      }
+
+      // Самостоятельный футер [--текст--]
+      const footerMatch = trimmed.match(/^\[--([\s\S]+)--\]$/);
+      if (footerMatch && !trimmed.slice(3, -3).includes('[--')) {
+        blocks.push(`<footer>${formatRichInline(footerMatch[1].trim())}</footer>`);
+        i++;
+        continue;
+      }
+
+      // Markdown-таблица
+      if (isMarkdownTableRowLine(line) && i + 1 < lineList.length && isMarkdownTableSeparatorLine(lineList[i + 1])) {
+        const headers = splitMarkdownTableCells(line);
+        const aligns = parseTableAlignments(lineList[i + 1]);
+        i += 2;
+        const rowsHtml = [];
+        rowsHtml.push(
+          '<tr>' +
+          headers.map((h, colIdx) => {
+            const alignAttr = aligns[colIdx] && aligns[colIdx] !== 'left' ? ` align="${aligns[colIdx]}"` : '';
+            return `<th${alignAttr}>${formatRichInline(h)}</th>`;
+          }).join('') +
+          '</tr>'
+        );
+        while (i < lineList.length && isMarkdownTableRowLine(lineList[i])) {
+          const cells = splitMarkdownTableCells(lineList[i]);
+          rowsHtml.push(
+            '<tr>' +
+            headers.map((_, colIdx) => {
+              const alignAttr = aligns[colIdx] && aligns[colIdx] !== 'left' ? ` align="${aligns[colIdx]}"` : '';
+              return `<td${alignAttr}>${formatRichInline(cells[colIdx] || '')}</td>`;
+            }).join('') +
+            '</tr>'
+          );
+          i++;
+        }
+        blocks.push(`<table bordered striped compact>${rowsHtml.join('')}</table>`);
+        continue;
+      }
+
+      // Выносная pull-quote цитата (>>> )
+      if (/^&gt;&gt;&gt;\s?(.*)$/.test(line)) {
+        const qLines = [];
+        while (i < lineList.length && /^&gt;&gt;&gt;\s?(.*)$/.test(lineList[i])) {
+          qLines.push(formatRichInline(lineList[i].replace(/^&gt;&gt;&gt;\s?/, '')));
+          i++;
+        }
+        blocks.push(`<aside>${qLines.join('<br/>')}</aside>`);
+        continue;
+      }
+
+      // Сворачиваемая цитата (**> или >>)
+      if (/^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(line)) {
+        const qLines = [];
+        while (i < lineList.length && /^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(lineList[i])) {
+          const inner = lineList[i].replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, '').replace(/^[-*]\s+/, '• ');
+          qLines.push(formatRichInline(inner));
+          i++;
+        }
+        blocks.push(`<blockquote expandable>${qLines.join('<br/>')}</blockquote>`);
+        continue;
+      }
+
+      // Обычная цитата (> )
+      if (/^&gt;\s?(.*)$/.test(line)) {
+        const qLines = [];
+        while (i < lineList.length && /^&gt;\s?(.*)$/.test(lineList[i])) {
+          const inner = lineList[i].replace(/^&gt;\s?/, '').replace(/^[-*]\s+/, '• ');
+          qLines.push(formatRichInline(inner));
+          i++;
+        }
+        blocks.push(`<blockquote>${qLines.join('<br/>')}</blockquote>`);
+        continue;
+      }
+
+      // Контрольный список (- [x] / - [ ])
+      if (/^\s*(?:[-*•]\s+)?\[\s*(?:[xXхХ✓✔]|\s*)\s*\]\s+/.test(line)) {
+        const items = [];
+        while (i < lineList.length && /^\s*(?:[-*•]\s+)?\[\s*(?:[xXхХ✓✔]|\s*)\s*\]\s+/.test(lineList[i])) {
+          const checkedMatch = lineList[i].match(/^\s*(?:[-*•]\s+)?\[\s*([xXхХ✓✔])\s*\]\s+(.+)$/);
+          if (checkedMatch) {
+            items.push(`<li><input type="checkbox" checked>${formatRichInline(checkedMatch[2])}</li>`);
+          } else {
+            const uncheckedMatch = lineList[i].match(/^\s*(?:[-*•]\s+)?\[\s*\]\s+(.+)$/);
+            items.push(`<li><input type="checkbox">${formatRichInline(uncheckedMatch ? uncheckedMatch[1] : lineList[i])}</li>`);
+          }
+          i++;
+        }
+        blocks.push(`<ul>${items.join('')}</ul>`);
+        continue;
+      }
+
+      // Маркированный список (- / * / •)
+      if (/^\s*[-*•]\s+/.test(line)) {
+        const items = [];
+        while (i < lineList.length && /^\s*[-*•]\s+/.test(lineList[i])) {
+          const itemText = lineList[i].replace(/^\s*[-*•]\s+/, '');
+          items.push(`<li>${formatRichInline(itemText)}</li>`);
+          i++;
+        }
+        blocks.push(`<ul>${items.join('')}</ul>`);
+        continue;
+      }
+
+      // Нумерованный список (1. )
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items = [];
+        while (i < lineList.length && /^\s*\d+\.\s+/.test(lineList[i])) {
+          const itemText = lineList[i].replace(/^\s*\d+\.\s+/, '');
+          items.push(`<li>${formatRichInline(itemText)}</li>`);
+          i++;
+        }
+        blocks.push(`<ol>${items.join('')}</ol>`);
+        continue;
+      }
+
+      // Обычный абзац (собираем смежные строки до следующего блочного элемента или пустой строки)
+      const pLines = [];
+      while (i < lineList.length) {
+        const cur = lineList[i];
+        const curTrim = cur.trim();
+        if (!curTrim) break;
+        if (
+          /^ZXVCODEBLOCK\d+VXZ$/.test(curTrim) ||
+          /^\s*(?:---+|───+|\*\*\*+)\s*$/.test(cur) ||
+          /^:::collapse/i.test(cur) ||
+          /^(#{1,6})\s+/.test(cur) ||
+          /^\[--([\s\S]+)--\]$/.test(curTrim) ||
+          (isMarkdownTableRowLine(cur) && i + 1 < lineList.length && isMarkdownTableSeparatorLine(lineList[i + 1])) ||
+          /^&gt;/.test(cur) ||
+          /^(?:\*\*&gt;|&gt;&gt;)/.test(cur) ||
+          /^\s*(?:[-*•]\s+)?\[\s*(?:[xXхХ✓✔]|\s*)\s*\]\s+/.test(cur) ||
+          /^\s*[-*•]\s+/.test(cur) ||
+          /^\s*\d+\.\s+/.test(cur)
+        ) {
+          break;
+        }
+        pLines.push(formatRichInline(cur));
+        i++;
+      }
+      if (pLines.length > 0) {
+        blocks.push(`<p>${pLines.join('<br/>')}</p>`);
+      }
+    }
+
+    return blocks.join('');
+  }
+
+  let htmlOut = parseRichBlocks(text.split('\n'));
+  htmlOut = htmlOut.replace(/ZXVVARTOKEN(\d+)VXZ/g, (_, idx) => varTokens[Number(idx)] || '');
+  htmlOut = htmlOut.replace(/ZXVCODEBLOCK(\d+)VXZ/g, (_, idx) => codeBlocks[Number(idx)] || '');
+  return cleanInterpolatedRichHtml(htmlOut);
+}
+
+/**
  * Создаёт чистый plain-text вариант сообщения (для fallback, если Telegram отклонит HTML).
  */
 function renderTelegramPlainText(markdownText, variables = {}) {
@@ -575,15 +1014,31 @@ function renderTelegramPlainText(markdownText, variables = {}) {
       ? String(variables[key] == null ? '' : variables[key])
       : '';
   });
-  const plain = interpolated
-    .replace(/```([\s\S]*?)```/g, '$1')
+  const plainLines = interpolated
+    .replace(/<br\s*\/?>/gi, ' · ')
+    .replace(/```(?:[a-zA-Z0-9_-]*\n)?([\s\S]*?)```/g, '$1')
     .replace(/`([^`\n]+)`/g, '$1')
-    .replace(/:::collapse\s*\n?([\s\S]*?)\n?:::/gi, '$1')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)')
+    .replace(/:::collapse(?:\s+(?:open\s+)?([^\n]*))?\n?([\s\S]*?)\n?:::/gi, (_, t, b) => (t ? `${t.trim()}\n${b}` : b))
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|tg:\/\/[^\s)]+)\)/g, '$1 ($2)')
+    .split('\n')
+    .map((line) => {
+      if (isMarkdownTableSeparatorLine(line)) return null;
+      if (isMarkdownTableRowLine(line)) {
+        const cells = splitMarkdownTableCells(line).filter(Boolean);
+        return cells.length ? `• ${cells.join(' — ')}` : null;
+      }
+      return line;
+    })
+    .filter(line => line !== null)
+    .join('\n');
+
+  const plain = plainLines
+    .replace(/^(?:\*\*>|>>>|>>|>)\s?/gm, '')
     .replace(/^\s*(?:---+|───+|\*\*\*+)\s*$/gm, '──────────────────')
     .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^(\s*(?:[-*•]\s+)?)\[\s*[xXхХ✓✔]\s*\]\s+/gm, '$1☑️ ')
-    .replace(/^(\s*(?:[-*•]\s+)?)\[\s*\]\s+/gm, '$1⬜ ')
+    .replace(/^(\s*)(?:[-*•]\s+)?\[\s*[xXхХ✓✔]\s*\]\s+/gm, '$1☑️ ')
+    .replace(/^(\s*)(?:[-*•]\s+)?\[\s*\]\s+/gm, '$1⬜ ')
+    .replace(/^(\s*)[-*]\s+/gm, '$1• ')
     .replace(/\^\{([^}\n]+)\}/g, (_, inner) => toUnicodeSuperscript(inner))
     .replace(/~\{([^}\n]+)\}/g, (_, inner) => toUnicodeSubscript(inner))
     .replace(/\[--([^\n\]]+)--\]/g, '$1')
@@ -593,8 +1048,7 @@ function renderTelegramPlainText(markdownText, variables = {}) {
     .replace(/\*\*([^\n*]+)\*\*/g, '$1')
     .replace(/__([^\n_]+)__/g, '$1')
     .replace(/(^|[\s(>«"'])\*([^\n*]+)\*(?=$|[\s).,!?:;»"'<])/gm, '$1$2')
-    .replace(/(^|[\s(>«"'])_([^\n_]+)_(?=$|[\s).,!?:;»"'<])/gm, '$1$2')
-    .replace(/^(?:\*\*>|>>|>)\s?/gm, '');
+    .replace(/(^|[\s(>«"'])_([^\n_]+)_(?=$|[\s).,!?:;»"'<])/gm, '$1$2');
   return cleanInterpolatedLines(plain);
 }
 
@@ -963,6 +1417,73 @@ function sanitizeLocalMarkers(list) {
 const CHAT_MAX_MESSAGES = 120;
 const CHAT_PIN_TTL_MS = 6 * 60 * 60 * 1000;
 
+const DEFAULT_SITE_GUIDE = [
+  '## Поиск по кампусу и расписанию',
+  'В верхней строке поиска можно ввести номер аудитории (например, `100`, `050`, `302`), название места или синоним (`столовая`, `туалет`, `деканат ФВТ`, `медпункт`, `клоповник`), номер учебной группы (`546М`) или фамилию преподавателя.',
+  'Нажатие на аудиторию на карте или в поиске открывает карточку кабинета: этаж, описание, текущее расписание, статус («Свободна» / «Занята»), отзывы и кнопки «Сюда» / «Отсюда».',
+  '',
+  '## Свободные аудитории сейчас',
+  'Кнопка со значком двери/слоя включает режим свободных аудиторий: свободные подсвечиваются зелёным, занятые — красным, а карта показывает время до следующей пары. Переключатель этажей слева (`0`–`4`) позволяет быстро просматривать разные этажи.',
+  '',
+  '## Маршруты 2D и 2.5D стек этажей',
+  'Нажмите синюю кнопку маршрута в верхней панели или кнопку «Сюда» в карточке аудитории, выберите начальную и конечную точки — система построит кратчайший путь по графу коридоров, лестниц и переходов (с расчётом метров, минут и калорий).',
+  'В построенном маршруте доступен переключатель `2D` / `2.5D`: режим `2.5D` раскрывает этажи объёмным стеком и позволяет пошагово пролистать переходы между лестницами. Галочка «Также через улицу» разрешает уличные переходы между крыльями.',
+  '',
+  '## Гибридный GPS и геопозиция',
+  'Кнопка геопозиции (прицел) включает отслеживание: сигнал GPS пересчитывается в координаты SVG-плана корпуса и автоматически примагничивается (Map-Matching) к ближайшему коридору.',
+  'Если GPS активен, ИИ\'шка и конструктор маршрутов автоматически строят путь от вашей текущей точки (`__GPS__`).',
+  '',
+  '## Расписание, шпаргалка группы и заметки к парам',
+  'Вкладка «Расписание» и кнопка в профиле открывают полную сетку пар по неделям (Числитель / Знаменатель) для любой группы, преподавателя или аудитории.',
+  'Для учебных групп доступна кнопка «Шпаргалка» — единая сводка по всем предметам, преподавателям и кафедрам группы. Внутри любой пары авторизованные пользователи могут оставлять личные заметки.',
+  '',
+  '## Пользовательские метки (розетки, кофе, Wi-Fi) и отзывы',
+  'Авторизованные через Telegram пользователи могут ставить личные метки (розетки, Wi-Fi, кофе-поинты, перекрытия) прямо на карте и отправлять их на модерацию, чтобы они стали видимы всем студентам, а также оставлять отзывы к помещениям.',
+  '',
+  '## Умная ИИ\'шка v1.5',
+  'Нажмите кнопку «ИИ\'шка» в поисковой панели. Помощник знает текущее московское время, номер и чётность недели, ваш профиль и геопозицию. Спрашивайте: расписание на конкретный день, свободные аудитории на этаже, «где сейчас преподаватель», «успею ли поесть на перемене», «общие окна с группой», «тихая аудитория с розеткой», а также вопросы по работе сайта.',
+  'При полном закрытии чата ИИ\'шки (кнопка `✕`) подсветка свободных или найденных аудиторий на карте автоматически отключается.',
+  '',
+  '## Telegram-бот и уведомления',
+  'Привяжите аккаунт через кнопку «Войти через Telegram» в меню профиля справа сверху. После входа сохраняются группа/ФИО, избранные места, заметки к парам и включаются напоминания за 15 минут до начала пары (с номером аудитории и ссылкой на карту).',
+  '',
+  '## Офлайн-режим и PWA',
+  'Карта и кэшированные расписания работают даже без интернета (приложение автоматически переходит в офлайн при потере сети или ручном переключении в меню профиля). Сайт можно установить на экран телефона как PWA.'
+].join('\n');
+
+function sanitizeCustomFact(item, idx = 0) {
+  if (!item || typeof item !== 'object') return null;
+  const title = String(item.title || '').trim().slice(0, 120);
+  const answer = String(item.answer ?? item.content ?? '').trim().slice(0, 2000);
+  if (!title && !answer) return null;
+  const keywords = Array.isArray(item.keywords)
+    ? item.keywords.map(k => String(k || '').trim()).filter(Boolean).join(', ').slice(0, 300)
+    : String(item.keywords || '').trim().slice(0, 300);
+  const id = String(item.id || `fact_${Date.now()}_${idx}`).trim().slice(0, 80);
+  return {
+    id,
+    title: title || 'Факт базы знаний',
+    keywords,
+    answer
+  };
+}
+
+function normalizeKnowledgeBase(raw) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const hasGuide = typeof src.siteGuide === 'string' && src.siteGuide.trim().length > 0;
+  const siteGuide = hasGuide ? src.siteGuide.slice(0, 40000) : DEFAULT_SITE_GUIDE;
+  const customFacts = Array.isArray(src.customFacts)
+    ? src.customFacts.map((f, i) => sanitizeCustomFact(f, i)).filter(Boolean).slice(0, 150)
+    : [];
+  const updatedAt = Number(src.updatedAt) || 0;
+  return {
+    siteGuide,
+    customFacts,
+    updatedAt,
+    isDefaultGuide: !hasGuide || siteGuide.trim() === DEFAULT_SITE_GUIDE.trim()
+  };
+}
+
 function sanitizeChatMessageItem(m) {
   if (!m || typeof m !== 'object') return null;
   const text = String(m.text || '').replace(/\r\n/g, '\n').trim().slice(0, 280);
@@ -1073,33 +1594,81 @@ function sanitizeTemplateButtons(buttons) {
     const text = String(b.text || '').trim().slice(0, 120);
     if (!text) continue;
     const rawType = String(b.type || 'webapp').trim().toLowerCase();
-    const type = ['webapp', 'url', 'callback', 'reply'].includes(rawType) ? rawType : 'webapp';
+    const type = ['webapp', 'url', 'callback', 'reply', 'copy_text'].includes(rawType) ? rawType : 'webapp';
     const value = String(b.value || '').trim().slice(0, 500);
-    cleaned.push({ text, type, value });
+    const rawStyle = String(b.style || '').trim().toLowerCase();
+    const style = ['primary', 'success', 'danger', 'link'].includes(rawStyle) ? rawStyle : '';
+    const item = { text, type, value };
+    if (style) item.style = style;
+    cleaned.push(item);
   }
   return cleaned;
+}
+
+const BOT_TEMPLATE_SCHEMA_VERSION = 3;
+
+function normalizeBotConfig(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  let webappUrl = String(src.webappUrl || DEFAULT_BOT_CONFIG.webappUrl).trim();
+  if (!webappUrl || /ais-pre-|run\.app/i.test(webappUrl)) {
+    webappUrl = DEFAULT_BOT_CONFIG.webappUrl;
+  }
+  if (!webappUrl.endsWith('/')) webappUrl += '/';
+  const testRecipientTgId = Number(src.testRecipientTgId) > 0
+    ? Number(src.testRecipientTgId)
+    : DEFAULT_BOT_CONFIG.testRecipientTgId;
+  const testRecipientName = String(src.testRecipientName || DEFAULT_BOT_CONFIG.testRecipientName).trim().slice(0, 64) || 'Роман';
+  const freePageSize = Math.max(5, Math.min(25, Math.round(Number(src.freePageSize) || DEFAULT_BOT_CONFIG.freePageSize)));
+  const scheduleShowBreak = src.scheduleShowBreak !== undefined ? Boolean(src.scheduleShowBreak) : DEFAULT_BOT_CONFIG.scheduleShowBreak;
+  const scheduleMergeSubgroups = src.scheduleMergeSubgroups !== undefined ? Boolean(src.scheduleMergeSubgroups) : DEFAULT_BOT_CONFIG.scheduleMergeSubgroups;
+  const scheduleOpenAllDays = src.scheduleOpenAllDays !== undefined ? Boolean(src.scheduleOpenAllDays) : DEFAULT_BOT_CONFIG.scheduleOpenAllDays;
+  const defaultButtonMode = ['inline', 'embedded', 'none'].includes(src.defaultButtonMode) ? src.defaultButtonMode : DEFAULT_BOT_CONFIG.defaultButtonMode;
+  const defaultButtonsPerRow = Number(src.defaultButtonsPerRow) === 2 ? 2 : 1;
+
+  return {
+    webappUrl,
+    testRecipientTgId,
+    testRecipientName,
+    freePageSize,
+    scheduleShowBreak,
+    scheduleMergeSubgroups,
+    scheduleOpenAllDays,
+    defaultButtonMode,
+    defaultButtonsPerRow
+  };
+}
+
+function hasRichTemplateSyntax(tplText) {
+  const s = String(tplText || '');
+  return /(?:^#{1,6}\s|^\|.+\|\s*$|:::collapse|==[^=\n]+==|\[--[^\]\n]+--\])/m.test(s);
 }
 
 class UserStore {
   constructor(filePath = DEFAULT_USERS_FILE, options = {}) {
     this.filePath = filePath;
     this.data = {
+      templateSchemaVersion: BOT_TEMPLATE_SCHEMA_VERSION,
       users: {},              // userId -> userRecord
       authCodes: {},          // 6-digit code -> { telegramId, firstName, username, expiresAt }
       authSessions: {},       // sessionToken -> { status: 'pending'|'verified', userId, expiresAt }
+      botConfig: { ...DEFAULT_BOT_CONFIG },
       botTemplates: {},       // templateId -> custom markdown string
-      botTemplateConfigs: {}, // templateId -> { enabled?: boolean, buttons?: Array<{text, type, value}> }
+      botTemplateConfigs: {}, // templateId -> { enabled?, buttons?, buttonMode?, buttonsPerRow?, customVars? }
       mapMarkers: [...DEFAULT_COMMUNITY_MARKERS],
       roomReviews: [],
       descriptionSuggestions: [],
       gpsConfig: JSON.parse(JSON.stringify(DEFAULT_GPS_CONFIG)),
+      knowledgeBase: normalizeKnowledgeBase(null),
       chatMessages: []
     };
     this._saveTimer = null;
     this._cloudPushTimer = null;
     this._pendingUserIds = new Set();
     this._lastMtime = 0;
+    this._lastStatCheckAt = 0;
+    this._dirty = false;
     const isDefaultStore = path.resolve(filePath) === path.resolve(DEFAULT_USERS_FILE);
+    this._isDefaultStore = isDefaultStore;
     const shouldUseCloud = options.enableCloud !== undefined ? Boolean(options.enableCloud) : isDefaultStore;
     this._cloudConfig = shouldUseCloud ? loadFirebaseCloudConfig() : null;
     this._cloudReady = false;
@@ -1109,6 +1678,13 @@ class UserStore {
     this._lastError = null;
     this._initPromise = null;
     this.load();
+    if (isDefaultStore) {
+      process.once('exit', () => {
+        if (this._dirty) {
+          try { this.flushSync(); } catch (e) {}
+        }
+      });
+    }
   }
 
   getCloudStatus() {
@@ -1180,6 +1756,7 @@ class UserStore {
       let cloudUsers = {};
       let cloudCodes = {};
       let cloudSessions = {};
+      let cloudBotConfig = null;
       let cloudBotTemplates = null;
       let cloudBotTemplateConfigs = null;
       let cloudMapMarkers = null;
@@ -1188,6 +1765,7 @@ class UserStore {
       let cloudGpsConfig = null;
       let cloudChatMessages = null;
       let snapshotExists = false;
+      let changedLocally = false;
 
       const resp = await fetch(snapshotUrl, {
         method: 'GET',
@@ -1208,10 +1786,17 @@ class UserStore {
         if (f.authSessionsJson && f.authSessionsJson.stringValue) {
           try { cloudSessions = JSON.parse(f.authSessionsJson.stringValue) || {}; } catch (e) {}
         }
-        if (f.botTemplatesJson && f.botTemplatesJson.stringValue) {
+        let cloudTemplateSchemaVersion = 1;
+        if (f.templateSchemaVersion) {
+          cloudTemplateSchemaVersion = Number(f.templateSchemaVersion.integerValue || f.templateSchemaVersion.stringValue || 1);
+        }
+        if (f.botConfigJson && f.botConfigJson.stringValue) {
+          try { cloudBotConfig = JSON.parse(f.botConfigJson.stringValue) || null; } catch (e) {}
+        }
+        if (f.botTemplatesJson && f.botTemplatesJson.stringValue && cloudTemplateSchemaVersion >= BOT_TEMPLATE_SCHEMA_VERSION) {
           try { cloudBotTemplates = JSON.parse(f.botTemplatesJson.stringValue) || {}; } catch (e) {}
         }
-        if (f.botTemplateConfigsJson && f.botTemplateConfigsJson.stringValue) {
+        if (f.botTemplateConfigsJson && f.botTemplateConfigsJson.stringValue && cloudTemplateSchemaVersion >= BOT_TEMPLATE_SCHEMA_VERSION) {
           try { cloudBotTemplateConfigs = JSON.parse(f.botTemplateConfigsJson.stringValue) || {}; } catch (e) {}
         }
         if (f.mapMarkersJson && f.mapMarkersJson.stringValue) {
@@ -1225,6 +1810,19 @@ class UserStore {
         }
         if (f.gpsConfigJson && f.gpsConfigJson.stringValue) {
           try { cloudGpsConfig = JSON.parse(f.gpsConfigJson.stringValue); } catch (e) {}
+        }
+        if (f.knowledgeBaseJson && f.knowledgeBaseJson.stringValue) {
+          try {
+            const parsedKb = JSON.parse(f.knowledgeBaseJson.stringValue);
+            if (parsedKb && typeof parsedKb === 'object') {
+              const cloudKb = normalizeKnowledgeBase(parsedKb);
+              const localKb = normalizeKnowledgeBase(this.data.knowledgeBase);
+              if (cloudKb.updatedAt > localKb.updatedAt) {
+                this.data.knowledgeBase = cloudKb;
+                changedLocally = true;
+              }
+            }
+          } catch (e) {}
         }
         if (f.chatMessagesJson && f.chatMessagesJson.stringValue) {
           try { cloudChatMessages = JSON.parse(f.chatMessagesJson.stringValue); } catch (e) {}
@@ -1266,7 +1864,6 @@ class UserStore {
       } catch (e) {}
 
       const localUserCountBefore = Object.keys(this.data.users).length;
-      let changedLocally = false;
 
       for (const [uid, cloudU] of Object.entries(cloudUsers)) {
         if (!uid || !cloudU || typeof cloudU !== 'object') continue;
@@ -1292,6 +1889,10 @@ class UserStore {
             changedLocally = true;
           }
         }
+      }
+
+      if (cloudBotConfig && typeof cloudBotConfig === 'object') {
+        this.data.botConfig = normalizeBotConfig({ ...this.data.botConfig, ...cloudBotConfig });
       }
 
       if (cloudBotTemplates && typeof cloudBotTemplates === 'object') {
@@ -1354,7 +1955,7 @@ class UserStore {
 
       this.cleanupExpired();
       if (changedLocally) {
-        this.flushSync();
+        this.flushAsync();
       }
 
       if (pushBackIfLocalHasData && (!snapshotExists || localUserCountBefore > 0)) {
@@ -1383,7 +1984,7 @@ class UserStore {
       const uids = Array.from(this._pendingUserIds);
       this._pendingUserIds.clear();
       this.pushToCloud(uids).catch(() => {});
-    }, 80);
+    }, 120);
   }
 
   async pushToCloud(userIds = []) {
@@ -1401,12 +2002,15 @@ class UserStore {
           usersJson: { stringValue: JSON.stringify(this.data.users || {}) },
           authCodesJson: { stringValue: JSON.stringify(this.data.authCodes || {}) },
           authSessionsJson: { stringValue: JSON.stringify(this.data.authSessions || {}) },
+          templateSchemaVersion: { integerValue: String(BOT_TEMPLATE_SCHEMA_VERSION) },
+          botConfigJson: { stringValue: JSON.stringify(normalizeBotConfig(this.data.botConfig)) },
           botTemplatesJson: { stringValue: JSON.stringify(this.data.botTemplates || {}) },
           botTemplateConfigsJson: { stringValue: JSON.stringify(this.data.botTemplateConfigs || {}) },
           mapMarkersJson: { stringValue: JSON.stringify(this.data.mapMarkers || []) },
           roomReviewsJson: { stringValue: JSON.stringify(this.data.roomReviews || []) },
           descriptionSuggestionsJson: { stringValue: JSON.stringify(this.data.descriptionSuggestions || []) },
           gpsConfigJson: { stringValue: JSON.stringify(this.data.gpsConfig || DEFAULT_GPS_CONFIG) },
+          knowledgeBaseJson: { stringValue: JSON.stringify(normalizeKnowledgeBase(this.data.knowledgeBase)) },
           chatMessagesJson: { stringValue: JSON.stringify(this.data.chatMessages || []) },
           updatedAt: { integerValue: String(now) }
         }
@@ -1498,12 +2102,19 @@ class UserStore {
               }
             }
           }
+          this.data.botConfig = normalizeBotConfig(parsed.botConfig);
+          const diskSchemaVersion = Number(parsed.templateSchemaVersion || 1);
+          const needsRichUpgrade = diskSchemaVersion < BOT_TEMPLATE_SCHEMA_VERSION;
           if (!this.data.botTemplates || typeof this.data.botTemplates !== 'object') {
             this.data.botTemplates = {};
           }
           for (const [tplId, tplText] of Object.entries(diskTemplates)) {
             if (DEFAULT_BOT_TEMPLATES[tplId] && typeof tplText === 'string') {
-              this.data.botTemplates[tplId] = tplText;
+              if (needsRichUpgrade) {
+                delete this.data.botTemplates[tplId];
+              } else {
+                this.data.botTemplates[tplId] = tplText;
+              }
             }
           }
           if (!this.data.botTemplateConfigs || typeof this.data.botTemplateConfigs !== 'object') {
@@ -1511,12 +2122,25 @@ class UserStore {
           }
           for (const [tplId, cfg] of Object.entries(diskTemplateConfigs)) {
             if (DEFAULT_BOT_TEMPLATES[tplId] && cfg && typeof cfg === 'object') {
-              this.data.botTemplateConfigs[tplId] = {
-                enabled: cfg.enabled !== false,
-                buttons: Array.isArray(cfg.buttons) ? sanitizeTemplateButtons(cfg.buttons) : undefined
-              };
+              if (needsRichUpgrade) {
+                this.data.botTemplateConfigs[tplId] = {
+                  enabled: cfg.enabled !== false
+                };
+              } else {
+                const cleanCfg = {
+                  enabled: cfg.enabled !== false
+                };
+                if (Array.isArray(cfg.buttons)) cleanCfg.buttons = sanitizeTemplateButtons(cfg.buttons);
+                if (['inline', 'embedded', 'none'].includes(cfg.buttonMode)) cleanCfg.buttonMode = cfg.buttonMode;
+                if (Number(cfg.buttonsPerRow) === 1 || Number(cfg.buttonsPerRow) === 2) cleanCfg.buttonsPerRow = Number(cfg.buttonsPerRow);
+                if (cfg.customVars && typeof cfg.customVars === 'object' && !Array.isArray(cfg.customVars)) {
+                  cleanCfg.customVars = { ...cfg.customVars };
+                }
+                this.data.botTemplateConfigs[tplId] = cleanCfg;
+              }
             }
           }
+          this.data.templateSchemaVersion = BOT_TEMPLATE_SCHEMA_VERSION;
           if (Array.isArray(parsed.mapMarkers)) {
             this.data.mapMarkers = parsed.mapMarkers;
           }
@@ -1531,6 +2155,11 @@ class UserStore {
           } else {
             this.data.gpsConfig = normalizeGpsConfig(DEFAULT_GPS_CONFIG);
           }
+          if (parsed.knowledgeBase && typeof parsed.knowledgeBase === 'object') {
+            this.data.knowledgeBase = normalizeKnowledgeBase(parsed.knowledgeBase);
+          } else {
+            this.data.knowledgeBase = normalizeKnowledgeBase(null);
+          }
           if (Array.isArray(parsed.chatMessages)) {
             this.data.chatMessages = parsed.chatMessages
               .map(sanitizeChatMessageItem)
@@ -1539,6 +2168,7 @@ class UserStore {
               .slice(-CHAT_MAX_MESSAGES);
           }
           this._lastMtime = stat.mtimeMs;
+          this._lastStatCheckAt = Date.now();
         }
       }
     } catch (e) {
@@ -1546,8 +2176,13 @@ class UserStore {
     }
   }
 
-  reloadIfChanged() {
+  reloadIfChanged(force = false) {
     try {
+      const now = Date.now();
+      if (!force && this._isDefaultStore && (now - this._lastStatCheckAt < 1500)) {
+        return;
+      }
+      this._lastStatCheckAt = now;
       if (!fs.existsSync(this.filePath)) return;
       const stat = fs.statSync(this.filePath);
       if (!this._lastMtime || stat.mtimeMs > this._lastMtime) {
@@ -1558,7 +2193,9 @@ class UserStore {
 
   save(immediate = false, changedUserId = null) {
     this.cleanupExpired();
-    if (immediate) {
+    this._dirty = true;
+    // Для тестовых сторов сохраняем синхронно, а для рабочего стора — неблокирующе в фоне
+    if (immediate && !this._isDefaultStore) {
       if (this._saveTimer) {
         clearTimeout(this._saveTimer);
         this._saveTimer = null;
@@ -1571,7 +2208,10 @@ class UserStore {
     this._saveTimer = setTimeout(() => {
       this._saveTimer = null;
       this.flushAsync();
-    }, 100);
+    }, immediate ? 40 : 120);
+    if (this._saveTimer && typeof this._saveTimer.unref === 'function') {
+      this._saveTimer.unref();
+    }
     this.scheduleCloudPush(changedUserId);
   }
 
@@ -1582,8 +2222,10 @@ class UserStore {
       const tmpFile = `${this.filePath}.tmp`;
       fs.writeFileSync(tmpFile, JSON.stringify(this.data, null, 2), 'utf8');
       fs.renameSync(tmpFile, this.filePath);
+      this._dirty = false;
       try {
         this._lastMtime = fs.statSync(this.filePath).mtimeMs;
+        this._lastStatCheckAt = Date.now();
       } catch (e) {}
     } catch (e) {
       console.error('[users] Ошибка сохранения базы пользователей:', e.message);
@@ -1597,9 +2239,11 @@ class UserStore {
       const tmpFile = `${this.filePath}.tmp`;
       await fs.promises.writeFile(tmpFile, JSON.stringify(this.data, null, 2), 'utf8');
       await fs.promises.rename(tmpFile, this.filePath);
+      this._dirty = false;
       try {
         const stat = await fs.promises.stat(this.filePath);
         this._lastMtime = stat.mtimeMs;
+        this._lastStatCheckAt = Date.now();
       } catch (e) {}
     } catch (e) {
       console.error('[users] Ошибка асинхронного сохранения базы пользователей:', e.message);
@@ -1630,7 +2274,39 @@ class UserStore {
     }
   }
 
-  // ================ ШАБЛОНЫ СООБЩЕНИЙ БОТА ================
+  // ================ ГЛОБАЛЬНЫЕ НАСТРОЙКИ И ШАБЛОНЫ СООБЩЕНИЙ БОТА ================
+
+  getBotConfig() {
+    this.reloadIfChanged();
+    this.data.botConfig = normalizeBotConfig(this.data.botConfig);
+    return { ...this.data.botConfig };
+  }
+
+  saveBotConfig(patch = {}) {
+    this.reloadIfChanged();
+    const cur = this.getBotConfig();
+    this.data.botConfig = normalizeBotConfig({ ...cur, ...patch });
+    this.save(true);
+    return { ...this.data.botConfig };
+  }
+
+  getBotTemplateConfig(templateId) {
+    this.reloadIfChanged();
+    const botCfg = this.getBotConfig();
+    const cfg = (this.data.botTemplateConfigs && this.data.botTemplateConfigs[templateId]) || {};
+    return {
+      enabled: cfg.enabled !== false,
+      buttonMode: ['inline', 'embedded', 'none'].includes(cfg.buttonMode)
+        ? cfg.buttonMode
+        : (botCfg.defaultButtonMode || 'inline'),
+      buttonsPerRow: (Number(cfg.buttonsPerRow) === 1 || Number(cfg.buttonsPerRow) === 2)
+        ? Number(cfg.buttonsPerRow)
+        : (botCfg.defaultButtonsPerRow || 1),
+      customVars: (cfg.customVars && typeof cfg.customVars === 'object' && !Array.isArray(cfg.customVars))
+        ? { ...cfg.customVars }
+        : {}
+    };
+  }
 
   getBotTemplateRaw(templateId) {
     this.reloadIfChanged();
@@ -1660,6 +2336,8 @@ class UserStore {
   }
 
   renderBotTemplateButtons(templateId, variables = {}) {
+    const tplCfg = this.getBotTemplateConfig(templateId);
+    if (tplCfg.buttonMode === 'none') return [];
     const buttons = this.getBotTemplateButtons(templateId);
     const interpolate = (str) => String(str || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key) => {
       return Object.prototype.hasOwnProperty.call(variables, key)
@@ -1671,7 +2349,8 @@ class UserStore {
       .map(b => ({
         text: interpolate(b.text),
         type: b.type || 'webapp',
-        value: interpolate(b.value)
+        value: interpolate(b.value),
+        ...(b.style ? { style: b.style } : {})
       }))
       .filter(b => b.text && b.value);
   }
@@ -1679,13 +2358,22 @@ class UserStore {
   renderBotMessage(templateId, variables = {}) {
     const rawTemplate = this.getBotTemplateRaw(templateId);
     const enabled = this.isBotTemplateEnabled(templateId);
-    const buttons = this.renderBotTemplateButtons(templateId, variables);
+    const tplConfig = this.getBotTemplateConfig(templateId);
+    const mergedVars = {
+      ...(tplConfig.customVars || {}),
+      ...(variables || {})
+    };
+    const buttons = this.renderBotTemplateButtons(templateId, mergedVars);
     return {
       enabled,
       rawTemplate,
       buttons,
-      html: renderTelegramMarkdownToHtml(rawTemplate, variables),
-      text: renderTelegramPlainText(rawTemplate, variables)
+      buttonMode: tplConfig.buttonMode,
+      buttonsPerRow: tplConfig.buttonsPerRow,
+      customVars: tplConfig.customVars,
+      richHtml: renderTelegramMarkdownToRichHtml(rawTemplate, mergedVars),
+      html: renderTelegramMarkdownToHtml(rawTemplate, mergedVars),
+      text: renderTelegramPlainText(rawTemplate, mergedVars)
     };
   }
 
@@ -1693,6 +2381,7 @@ class UserStore {
     this.reloadIfChanged();
     const customMap = this.data.botTemplates || {};
     const cfgMap = this.data.botTemplateConfigs || {};
+    const botCfg = this.getBotConfig();
     return Object.values(DEFAULT_BOT_TEMPLATES).map(meta => {
       const hasCustomText = typeof customMap[meta.id] === 'string' && customMap[meta.id].trim().length > 0 && customMap[meta.id] !== meta.defaultText;
       const currentText = hasCustomText ? customMap[meta.id] : meta.defaultText;
@@ -1700,8 +2389,14 @@ class UserStore {
       const enabled = cfg.enabled !== false;
       const defaultButtons = Array.isArray(meta.defaultButtons) ? meta.defaultButtons : [];
       const currentButtons = Array.isArray(cfg.buttons) ? cfg.buttons : defaultButtons;
+      const buttonMode = ['inline', 'embedded', 'none'].includes(cfg.buttonMode) ? cfg.buttonMode : (botCfg.defaultButtonMode || 'inline');
+      const buttonsPerRow = (Number(cfg.buttonsPerRow) === 1 || Number(cfg.buttonsPerRow) === 2) ? Number(cfg.buttonsPerRow) : (botCfg.defaultButtonsPerRow || 1);
+      const customVars = (cfg.customVars && typeof cfg.customVars === 'object' && !Array.isArray(cfg.customVars)) ? { ...cfg.customVars } : {};
       const hasCustomButtons = Array.isArray(cfg.buttons) && JSON.stringify(cfg.buttons) !== JSON.stringify(defaultButtons);
-      const isModified = hasCustomText || !enabled || hasCustomButtons;
+      const hasCustomMode = Boolean(cfg.buttonMode && cfg.buttonMode !== (botCfg.defaultButtonMode || 'inline'));
+      const hasCustomPerRow = Boolean(cfg.buttonsPerRow && Number(cfg.buttonsPerRow) !== (botCfg.defaultButtonsPerRow || 1));
+      const hasCustomVars = Object.keys(customVars).length > 0;
+      const isModified = hasCustomText || !enabled || hasCustomButtons || hasCustomMode || hasCustomPerRow || hasCustomVars;
 
       return {
         id: meta.id,
@@ -1713,6 +2408,9 @@ class UserStore {
         defaultText: meta.defaultText,
         text: currentText,
         enabled,
+        buttonMode,
+        buttonsPerRow,
+        customVars,
         defaultButtons,
         buttons: currentButtons,
         isModified
@@ -1749,6 +2447,37 @@ class UserStore {
       if (options.enabled !== undefined) {
         nextCfg.enabled = Boolean(options.enabled);
       }
+      if (options.buttonMode !== undefined) {
+        if (['inline', 'embedded', 'none'].includes(options.buttonMode)) {
+          nextCfg.buttonMode = options.buttonMode;
+        } else {
+          delete nextCfg.buttonMode;
+        }
+      }
+      if (options.buttonsPerRow !== undefined) {
+        const bpr = Number(options.buttonsPerRow);
+        if (bpr === 1 || bpr === 2) {
+          nextCfg.buttonsPerRow = bpr;
+        } else {
+          delete nextCfg.buttonsPerRow;
+        }
+      }
+      if (options.customVars !== undefined) {
+        if (options.customVars && typeof options.customVars === 'object' && !Array.isArray(options.customVars)) {
+          const cleanedVars = {};
+          for (const [k, v] of Object.entries(options.customVars)) {
+            const valStr = String(v == null ? '' : v).trim();
+            if (k && valStr) cleanedVars[String(k).slice(0, 60)] = valStr.slice(0, 1000);
+          }
+          if (Object.keys(cleanedVars).length > 0) {
+            nextCfg.customVars = cleanedVars;
+          } else {
+            delete nextCfg.customVars;
+          }
+        } else {
+          delete nextCfg.customVars;
+        }
+      }
       if (Array.isArray(options.buttons)) {
         const cleanBtns = sanitizeTemplateButtons(options.buttons);
         const defaultBtns = Array.isArray(meta.defaultButtons) ? meta.defaultButtons : [];
@@ -1759,7 +2488,13 @@ class UserStore {
         }
       }
 
-      if (nextCfg.enabled !== false && nextCfg.buttons === undefined) {
+      if (
+        nextCfg.enabled !== false &&
+        nextCfg.buttons === undefined &&
+        nextCfg.buttonMode === undefined &&
+        nextCfg.buttonsPerRow === undefined &&
+        nextCfg.customVars === undefined
+      ) {
         delete this.data.botTemplateConfigs[templateId];
       } else {
         this.data.botTemplateConfigs[templateId] = nextCfg;
@@ -1874,6 +2609,39 @@ class UserStore {
     this.data.gpsConfig = normalizeGpsConfig(merged);
     this.save(true);
     return this.data.gpsConfig;
+  }
+
+  // ================ БАЗА ЗНАНИЙ И ИНСТРУКЦИЯ ИИ'ШКИ ================
+
+  getKnowledgeBase() {
+    this.reloadIfChanged();
+    this.data.knowledgeBase = normalizeKnowledgeBase(this.data.knowledgeBase);
+    return this.data.knowledgeBase;
+  }
+
+  saveKnowledgeBase(patch = {}) {
+    this.reloadIfChanged();
+    const cur = this.getKnowledgeBase();
+    const next = normalizeKnowledgeBase({
+      siteGuide: patch.siteGuide !== undefined ? String(patch.siteGuide || '') : cur.siteGuide,
+      customFacts: patch.customFacts !== undefined ? patch.customFacts : cur.customFacts,
+      updatedAt: Date.now()
+    });
+    this.data.knowledgeBase = next;
+    this.save(true);
+    return this.data.knowledgeBase;
+  }
+
+  resetSiteGuide() {
+    this.reloadIfChanged();
+    const cur = this.getKnowledgeBase();
+    this.data.knowledgeBase = normalizeKnowledgeBase({
+      siteGuide: DEFAULT_SITE_GUIDE,
+      customFacts: cur.customFacts,
+      updatedAt: Date.now()
+    });
+    this.save(true);
+    return this.data.knowledgeBase;
   }
 
   getMapMarkers({ includeAll = false, onlyApproved = false } = {}) {
@@ -2503,6 +3271,9 @@ class UserStore {
     if (payload.gpsConfig && typeof payload.gpsConfig === 'object') {
       this.data.gpsConfig = normalizeGpsConfig(payload.gpsConfig);
     }
+    if (payload.knowledgeBase && typeof payload.knowledgeBase === 'object') {
+      this.data.knowledgeBase = normalizeKnowledgeBase(payload.knowledgeBase);
+    }
 
     this.cleanupExpired();
     this.flushSync();
@@ -2765,8 +3536,10 @@ module.exports = {
   DEFAULT_BOT_TEMPLATES,
   DEFAULT_GPS_CONFIG,
   DEFAULT_COMMUNITY_MARKERS,
+  DEFAULT_SITE_GUIDE,
   escapeTelegramHtml,
   renderTelegramMarkdownToHtml,
+  renderTelegramMarkdownToRichHtml,
   renderTelegramPlainText,
   splitGroupAndLecturer,
   UserStore,

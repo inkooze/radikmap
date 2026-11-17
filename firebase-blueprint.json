@@ -29,6 +29,10 @@
           "type": "string",
           "description": "Serialized JSON array of global campus chat messages and temporary mood pins"
         },
+        "knowledgeBaseJson": {
+          "type": "string",
+          "description": "Serialized JSON object containing siteGuide markdown and admin customFacts for AI assistant"
+        },
         "updatedAt": {
           "type": "number",
           "description": "Epoch timestamp in milliseconds of last update"

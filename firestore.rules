@@ -11,6 +11,7 @@ service cloud.firestore {
         && data.authSessionsJson is string
         && data.authSessionsJson.size() <= 200000
         && (!('botTemplatesJson' in data) || (data.botTemplatesJson is string && data.botTemplatesJson.size() <= 200000))
+        && (!('knowledgeBaseJson' in data) || (data.knowledgeBaseJson is string && data.knowledgeBaseJson.size() <= 250000))
         && (!('chatMessagesJson' in data) || (data.chatMessagesJson is string && data.chatMessagesJson.size() <= 300000))
         && data.updatedAt is number;
     }

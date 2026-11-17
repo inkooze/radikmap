@@ -1,11 +1,11 @@
-const CACHE_NAME = 'rgrtu-map-v1.5.6';
+const CACHE_NAME = 'rgrtu-map-v1.5.11';
 
 const LOCAL_PRECACHE_URLS = [
   '/',
   '/index.html',
   '/favicon.ico',
-  '/css/style.css?v=1.5.6',
-  '/js/app.js?v=1.5.6',
+  '/css/style.css?v=1.5.11',
+  '/js/app.js?v=1.5.11',
   '/vendor/leaflet/leaflet.css',
   '/vendor/leaflet/leaflet.js',
   '/vendor/mdi/css/materialdesignicons.min.css',
@@ -14,7 +14,7 @@ const LOCAL_PRECACHE_URLS = [
   '/css/fonts/Onest-Cyrillic.woff2',
   '/css/fonts/Onest-Latin.woff2',
   '/data/rooms.json?v=1.5.6',
-  '/data/graph.json?v=1.5.6',
+  '/data/graph.json?v=1.5.9',
   '/data/cache.json',
   '/data/floor0.svg?v=1.5.6',
   '/data/floor1.svg?v=1.5.6',

@@ -20,9 +20,9 @@ const BREAKS = {
   '13:35': '14:20–14:25',
   '15:20': '16:05–16:10',
   '17:05': '17:50–17:55',
-  '18:45': '19:30–19:35',
-  '18:50': '19:35–19:40',
-  '20:25': '21:10–21:15'
+  '18:45': '19:25–19:30',
+  '18:50': '19:30–19:35',
+  '20:25': '21:05–21:10'
 };
 
 const LESSON_TYPES = {
@@ -129,14 +129,13 @@ const QUICK_TAGS = [
 ];
 
 const AI_QUICK_PROMPTS = [
-  '🟢 Какие аудитории сейчас свободны?',
-  'В каких аудиториях на этой неделе у Скворцова будут пары?',
-  'Какие аудитории сейчас свободны на 2 этаже?',
-  'Что сейчас в 302 аудитории?',
+  'Какие аудитории сейчас свободны?',
+  'Успею ли я поесть до следующей пары?',
+  'Где сейчас Скворцов?',
   'Расписание группы 445 на этой неделе',
-  'Какая сейчас пара и расписание звонков?',
-  'Где поесть в Главном корпусе?',
-  'Как пройти от входа до 100 аудитории?'
+  'Где аудитории с розетками и Wi-Fi?',
+  'Туалеты на этом этаже',
+  'Как пользоваться сайтом?'
 ];
 
 // ================ TELEGRAM ================
@@ -293,10 +292,160 @@ let routeState = {
 let routePickSide = 'from';
 let routeIncludeOutdoor = true;
 
-// ИИ-навигатор
+// ИИ-навигатор (v1.5)
 let aiMessages = [];
 let aiLoading = false;
 let aiFreeFloorFilter = 'all'; // 'all' | 0 | 1 | 2 | 3 | 4
+let aiPendingScrollToBottom = false;
+let aiPromptsMenuOpen = false;
+let aiHighlightState = {
+  freeModeFromAi: false,
+  categoryRoomIds: [],
+  categoryBuilding: null,
+  categoryFloor: null,
+  categoryLabel: '',
+  category: ''
+};
+let aiLastContextMeta = null;
+let siteGuideCache = null;
+
+// Слои категорий карты
+let mapCategoryLayers = {
+  wc: false,
+  buffet: false,
+  dekanat: false,
+  kafedra: false,
+  rectorate: false
+};
+try {
+  const savedLayers = JSON.parse(localStorage.getItem('radikmap_cat_layers') || '{}');
+  if (savedLayers && typeof savedLayers === 'object') {
+    mapCategoryLayers.wc = Boolean(savedLayers.wc);
+    mapCategoryLayers.buffet = Boolean(savedLayers.buffet);
+    mapCategoryLayers.dekanat = Boolean(savedLayers.dekanat);
+    mapCategoryLayers.kafedra = Boolean(savedLayers.kafedra);
+    mapCategoryLayers.rectorate = Boolean(savedLayers.rectorate);
+  }
+} catch (e) {}
+
+function saveMapCategoryLayers() {
+  try {
+    localStorage.setItem('radikmap_cat_layers', JSON.stringify(mapCategoryLayers));
+  } catch (e) {}
+}
+
+const SVG_ROOM_ID_ALIASES = {
+  C_kafedra_TPM: 'C_auditori_265',
+  C_kafedra_VM: 'C_auditori_435',
+  'C_kafedra_GМКУ': 'C_auditori_313a',
+  C_auditori_157a_sapr: 'C_auditori_157a',
+  C_auditori_157_sapr: 'C_auditori_157',
+  C_auditori_155_sapr: 'C_auditori_155',
+  C_auditori_155a_sapr: 'C_auditori_155a',
+  C_auditori_128_sapr: 'C_auditori_128',
+  C_spec_134a_aho: 'C_auditori_134a',
+  C_auditori_102l: 'C_spec_iibmt_lab_102l',
+  C_auditori_102k: 'C_spec_iibmt_lab_102k',
+  C_auditori_103: 'C_spec_iibmt_lab_103'
+};
+
+function resolveRoomShapesInMap(id) {
+  if (!id) return [];
+  if (roomShapes[id] && roomShapes[id].length > 0) return roomShapes[id];
+  const alias = SVG_ROOM_ID_ALIASES[id];
+  if (alias && roomShapes[alias] && roomShapes[alias].length > 0) return roomShapes[alias];
+  return [];
+}
+
+function getCurrentlyHighlightedRoomIdsAndLabel() {
+  const idSet = new Set();
+  const labels = [];
+
+  if (Array.isArray(aiHighlightState.categoryRoomIds) && aiHighlightState.categoryRoomIds.length > 0) {
+    aiHighlightState.categoryRoomIds.forEach(id => {
+      if (roomsMeta[id]) idSet.add(id);
+    });
+    if (aiHighlightState.categoryLabel) {
+      labels.push(aiHighlightState.categoryLabel);
+    }
+  }
+
+  const catLabelsMap = {
+    dekanat: 'Деканаты',
+    kafedra: 'Кафедры',
+    wc: 'Туалеты',
+    buffet: 'Буфеты и столовые',
+    rectorate: 'Ректорские помещения'
+  };
+  const activeLayerCats = ['dekanat', 'kafedra', 'wc', 'buffet', 'rectorate'].filter(c => mapCategoryLayers[c]);
+  if (activeLayerCats.length > 0) {
+    for (const [id, meta] of Object.entries(roomsMeta)) {
+      if (!meta || meta.building !== currentBuilding) continue;
+      for (const cat of activeLayerCats) {
+        if (roomMatchesCategoryLayer(meta, cat)) {
+          idSet.add(id);
+        }
+      }
+    }
+    activeLayerCats.forEach(c => {
+      if (catLabelsMap[c] && !labels.includes(catLabelsMap[c])) labels.push(catLabelsMap[c]);
+    });
+  }
+
+  if (freeModeOn && ((freeRoomIds && freeRoomIds.size > 0) || (busyRoomIds && busyRoomIds.size > 0))) {
+    if (freeRoomIds) {
+      freeRoomIds.forEach(id => {
+        if (roomsMeta[id]) idSet.add(id);
+      });
+    }
+    if (busyRoomIds) {
+      busyRoomIds.forEach(id => {
+        if (roomsMeta[id]) idSet.add(id);
+      });
+    }
+    if (!labels.includes('Свободные аудитории')) labels.push('Свободные аудитории');
+  }
+
+  let fallbackCategory = '';
+  if (idSet.size === 0 && Array.isArray(aiMessages)) {
+    for (let i = aiMessages.length - 1; i >= 0; i--) {
+      const m = aiMessages[i];
+      if (m && m.role === 'assistant') {
+        if (m.mapAction && Array.isArray(m.mapAction.roomIds) && m.mapAction.roomIds.length > 0) {
+          m.mapAction.roomIds.forEach(id => { if (roomsMeta[id]) idSet.add(id); });
+          if (m.mapAction.label) labels.push(m.mapAction.label);
+          if (m.mapAction.category) fallbackCategory = m.mapAction.category;
+          break;
+        }
+        if (Array.isArray(m.rooms) && m.rooms.length > 0) {
+          m.rooms.forEach(r => { if (r && r.id && roomsMeta[r.id]) idSet.add(r.id); });
+          labels.push('Найденные объекты');
+          break;
+        }
+      }
+    }
+  }
+
+  const resolvedCategory = aiHighlightState.category
+    || fallbackCategory
+    || (activeLayerCats.length === 1 ? activeLayerCats[0] : '');
+
+  return {
+    roomIds: [...idSet],
+    label: labels.join(' · ') || 'Обзор корпуса',
+    category: resolvedCategory
+  };
+}
+
+function roomMatchesCategoryLayer(meta, cat) {
+  if (!meta) return false;
+  if (cat === 'wc') return meta.type === 'wc';
+  if (cat === 'buffet') return meta.type === 'buffet';
+  if (cat === 'dekanat') return meta.type === 'dekanat' || /деканат/i.test(meta.name || '');
+  if (cat === 'kafedra') return meta.type === 'kafedra' || /^кафедр[аы](?=$|[^а-яёa-z0-9])/i.test(meta.name || '');
+  if (cat === 'rectorate') return /^(?:ректор|проректор)(?=$|[^а-яёa-z0-9])/i.test(String(meta.name || '').trim());
+  return false;
+}
 
 // Справочник расписания (Группы, Преподаватели и Аудитории)
 let scheduleDirectory = { ready: false, groups: [], lecturers: [], classrooms: [] };
@@ -712,17 +861,49 @@ function openPanel() {
   panel.classList.add('open');
   panel.classList.remove('mobile-minimized');
   document.body.classList.add('panel-is-open');
+  updatePanelHandle();
   smoothInvalidateSize(260);
-  setTimeout(updatePanelHandle, 260);
   syncModeUI();
+}
+
+function clearAiHighlights({ disableFreeIfAi = true, syncMessages = false } = {}) {
+  if (aiHighlightState.activatedLayer && Object.prototype.hasOwnProperty.call(mapCategoryLayers, aiHighlightState.activatedLayer)) {
+    const cat = aiHighlightState.activatedLayer;
+    mapCategoryLayers[cat] = false;
+    saveMapCategoryLayers();
+    const cb = document.querySelector(`#community-modal-backdrop input[data-layer-cat="${cat}"]`);
+    if (cb) cb.checked = false;
+    aiHighlightState.activatedLayer = null;
+  }
+  aiHighlightState.categoryRoomIds = [];
+  aiHighlightState.categoryBuilding = null;
+  aiHighlightState.categoryFloor = null;
+  aiHighlightState.categoryLabel = '';
+  aiHighlightState.category = '';
+  if (disableFreeIfAi && aiHighlightState.freeModeFromAi) {
+    aiHighlightState.freeModeFromAi = false;
+    freeModeOn = false;
+    freePanelCollapsed = false;
+    try { localStorage.setItem('free_mode', '0'); } catch (e) {}
+  }
+  if (syncMessages && Array.isArray(aiMessages)) {
+    aiMessages.forEach(m => { m.highlightActive = false; });
+  }
+  if (routeStackState && routeStackState.open && routeStackState.mode === 'highlight' && typeof closeRouteStack3d === 'function') {
+    closeRouteStack3d();
+  }
+  applyFreeHighlight();
 }
 
 function closePanel() {
   if (typeof closeRouteStack3d === 'function') {
     closeRouteStack3d();
   }
-  if (panelMode === 'ai' && window.innerWidth <= 768) {
-    triggerAiModeClosingTransition();
+  if (panelMode === 'ai') {
+    if (window.innerWidth <= 768) {
+      triggerAiModeClosingTransition();
+    }
+    clearAiHighlights({ disableFreeIfAi: true, syncMessages: true });
   }
   const panel = document.getElementById('panel');
   panel.classList.remove('open', 'mobile-compact', 'mobile-expanded', 'mobile-minimized', 'mobile-no-expand');
@@ -752,7 +933,7 @@ function collapseFreePanel() {
     triggerAiModeClosingTransition();
   }
   panel.classList.remove('open');
-  document.body.classList.remove('panel-is-open', 'route-mode-active', 'ai-mode-active');
+  document.body.classList.remove('panel-is-open', 'route-mode-active', 'ai-mode-active', 'stack-3d-with-panel');
   smoothInvalidateSize(260);
   updatePanelHandle();
   syncModeUI();
@@ -768,6 +949,10 @@ function expandFreePanel() {
     openPanel();
     renderAiPanel();
   }
+  if (routeStackState && routeStackState.open && routeStackState.mode === 'highlight') {
+    const isDesktopWithPanel = Boolean(document.getElementById('panel')?.classList.contains('open')) && window.innerWidth > 1050;
+    document.body.classList.toggle('stack-3d-with-panel', isDesktopWithPanel);
+  }
   updatePanelHandle();
   syncModeUI();
 }
@@ -775,6 +960,7 @@ function expandFreePanel() {
 function disableFreeMode() {
   freeModeOn = false;
   freePanelCollapsed = false;
+  aiHighlightState.freeModeFromAi = false;
   try { localStorage.setItem('free_mode', '0'); } catch (e) {}
   applyFreeHighlight();
   if (panelMode === 'ai' && document.getElementById('panel')?.classList.contains('open')) {
@@ -784,10 +970,12 @@ function disableFreeMode() {
   syncModeUI();
 }
 
-async function toggleFreeMode() {
+async function toggleFreeMode(options = {}) {
+  const fromAi = Boolean(options && options.fromAi);
   if (!freeModeOn) {
     freeModeOn = true;
     freePanelCollapsed = false;
+    aiHighlightState.freeModeFromAi = fromAi;
     try { localStorage.setItem('free_mode', '1'); } catch (e) {}
     await fetchFreeRooms();
     applyFreeHighlight();
@@ -1025,19 +1213,51 @@ function roomMatchesCurrentView(id) {
 function applyFreeHighlight() {
   Object.values(roomShapes).forEach(shapes => {
     shapes.forEach(s => {
-      s.classList.remove('room-free');
-      s.classList.remove('room-busy');
+      s.classList.remove(
+        'room-free',
+        'room-busy',
+        'room-ai-highlight',
+        'room-layer-wc',
+        'room-layer-buffet',
+        'room-layer-dekanat',
+        'room-layer-kafedra',
+        'room-layer-rectorate'
+      );
     });
   });
+
+  const activeLayerCats = ['wc', 'buffet', 'dekanat', 'kafedra', 'rectorate'].filter(c => mapCategoryLayers[c]);
+  if (activeLayerCats.length > 0) {
+    for (const [id, meta] of Object.entries(roomsMeta)) {
+      if (!roomMatchesCurrentView(id)) continue;
+      for (const cat of activeLayerCats) {
+        if (roomMatchesCategoryLayer(meta, cat)) {
+          resolveRoomShapesInMap(id).forEach(s => s.classList.add(`room-layer-${cat}`));
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(aiHighlightState.categoryRoomIds) && aiHighlightState.categoryRoomIds.length > 0) {
+    const cat = String(aiHighlightState.category || '').toLowerCase();
+    const aiCls = ['wc', 'buffet', 'dekanat', 'kafedra', 'rectorate'].includes(cat)
+      ? `room-layer-${cat}`
+      : 'room-ai-highlight';
+    for (const id of aiHighlightState.categoryRoomIds) {
+      if (!roomMatchesCurrentView(id)) continue;
+      resolveRoomShapesInMap(id).forEach(s => s.classList.add(aiCls));
+    }
+  }
+
   if (!freeModeOn) return;
 
   for (const id of freeRoomIds) {
     if (!roomMatchesCurrentView(id)) continue;
-    (roomShapes[id] || []).forEach(s => s.classList.add('room-free'));
+    resolveRoomShapesInMap(id).forEach(s => s.classList.add('room-free'));
   }
   for (const id of busyRoomIds) {
     if (!roomMatchesCurrentView(id)) continue;
-    (roomShapes[id] || []).forEach(s => s.classList.add('room-busy'));
+    resolveRoomShapesInMap(id).forEach(s => s.classList.add('room-busy'));
   }
 }
 
@@ -1308,11 +1528,21 @@ function updateFloorSwitcher() {
   if (floors.length < 2) return;
   const sw = document.createElement('div');
   sw.className = 'floor-switcher';
+
+  const is3dHighlightOpen = Boolean(routeStackState && routeStackState.open && routeStackState.mode === 'highlight');
+
   floors.forEach(f => {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.textContent = f;
-    if (f === currentFloor) btn.classList.add('active');
-    btn.addEventListener('click', () => showFloor(currentBuilding, f));
+    if (!is3dHighlightOpen && f === currentFloor) btn.classList.add('active');
+    btn.addEventListener('click', async () => {
+      if (routeStackState && routeStackState.open && routeStackState.mode === 'highlight') {
+        closeRouteStack3d();
+      }
+      await showFloor(currentBuilding, f);
+      if (panelMode === 'ai') renderAiPanel();
+    });
     sw.appendChild(btn);
   });
   wrap.appendChild(sw);
@@ -1962,6 +2192,205 @@ function setupSearch() {
 
 // ================ ИИ-НАВИГАТОР РГРТУ ================
 
+function formatAiInlineMarkdown(rawText) {
+  let s = escapeHtml(rawText || '');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  return s.replace(/\n/g, '<br>');
+}
+
+function buildScheduleDayCardHtml(card) {
+  const days = Array.isArray(card.days) ? card.days : [];
+  const nonEmptyDays = days.filter(d => Array.isArray(d.lessons) && d.lessons.length > 0);
+  const tableMode = card.entityType === 'lecturer' ? 'lecturer' : (card.entityType === 'classroom' ? 'room' : 'group');
+
+  let innerHtml = '';
+  if (nonEmptyDays.length > 0) {
+    const normalizedDays = nonEmptyDays.map(d => ({
+      dayName: d.dayName || '',
+      date: d.date || '',
+      dateText: d.dateText || '',
+      dateLabel: d.dateLabel || '',
+      lessons: (d.lessons || []).map(l => ({
+        ...l,
+        roomShort: l.roomShort || l.roomName || '',
+        lecturers: Array.isArray(l.lecturers) ? l.lecturers : (l.lecturer ? [l.lecturer] : [])
+      }))
+    }));
+    innerHtml = `<div class="ai-sched-table-host">${buildWeeklyScheduleTableHtml(normalizedDays, { mode: tableMode })}</div>`;
+  } else {
+    innerHtml = `<div class="ai-card-empty">Пар по расписанию нет.</div>`;
+  }
+
+  return `
+    <div class="ai-card ai-card-schedule" data-sched-days="${nonEmptyDays.length}">
+      ${innerHtml}
+    </div>
+  `;
+}
+
+function buildRoomListCardHtml(card) {
+  const list = Array.isArray(card.rooms) ? card.rooms.filter(r => r && roomsMeta[r.id]) : [];
+  if (!list.length) return '';
+  const itemsHtml = list.map(r => {
+    const meta = roomsMeta[r.id];
+    const floorText = meta.floor != null ? `${meta.floor} этаж` : '';
+    const statusPart = r.statusText ? ` · ${r.statusText}` : (meta.description ? ` · ${meta.description.split('\n')[0]}` : '');
+    return `
+      <div class="ai-room-row" data-room-id="${escapeHtml(r.id)}">
+        <div class="ai-room-info">
+          <div class="ai-room-title">${escapeHtml(formatRoomName(meta.name))}</div>
+          <div class="ai-room-sub tabular-nums">${escapeHtml(floorText)}${escapeHtml(statusPart)}</div>
+        </div>
+        <div class="ai-room-actions">
+          <button type="button" class="ai-room-btn" data-action="locate" data-room-id="${escapeHtml(r.id)}" title="Показать на карте" aria-label="Показать на карте">
+            <i class="mdi mdi-map-marker-radius-outline"></i>
+          </button>
+          <button type="button" class="ai-room-btn" data-action="route" data-room-id="${escapeHtml(r.id)}" title="Построить маршрут сюда">
+            <i class="mdi mdi-directions"></i><span>Маршрут</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="ai-card ai-card-rooms">
+      <div class="ai-room-list">${itemsHtml}</div>
+    </div>
+  `;
+}
+
+function buildMealCardHtml(card) {
+  const isOk = card.verdict === 'yes' || card.verdict === 'fits';
+  const isNo = card.verdict === 'no' || card.verdict === 'unlikely';
+  const verdictTone = isOk ? 'is-ok' : (card.verdict === 'tight' ? 'is-warn' : (isNo ? 'is-no' : 'is-info'));
+  const breakCell = card.breakRemainingMin != null
+    ? `<div class="ai-metric-cell"><span class="ai-metric-val tabular-nums">${card.breakRemainingMin} мин</span><span class="ai-metric-lbl">перемена</span></div>`
+    : '';
+  return `
+    <div class="ai-card ai-card-meal ${verdictTone}">
+      <div class="ai-metrics-strip">
+        ${breakCell}
+        <div class="ai-metric-cell"><span class="ai-metric-val tabular-nums">~${card.roundTripWalkMin ?? 3} мин</span><span class="ai-metric-lbl">путь туда-обратно</span></div>
+        <div class="ai-metric-cell"><span class="ai-metric-val tabular-nums">${card.totalMeters ?? 0} м</span><span class="ai-metric-lbl">дистанция</span></div>
+      </div>
+    </div>
+  `;
+}
+
+function buildCommonWindowsCardHtml(card) {
+  const days = Array.isArray(card.days) ? card.days : [];
+  const activeDays = days.filter(d => Array.isArray(d.commonSlots) && d.commonSlots.length > 0);
+  const bodyHtml = activeDays.length > 0
+    ? activeDays.map(d => `
+        <div class="ai-win-row">
+          <div class="ai-win-day">${escapeHtml(d.dayName || '')}</div>
+          <div class="ai-win-slots tabular-nums">${d.commonSlots.map(s => `${s.num} пара (${s.start}–${s.end})`).join(', ')}</div>
+        </div>
+      `).join('')
+    : `<div class="ai-card-empty">Совпадающих окон между парой и парой на этой неделе нет.</div>`;
+
+  return `
+    <div class="ai-card ai-card-windows">
+      <div class="ai-card-head">
+        <div class="ai-card-title">Общие окна: ${escapeHtml(card.myName || '')} и ${escapeHtml(card.peerName || '')}</div>
+      </div>
+      <div class="ai-win-list">${bodyHtml}</div>
+    </div>
+  `;
+}
+
+function buildGuideExcerptCardHtml(card) {
+  return `
+    <div class="ai-card ai-card-guide">
+      <div class="ai-card-head">
+        <div class="ai-card-title">${escapeHtml(card.title || 'Справка по сайту')}</div>
+      </div>
+      <div class="ai-guide-excerpt">${formatAiInlineMarkdown(card.excerpt || '')}</div>
+    </div>
+  `;
+}
+
+function buildAiUiCardsHtml(msg) {
+  const cards = Array.isArray(msg.uiCards) ? msg.uiCards : [];
+  if (cards.length > 0) {
+    return cards.map(card => {
+      if (!card || !card.type) return '';
+      if (card.type === 'schedule_day') return buildScheduleDayCardHtml(card);
+      if (card.type === 'room_list') return buildRoomListCardHtml(card);
+      if (card.type === 'free_rooms_widget') return buildAiFreeMenuHtml();
+      if (card.type === 'meal_feasibility') return buildMealCardHtml(card);
+      if (card.type === 'common_windows') return buildCommonWindowsCardHtml(card);
+      if (card.type === 'guide_excerpt') return buildGuideExcerptCardHtml(card);
+      return '';
+    }).join('');
+  }
+  if (msg.openFreePanel) return buildAiFreeMenuHtml();
+  if (Array.isArray(msg.rooms) && msg.rooms.length > 0) {
+    return buildRoomListCardHtml({ type: 'room_list', title: 'Подходящие места', rooms: msg.rooms });
+  }
+  return '';
+}
+
+function buildAiActionButtonsHtml(msg) {
+  const hasExplicitActions = Array.isArray(msg.actionButtons);
+  const cards = Array.isArray(msg.uiCards) ? msg.uiCards : [];
+  const listedRoomIds = new Set();
+  for (const c of cards) {
+    if (c && c.type === 'room_list' && Array.isArray(c.rooms)) {
+      c.rooms.forEach(r => { if (r && r.id) listedRoomIds.add(r.id); });
+    }
+  }
+
+  let actions = hasExplicitActions ? [...msg.actionButtons] : [];
+  if (!hasExplicitActions) {
+    if (msg.entitySchedule && msg.entitySchedule.type && msg.entitySchedule.name) {
+      actions.push({
+        type: 'open_schedule',
+        entityType: msg.entitySchedule.type,
+        entityName: msg.entitySchedule.name,
+        label: msg.entitySchedule.type === 'lecturer'
+          ? `Расписание: ${msg.entitySchedule.name}`
+          : `Расписание гр. ${msg.entitySchedule.name}`
+      });
+    }
+    if (msg.route && msg.route.fromRoomId && msg.route.toRoomId && !listedRoomIds.has(msg.route.toRoomId)) {
+      const toMeta = roomsMeta[msg.route.toRoomId];
+      actions.push({
+        type: 'build_route',
+        fromRoomId: msg.route.fromRoomId,
+        toRoomId: msg.route.toRoomId,
+        label: `Показать маршрут → ${toMeta ? formatRoomName(toMeta.name) : ''}`
+      });
+    }
+  }
+  actions = actions.filter(b => b && !(b.type === 'build_route' && b.toRoomId && listedRoomIds.has(b.toRoomId)));
+  if (actions.length === 0) return '';
+
+  const btnsHtml = actions.map(btn => {
+    if (!btn || !btn.type) return '';
+    if (btn.type === 'open_login') {
+      return `<button type="button" class="ai-action-btn primary" data-ai-action="open_login"><i class="mdi mdi-telegram"></i><span>${escapeHtml(btn.label || 'Войти через Telegram')}</span></button>`;
+    }
+    if (btn.type === 'build_route' && btn.fromRoomId && btn.toRoomId) {
+      return `<button type="button" class="ai-action-btn route" data-ai-action="build_route" data-from="${escapeHtml(btn.fromRoomId)}" data-to="${escapeHtml(btn.toRoomId)}"><i class="mdi mdi-routes"></i><span>${escapeHtml(btn.label || 'Показать маршрут')}</span></button>`;
+    }
+    if (btn.type === 'open_schedule' && btn.entityType && btn.entityName) {
+      return `<button type="button" class="ai-action-btn" data-ai-action="open_schedule" data-entity-type="${escapeHtml(btn.entityType)}" data-entity-name="${escapeHtml(btn.entityName)}"><i class="mdi mdi-calendar-clock"></i><span>${escapeHtml(btn.label || 'Открыть расписание')}</span></button>`;
+    }
+    if (btn.type === 'open_guide') {
+      return `<button type="button" class="ai-action-btn" data-ai-action="open_guide"><i class="mdi mdi-book-open-variant"></i><span>${escapeHtml(btn.label || 'Открыть инструкцию')}</span></button>`;
+    }
+    if (btn.type === 'focus_room' && btn.roomId) {
+      return `<button type="button" class="ai-action-btn" data-ai-action="focus_room" data-room-id="${escapeHtml(btn.roomId)}"><i class="mdi mdi-map-marker-outline"></i><span>${escapeHtml(btn.label || 'На карте')}</span></button>`;
+    }
+    return '';
+  }).filter(Boolean).join('');
+
+  return btnsHtml ? `<div class="ai-actions-row">${btnsHtml}</div>` : '';
+}
+
 function buildAiFreeMenuHtml() {
   const filterFloor = aiFreeFloorFilter;
   const relevantFree = [...freeRoomIds]
@@ -1984,13 +2413,12 @@ function buildAiFreeMenuHtml() {
   }).join('');
 
   const itemsHtml = relevantFree.slice(0, 45).map(x => {
-    const untilHtml = x.data.noSchedule ? 'свободна' : `до ${escapeHtml(x.data.untilText || 'конца дня')}`;
-    const fl = x.meta.floor != null ? ` · ${x.meta.floor} эт.` : '';
+    const untilHtml = x.data.noSchedule ? 'свободна' : escapeHtml(x.data.untilText || 'до конца дня');
     return `
       <div class="ai-free-item" data-free-room-id="${escapeHtml(x.id)}">
         <span class="free-dot"></span>
-        <span class="ai-free-item-name">${escapeHtml(formatRoomName(x.meta.name))}${escapeHtml(fl)}</span>
-        <span class="ai-free-item-until">${untilHtml}</span>
+        <span class="ai-free-item-name">${escapeHtml(formatRoomName(x.meta.name))}</span>
+        <span class="ai-free-item-until tabular-nums">${untilHtml}</span>
       </div>
     `;
   }).join('');
@@ -1998,17 +2426,142 @@ function buildAiFreeMenuHtml() {
   return `
     <div class="ai-free-menu">
       <div class="ai-free-menu-header">
-        <span class="ai-free-badge"><i class="mdi mdi-check-circle-outline"></i> Свободно: ${relevantFree.length} · Занято: ${relevantBusy.length}</span>
-        <button type="button" class="ai-free-floor-btn ${freeModeOn ? 'active' : ''}" data-toggle-free-map="1" title="Подсветить свободные и занятые аудитории на карте">
-          <i class="mdi mdi-layers-outline"></i> ${freeModeOn ? 'Подсветка ВКЛ' : 'Подсветить карту'}
-        </button>
+        <span class="ai-free-stat tabular-nums">Свободно: <strong>${relevantFree.length}</strong> · Занято: <strong>${relevantBusy.length}</strong></span>
       </div>
-      <div class="ai-free-floor-pills">${floorBtns}</div>
+      <div class="ai-free-floors">${floorBtns}</div>
       <div class="ai-free-list">
         ${itemsHtml || `<div class="muted-text" style="padding:6px 4px">Свободных аудиторий по выбранному фильтру не найдено</div>`}
       </div>
     </div>
   `;
+}
+
+function openUserLoginModal() {
+  const backdrop = document.getElementById('user-profile-backdrop');
+  const dropdown = document.getElementById('user-dropdown');
+  const btn = document.getElementById('user-menu-btn');
+  if (!dropdown) return;
+  closeSearchDropdown();
+  if (backdrop) backdrop.classList.remove('hidden');
+  dropdown.classList.remove('hidden');
+  if (btn) {
+    btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('open-active');
+  }
+  document.body.classList.add('mobile-profile-open');
+  updateUserMenuUI();
+  if (!userProfile.telegramLinked && typeof startBrowserDeepLinkSession === 'function') {
+    startBrowserDeepLinkSession();
+  }
+  const tgSec = document.getElementById('user-tg-section');
+  if (tgSec && !tgSec.classList.contains('hidden')) {
+    setTimeout(() => tgSec.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+  }
+}
+
+function parseSiteGuideSections(guideText, customFacts = []) {
+  const sections = [];
+  const raw = String(guideText || '').trim();
+  if (raw) {
+    const chunks = raw.split(/\n(?=#{2,3}\s+)/);
+    for (const chunk of chunks) {
+      const lines = chunk.trim().split('\n');
+      const firstLine = (lines[0] || '').trim();
+      if (/^#{2,3}\s+/.test(firstLine)) {
+        sections.push({
+          title: firstLine.replace(/^#{2,3}\s*/, '').trim(),
+          body: lines.slice(1).join('\n').trim()
+        });
+      } else if (chunk.trim()) {
+        sections.push({ title: 'Общая справка', body: chunk.trim() });
+      }
+    }
+  }
+  const cleanFacts = (Array.isArray(customFacts) ? customFacts : []).filter(f => f && (f.title || f.answer || f.content));
+  if (cleanFacts.length > 0) {
+    sections.push({
+      title: 'Полезные факты о кампусе и сервисах',
+      body: cleanFacts.map(f => `• **${f.title || 'Факт'}**: ${f.answer ?? f.content ?? ''}`).join('\n')
+    });
+  }
+  return sections;
+}
+
+function renderSiteGuideBody(filterQuery = '') {
+  const bodyEl = document.getElementById('site-guide-body');
+  if (!bodyEl) return;
+  const kb = siteGuideCache || { siteGuide: '', customFacts: [] };
+  const sections = parseSiteGuideSections(kb.siteGuide, kb.customFacts);
+  const q = String(filterQuery || '').toLowerCase().replace(/ё/g, 'е').trim();
+  const matched = q
+    ? sections.filter(s => `${s.title}\n${s.body}`.toLowerCase().replace(/ё/g, 'е').includes(q))
+    : sections;
+
+  if (matched.length === 0) {
+    bodyEl.innerHTML = `<div class="site-guide-empty">По запросу «${escapeHtml(filterQuery)}» ничего не найдено.</div>`;
+    return;
+  }
+
+  bodyEl.innerHTML = matched.map(sec => `
+    <div class="site-guide-section">
+      <h3 class="site-guide-sec-title">${escapeHtml(sec.title)}</h3>
+      <div class="site-guide-sec-text">${formatAiInlineMarkdown(sec.body)}</div>
+    </div>
+  `).join('');
+}
+
+function closeSiteGuideModal() {
+  const backdrop = document.getElementById('site-guide-backdrop');
+  if (backdrop) backdrop.classList.add('hidden');
+}
+
+async function openSiteGuideModal(initialFilter = '') {
+  const backdrop = document.getElementById('site-guide-backdrop');
+  const bodyEl = document.getElementById('site-guide-body');
+  const searchEl = document.getElementById('site-guide-search');
+  if (!backdrop || !bodyEl) return;
+
+  backdrop.classList.remove('hidden');
+  if (searchEl) searchEl.value = initialFilter;
+
+  if (!backdrop.dataset.bound) {
+    backdrop.dataset.bound = '1';
+    document.getElementById('site-guide-close')?.addEventListener('click', closeSiteGuideModal);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeSiteGuideModal();
+    });
+    searchEl?.addEventListener('input', (e) => {
+      renderSiteGuideBody(e.target.value);
+    });
+  }
+
+  if (!siteGuideCache) {
+    try {
+      const cached = localStorage.getItem('radikmap_kb_cache');
+      if (cached) siteGuideCache = JSON.parse(cached);
+    } catch (e) {}
+  }
+
+  if (siteGuideCache) {
+    renderSiteGuideBody(initialFilter);
+  } else {
+    bodyEl.innerHTML = `<div class="site-guide-empty">Загружаю инструкцию…</div>`;
+  }
+
+  try {
+    const res = await fetch('/api/knowledge-base');
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.ok) {
+        siteGuideCache = {
+          siteGuide: data.siteGuide || '',
+          customFacts: Array.isArray(data.customFacts) ? data.customFacts : []
+        };
+        try { localStorage.setItem('radikmap_kb_cache', JSON.stringify(siteGuideCache)); } catch (e) {}
+        renderSiteGuideBody(searchEl ? searchEl.value : initialFilter);
+      }
+    }
+  } catch (e) {}
 }
 
 function openAiPanel(initialQuery = null) {
@@ -2052,100 +2605,117 @@ function renderAiPanel() {
   const panel = document.getElementById('panel');
   if (!panel) return;
 
+  const prevScrollEl = document.getElementById('ai-chat-scroll');
+  const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+  const prevTableScrolls = [...panel.querySelectorAll('.ai-card-schedule .weekly-table-wrap')].map(el => el.scrollLeft);
+
+  const promptsListHtml = AI_QUICK_PROMPTS.map(p =>
+    `<button type="button" class="ai-prompt-menu-item" data-prompt="${escapeHtml(p)}"><i class="mdi mdi-subdirectory-arrow-right"></i><span>${escapeHtml(p)}</span></button>`
+  ).join('');
+
+  const popoverHtml = aiPromptsMenuOpen
+    ? `
+      <div class="ai-prompts-popover" id="ai-prompts-popover" role="menu" aria-label="Быстрые вопросы">
+        <div class="ai-prompts-popover-title">Быстрые вопросы</div>
+        <div class="ai-prompts-popover-list">${promptsListHtml}</div>
+      </div>
+    `
+    : '';
+
   const headerHtml = `
     ${getMobileDragBarHtml()}
     <div class="ai-panel-header">
       <div class="panel-header">
-        <h2 class="ai-title-heading">
-          <i class="mdi mdi-creation ai-title-sparkle" aria-hidden="true"></i>
-          <span>ИИ'шка</span>
-        </h2>
-        <button type="button" class="close" id="ai-close" aria-label="Закрыть чат" title="Закрыть чат">✕</button>
+        <div class="ai-header-title-group">
+          <h2 class="ai-title-heading">
+            <i class="mdi mdi-creation ai-title-sparkle" aria-hidden="true"></i>
+            <span>ИИ'шка</span>
+          </h2>
+        </div>
+        <div class="ai-header-actions">
+          <button type="button" class="ai-guide-btn" id="ai-open-guide-btn" title="Инструкция по сайту RadikMap" aria-label="Инструкция по сайту">
+            <i class="mdi mdi-book-open-page-variant-outline"></i>
+          </button>
+          <button type="button" class="close" id="ai-close" aria-label="Закрыть чат" title="Закрыть чат">✕</button>
+        </div>
       </div>
+    </div>
+    <div class="ai-sub-header-bar">
+      <button type="button" class="ai-prompts-tongue ${aiPromptsMenuOpen ? 'active' : ''}" id="ai-prompts-btn" title="Быстрые вопросы" aria-label="Быстрые вопросы" aria-expanded="${aiPromptsMenuOpen ? 'true' : 'false'}">
+        <span>Быстрые вопросы</span>
+        <i class="mdi mdi-chevron-down ai-tongue-caret"></i>
+      </button>
+      ${popoverHtml}
     </div>
   `;
 
   let feedHtml = '';
   if (aiMessages.length === 0 && !aiLoading) {
+    const starterBtns = AI_QUICK_PROMPTS.slice(0, 6).map(p =>
+      `<button type="button" class="ai-starter-btn" data-prompt="${escapeHtml(p)}">${escapeHtml(p)}</button>`
+    ).join('');
     feedHtml = `
       <div class="ai-empty-state">
         <div class="ai-empty-icon">
           <i class="mdi mdi-creation"></i>
         </div>
-        <div class="ai-empty-title">ИИ'шка по РГРТУ</div>
+        <div class="ai-empty-title">Умный навигатор РГРТУ</div>
         <div class="ai-empty-desc">
-          Спросите про свободные аудитории, расписание групп и преподавателей, столовые или попросите построить маршрут.
+          Расписание групп и преподавателей, свободные аудитории, время до звонка и маршруты по корпусу.
         </div>
+        <div class="ai-starter-grid">${starterBtns}</div>
       </div>
     `;
   } else {
+    let lastAssistantIdx = -1;
+    for (let i = aiMessages.length - 1; i >= 0; i--) {
+      if (aiMessages[i].role === 'assistant') {
+        lastAssistantIdx = i;
+        break;
+      }
+    }
+
     const messagesInner = aiMessages.map((msg, idx) => {
       if (msg.role === 'user') {
         return `<div class="ai-user-msg">${escapeHtml(msg.text)}</div>`;
       }
-      const roomsHtml = (msg.rooms || []).map(r => {
-        const meta = roomsMeta[r.id];
-        if (!meta) return '';
-        const floorText = meta.floor != null ? `${meta.floor} этаж` : '';
-        const statusPart = r.statusText ? ` · ${r.statusText}` : (meta.description ? ` · ${meta.description.split('\n')[0]}` : '');
-        return `
-          <div class="ai-room-card" data-room-id="${escapeHtml(r.id)}">
-            <div class="ai-room-info">
-              <div class="ai-room-title">${escapeHtml(formatRoomName(meta.name))}</div>
-              <div class="ai-room-sub">${escapeHtml(floorText)}${escapeHtml(statusPart)}</div>
-            </div>
-            <div class="ai-room-actions">
-              <button type="button" class="ai-room-btn primary" data-action="locate" data-room-id="${escapeHtml(r.id)}" title="Показать на карте" aria-label="Показать на карте">
-                <i class="mdi mdi-map-marker-radius-outline"></i>
-              </button>
-              <button type="button" class="ai-room-btn" data-action="route" data-room-id="${escapeHtml(r.id)}" title="Построить маршрут сюда">
-                <i class="mdi mdi-directions"></i> Маршрут
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
 
-      let routeCtaHtml = '';
-      if (msg.route && msg.route.fromRoomId && msg.route.toRoomId) {
-        const fromMeta = roomsMeta[msg.route.fromRoomId];
-        const toMeta = roomsMeta[msg.route.toRoomId];
-        if (fromMeta && toMeta) {
-          routeCtaHtml = `
-            <button type="button" class="ai-route-cta" data-from="${escapeHtml(msg.route.fromRoomId)}" data-to="${escapeHtml(msg.route.toRoomId)}">
-              <i class="mdi mdi-routes"></i>
-              <span>Показать маршрут: ${escapeHtml(formatRoomName(fromMeta.name))} → ${escapeHtml(formatRoomName(toMeta.name))}</span>
+      const cardsHtml = buildAiUiCardsHtml(msg);
+      const actionsHtml = buildAiActionButtonsHtml(msg);
+      const chips = (idx === lastAssistantIdx && !aiLoading && Array.isArray(msg.followUpChips) && msg.followUpChips.length > 0)
+        ? `<div class="ai-followups">${msg.followUpChips.map(c => `<button type="button" class="ai-followup-btn" data-prompt="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}</div>`
+        : '';
+
+      const hasHighlight = Boolean(msg.mapAction && msg.mapAction.type && msg.mapAction.type !== 'none');
+      const is3dActive = Boolean(hasHighlight && msg.highlightActive && routeStackState && routeStackState.open && routeStackState.mode === 'highlight');
+      const hlToggleHtml = hasHighlight
+        ? `
+          <div class="ai-msg-hl-group">
+            <button type="button" class="ai-msg-hl-btn ${msg.highlightActive ? 'active' : ''}" data-toggle-msg-highlight="${idx}" aria-pressed="${msg.highlightActive ? 'true' : 'false'}" title="${msg.highlightActive ? 'Выключить подсветку на карте' : 'Подсветить на карте'}">
+              <i class="mdi ${msg.highlightActive ? 'mdi-layers' : 'mdi-layers-outline'}"></i>
+              <span>Подсвечивать</span>
             </button>
-          `;
-        }
-      }
-
-      let entityCtaHtml = '';
-      if (msg.entitySchedule && msg.entitySchedule.type && msg.entitySchedule.name) {
-        const label = msg.entitySchedule.type === 'lecturer'
-          ? `Открыть расписание: ${msg.entitySchedule.name}`
-          : `Открыть расписание группы ${msg.entitySchedule.name}`;
-        entityCtaHtml = `
-          <button type="button" class="ai-entity-cta" data-entity-type="${escapeHtml(msg.entitySchedule.type)}" data-entity-name="${escapeHtml(msg.entitySchedule.name)}">
-            <i class="mdi mdi-calendar-clock"></i>
-            <span>${escapeHtml(label)}</span>
-          </button>
-        `;
-      }
-
-      const freeMenuHtml = msg.openFreePanel ? buildAiFreeMenuHtml() : '';
+            <button type="button" class="ai-msg-3d-btn ${is3dActive ? 'active' : ''}" data-toggle-msg-3d="${idx}" aria-pressed="${is3dActive ? 'true' : 'false'}" title="Посмотреть выделенные объекты на всех этажах в 2.5D">
+              <i class="mdi mdi-layers-triple-outline"></i>
+              <span>2.5D</span>
+            </button>
+          </div>
+        `
+        : '';
 
       return `
-        <div class="ai-bot-card" data-msg-idx="${idx}">
+        <div class="ai-bot-turn" data-msg-idx="${idx}">
           <div class="ai-bot-header">
-            <i class="mdi mdi-creation"></i>
-            <span>ИИ'шка</span>
+            <div class="ai-bot-brand">
+              <i class="mdi mdi-creation"></i>
+              <span>ИИ'шка</span>
+            </div>
+            ${hlToggleHtml}
           </div>
-          <div class="ai-bot-answer">${renderMultiline(msg.answer || '')}</div>
-          ${freeMenuHtml}
-          ${entityCtaHtml}
-          ${routeCtaHtml}
-          ${(!msg.openFreePanel && roomsHtml) ? `<div class="ai-suggested-rooms">${roomsHtml}</div>` : ''}
+          <div class="ai-bot-answer">${formatAiInlineMarkdown(msg.answer || '')}</div>
+          ${cardsHtml}
+          ${actionsHtml}
+          ${chips}
         </div>
       `;
     }).join('');
@@ -2154,7 +2724,7 @@ function renderAiPanel() {
       ? `
         <div class="ai-loading">
           <div class="spinner"></div>
-          <span>Анализирую карту и расписание…</span>
+          <span>ИИ'шка проверяет расписание и карту…</span>
         </div>
       `
       : '';
@@ -2162,16 +2732,11 @@ function renderAiPanel() {
     feedHtml = `<div class="ai-feed" id="ai-feed">${messagesInner}${loadingHtml}</div>`;
   }
 
-  const promptsHtml = AI_QUICK_PROMPTS.map(p =>
-    `<button type="button" class="ai-prompt-chip" data-prompt="${escapeHtml(p)}">${escapeHtml(p)}</button>`
-  ).join('');
-
   const dockHtml = `
     <div class="ai-chat-dock">
-      <div class="ai-suggestions-strip" id="ai-suggestions-strip">${promptsHtml}</div>
       <form class="ai-composer-form" id="ai-panel-form">
         <div class="ai-input-wrap">
-          <input type="text" class="ai-input" id="ai-panel-input" placeholder="Сообщение ИИ'шке..." autocomplete="off" ${aiLoading ? 'disabled' : ''}>
+          <input type="text" class="ai-input" id="ai-panel-input" placeholder="Спросите про пары, аудиторию или еду…" autocomplete="off" ${aiLoading ? 'disabled' : ''}>
           <button type="button" class="input-clear-btn hidden" id="ai-input-clear" title="Очистить" aria-label="Очистить">
             <i class="mdi mdi-close"></i>
           </button>
@@ -2185,20 +2750,21 @@ function renderAiPanel() {
 
   panel.innerHTML = `${headerHtml}<div class="ai-chat-scroll" id="ai-chat-scroll">${feedHtml}</div>${dockHtml}`;
 
-  const aiCloseBtn = document.getElementById('ai-close');
-  if (aiCloseBtn) {
-    aiCloseBtn.addEventListener('click', () => closeAiPanel());
-  }
+  document.getElementById('ai-close')?.addEventListener('click', () => {
+    aiPromptsMenuOpen = false;
+    closeAiPanel();
+  });
+  document.getElementById('ai-open-guide-btn')?.addEventListener('click', () => {
+    aiPromptsMenuOpen = false;
+    openSiteGuideModal();
+  });
 
-  const strip = document.getElementById('ai-suggestions-strip');
-  if (strip) {
-    strip.addEventListener('wheel', (e) => {
-      if (e.deltaY !== 0) {
-        e.preventDefault();
-        strip.scrollLeft += e.deltaY;
-      }
-    }, { passive: false });
-  }
+  const togglePromptsMenu = (e) => {
+    e.stopPropagation();
+    aiPromptsMenuOpen = !aiPromptsMenuOpen;
+    renderAiPanel();
+  };
+  document.getElementById('ai-prompts-btn')?.addEventListener('click', togglePromptsMenu);
 
   const form = document.getElementById('ai-panel-form');
   const input = document.getElementById('ai-panel-input');
@@ -2228,10 +2794,109 @@ function renderAiPanel() {
     });
   }
 
-  panel.querySelectorAll('.ai-prompt-chip').forEach(btn => {
-    btn.addEventListener('click', () => {
+  panel.querySelectorAll('.ai-prompt-menu-item, .ai-followup-btn, .ai-starter-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (aiLoading) return;
+      aiPromptsMenuOpen = false;
       submitAiQuery(btn.dataset.prompt);
+    });
+  });
+
+  const resolveMsgHighlightIds = (msg) => {
+    if (!msg || !msg.mapAction) return [];
+    if (msg.mapAction.type === 'open_free_mode') {
+      const liveIds = [...(freeRoomIds || []), ...(busyRoomIds || [])].filter(id => roomsMeta[id]);
+      if (liveIds.length > 0) return [...new Set(liveIds)];
+      if (Array.isArray(msg.rooms) && msg.rooms.length > 0) {
+        return msg.rooms.map(r => r.id).filter(id => roomsMeta[id]);
+      }
+      return [];
+    }
+    if (Array.isArray(msg.mapAction.roomIds) && msg.mapAction.roomIds.length > 0) {
+      return msg.mapAction.roomIds.filter(id => roomsMeta[id]);
+    }
+    if (Array.isArray(msg.rooms) && msg.rooms.length > 0) {
+      return msg.rooms.map(r => r.id).filter(id => roomsMeta[id]);
+    }
+    return [];
+  };
+
+  panel.querySelectorAll('[data-toggle-msg-highlight]').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      aiPromptsMenuOpen = false;
+      const idx = Number(btn.getAttribute('data-toggle-msg-highlight'));
+      if (!Number.isInteger(idx) || idx < 0) return;
+      const msg = aiMessages[idx];
+      if (!msg || !msg.mapAction) return;
+      if (msg.highlightActive) {
+        msg.highlightActive = false;
+        if (msg.mapAction.type === 'open_free_mode' && freeModeOn) {
+          freeModeOn = false;
+          aiHighlightState.freeModeFromAi = false;
+          try { localStorage.setItem('free_mode', '0'); } catch (err) {}
+        }
+        clearAiHighlights({ disableFreeIfAi: true });
+        renderAiPanel();
+      } else {
+        aiMessages.forEach((m, i) => { m.highlightActive = i === idx; });
+        clearAiHighlights({ disableFreeIfAi: true });
+        await applyAiMapAction({
+          map_action: msg.mapAction,
+          openFreePanel: msg.openFreePanel,
+          roomIds: (msg.rooms || []).map(r => r.id)
+        });
+        renderAiPanel();
+      }
+    });
+  });
+
+  panel.querySelectorAll('[data-toggle-msg-3d]').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      aiPromptsMenuOpen = false;
+      const idx = Number(btn.getAttribute('data-toggle-msg-3d'));
+      if (!Number.isInteger(idx) || idx < 0) return;
+      const msg = aiMessages[idx];
+      if (!msg || !msg.mapAction) return;
+
+      const alreadyOpenForMsg = msg.highlightActive && routeStackState && routeStackState.open && routeStackState.mode === 'highlight';
+      if (alreadyOpenForMsg) {
+        closeRouteStack3d({ restorePanel: window.innerWidth <= 1050 });
+        renderAiPanel();
+        return;
+      }
+
+      try {
+        if (!msg.highlightActive) {
+          aiMessages.forEach((m, i) => { m.highlightActive = i === idx; });
+          clearAiHighlights({ disableFreeIfAi: true });
+          await applyAiMapAction({
+            map_action: msg.mapAction,
+            openFreePanel: msg.openFreePanel,
+            roomIds: (msg.rooms || []).map(r => r.id)
+          });
+        } else if (msg.mapAction.type === 'open_free_mode' && (!freeRoomIds || freeRoomIds.size === 0)) {
+          await fetchFreeRooms();
+        }
+
+        const hlIds = resolveMsgHighlightIds(msg);
+        const hlLabel = msg.mapAction.label || (msg.mapAction.type === 'open_free_mode' ? 'Свободные аудитории' : 'Выделенные объекты');
+        const hlCategory = msg.mapAction.category || '';
+        if (window.innerWidth <= 1050) {
+          routeStackState.reopenPanelAfterClose = true;
+          collapseFreePanel();
+        } else {
+          routeStackState.reopenPanelAfterClose = false;
+        }
+        await openHighlightStack3d(hlIds, hlLabel, { category: hlCategory });
+        renderAiPanel();
+      } catch (err) {
+        console.error('[2.5D highlight]', err);
+        showToast('Не удалось открыть 2.5D-обзор');
+      }
     });
   });
 
@@ -2247,64 +2912,38 @@ function renderAiPanel() {
     });
   });
 
-  panel.querySelectorAll('[data-toggle-free-map]').forEach(btn => {
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await toggleFreeMode();
-    });
-  });
-
   panel.querySelectorAll('[data-free-room-id]').forEach(el => {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       const roomId = el.dataset.freeRoomId;
       if (roomId) {
-        if (window.innerWidth <= 768) closeAiPanel();
+        if (window.innerWidth <= 768) collapseFreePanel();
         focusRoomFromAi(roomId);
       }
     });
   });
 
-  panel.querySelectorAll('.ai-room-btn').forEach(btn => {
+  panel.querySelectorAll('.ai-room-btn, .ai-sched-room-btn, .ai-card-schedule .wt-room-link').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const roomId = btn.dataset.roomId;
-      const action = btn.dataset.action;
+      const action = btn.dataset.action || 'locate';
       if (!roomId) return;
       if (action === 'route') {
         startRouteToRoom(roomId);
       } else {
-        if (window.innerWidth <= 768) closeAiPanel();
+        if (window.innerWidth <= 768) collapseFreePanel();
         focusRoomFromAi(roomId);
       }
     });
   });
 
-  panel.querySelectorAll('.ai-room-card').forEach(card => {
-    card.addEventListener('click', (e) => {
-      if (e.target.closest('.ai-room-btn')) return;
-      const roomId = card.dataset.roomId;
-      if (roomId) {
-        if (window.innerWidth <= 768) closeAiPanel();
-        focusRoomFromAi(roomId);
-      }
-    });
-  });
-
-  panel.querySelectorAll('.ai-route-cta').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const fromId = btn.dataset.from;
-      const toId = btn.dataset.to;
-      if (fromId && toId) {
-        executeRouteBetween(fromId, toId);
-      }
-    });
-  });
-
-  panel.querySelectorAll('.ai-entity-cta').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const type = btn.dataset.entityType;
-      const name = btn.dataset.entityName;
+  // Make inline group/lecturer links inside AI schedule table navigate cleanly without overlap
+  panel.querySelectorAll('.ai-card-schedule .entity-inline-link').forEach(el => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const type = el.dataset.entityType;
+      const name = el.dataset.entityName;
       if (type && name) {
         closeAiPanel();
         openEntitySchedule(type, name);
@@ -2312,9 +2951,64 @@ function renderAiPanel() {
     });
   });
 
+  panel.querySelectorAll('.ai-room-row').forEach(card => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.ai-room-btn')) return;
+      const roomId = card.dataset.roomId;
+      if (roomId) {
+        if (window.innerWidth <= 768) collapseFreePanel();
+        focusRoomFromAi(roomId);
+      }
+    });
+  });
+
+  panel.querySelectorAll('[data-ai-action]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const act = btn.dataset.aiAction;
+      if (act === 'open_login') {
+        openUserLoginModal();
+      } else if (act === 'open_guide') {
+        openSiteGuideModal();
+      } else if (act === 'build_route') {
+        const fromId = btn.dataset.from;
+        const toId = btn.dataset.to;
+        if (toId) {
+          const safeFrom = (fromId && fromId !== toId) ? fromId : resolveDefaultRouteOriginRoomId(toId);
+          executeRouteBetween(safeFrom, toId);
+        }
+      } else if (act === 'open_schedule') {
+        const type = btn.dataset.entityType;
+        const name = btn.dataset.entityName;
+        if (type && name) {
+          closeAiPanel();
+          openEntitySchedule(type, name);
+        }
+      } else if (act === 'focus_room') {
+        const roomId = btn.dataset.roomId;
+        if (roomId) {
+          if (window.innerWidth <= 768) collapseFreePanel();
+          focusRoomFromAi(roomId);
+        }
+      }
+    });
+  });
+
   const scrollContainer = document.getElementById('ai-chat-scroll');
   if (scrollContainer) {
-    scrollContainer.scrollTop = scrollContainer.scrollHeight;
+    if (aiPendingScrollToBottom) {
+      scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      scrollScheduleTableToToday(panel);
+      aiPendingScrollToBottom = false;
+    } else {
+      scrollContainer.scrollTop = prevScrollTop;
+      const nextTables = [...panel.querySelectorAll('.ai-card-schedule .weekly-table-wrap')];
+      nextTables.forEach((el, idx) => {
+        if (typeof prevTableScrolls[idx] === 'number') {
+          el.scrollLeft = prevTableScrolls[idx];
+        }
+      });
+    }
   }
 
   syncModeUI();
@@ -2365,7 +3059,90 @@ async function focusRoomFromAi(roomId) {
   haptic('light');
 }
 
+async function applyAiMapAction(data) {
+  const act = data && data.map_action && data.map_action.type ? data.map_action : null;
+  const wants3d = Boolean(data && data.wants3d);
+
+  if (data.openFreePanel || (act && act.type === 'open_free_mode')) {
+    await fetchFreeRooms();
+    if (!freeModeOn) {
+      freeModeOn = true;
+      aiHighlightState.freeModeFromAi = true;
+    }
+    if (act && act.floor !== null && act.floor !== undefined && act.floor !== 'all') {
+      const targetFl = Number(act.floor);
+      aiFreeFloorFilter = targetFl;
+      if (Number.isFinite(targetFl) && targetFl !== currentFloor && BUILDINGS[currentBuilding]?.floors[targetFl]) {
+        await showFloor(currentBuilding, targetFl);
+      }
+    }
+    applyFreeHighlight();
+    if (wants3d) {
+      if (window.innerWidth <= 768) collapseFreePanel();
+      await openHighlightStack3d([...new Set([...freeRoomIds, ...busyRoomIds])], 'Свободные аудитории', { category: 'free' });
+    }
+    return;
+  }
+
+  if (act && act.type === 'highlight_category_floor' && Array.isArray(act.roomIds) && act.roomIds.length > 0) {
+    const cat = String(act.category || '').toLowerCase();
+    aiHighlightState.categoryRoomIds = act.roomIds.filter(id => roomsMeta[id]);
+    aiHighlightState.categoryFloor = act.floor != null ? Number(act.floor) : currentFloor;
+    aiHighlightState.categoryLabel = act.label || '';
+    aiHighlightState.category = cat;
+    if (['wc', 'buffet', 'dekanat', 'kafedra', 'rectorate'].includes(cat)) {
+      mapCategoryLayers[cat] = true;
+      aiHighlightState.activatedLayer = cat;
+      saveMapCategoryLayers();
+      const cb = document.querySelector(`#community-modal-backdrop input[data-layer-cat="${cat}"]`);
+      if (cb) cb.checked = true;
+    }
+    if (act.floor != null && Number(act.floor) !== currentFloor && BUILDINGS[currentBuilding]?.floors[Number(act.floor)]) {
+      await showFloor(currentBuilding, Number(act.floor));
+    }
+    applyFreeHighlight();
+    if (wants3d) {
+      if (window.innerWidth <= 1050) {
+        routeStackState.reopenPanelAfterClose = true;
+        collapseFreePanel();
+      }
+      await openHighlightStack3d(aiHighlightState.categoryRoomIds, aiHighlightState.categoryLabel || 'Выделенные объекты', { category: cat });
+    }
+    return;
+  }
+
+  if (act && act.type === 'highlight_rooms' && Array.isArray(act.roomIds) && act.roomIds.length > 0 && !scheduleViewOpen) {
+    const validIds = act.roomIds.filter(id => roomsMeta[id]);
+    if (validIds.length === 1 && !wants3d) {
+      await focusRoomFromAi(validIds[0]);
+    } else if (validIds.length >= 1) {
+      aiHighlightState.categoryRoomIds = validIds;
+      aiHighlightState.categoryFloor = act.floor != null ? Number(act.floor) : (roomsMeta[validIds[0]]?.floor ?? currentFloor);
+      aiHighlightState.categoryLabel = act.label || '';
+      aiHighlightState.category = act.category || '';
+      if (aiHighlightState.categoryFloor !== currentFloor && BUILDINGS[currentBuilding]?.floors[aiHighlightState.categoryFloor]) {
+        await showFloor(currentBuilding, aiHighlightState.categoryFloor);
+      }
+      applyFreeHighlight();
+      if (wants3d) {
+        if (window.innerWidth <= 1050) {
+          routeStackState.reopenPanelAfterClose = true;
+          collapseFreePanel();
+        }
+        await openHighlightStack3d(validIds, aiHighlightState.categoryLabel || 'Выделенные объекты', { category: act.category || '' });
+      }
+    }
+    return;
+  }
+
+  const fallbackRooms = Array.isArray(data.roomIds) ? data.roomIds.filter(id => roomsMeta[id]) : [];
+  if (fallbackRooms.length === 1 && !data.route && !scheduleViewOpen) {
+    focusRoomFromAi(fallbackRooms[0]);
+  }
+}
+
 async function submitAiQuery(query) {
+  aiPromptsMenuOpen = false;
   const searchInput = document.getElementById('search-input');
   if (searchInput) {
     searchInput.value = '';
@@ -2383,7 +3160,9 @@ async function submitAiQuery(query) {
     if (panelClear) panelClear.classList.add('hidden');
   }
 
-  const historyPayload = aiMessages.slice(-6).map(m => ({
+  clearAiHighlights({ disableFreeIfAi: true, syncMessages: true });
+
+  const historyPayload = aiMessages.slice(-8).map(m => ({
     role: m.role,
     text: m.role === 'user' ? (m.text || '') : (m.answer || ''),
     roomIds: Array.isArray(m.rooms) ? m.rooms.map(r => r.id).filter(Boolean) : [],
@@ -2392,22 +3171,46 @@ async function submitAiQuery(query) {
 
   aiMessages.push({ role: 'user', text: query });
   aiLoading = true;
+  aiPendingScrollToBottom = true;
   renderAiPanel();
 
   try {
+    const requestPayload = {
+      query,
+      currentBuilding,
+      currentFloor,
+      userId: ensureUserId(),
+      clientProfile: {
+        role: userProfile.role || 'student',
+        targetName: userProfile.targetName || '',
+        firstName: userProfile.firstName || '',
+        telegramLinked: Boolean(userProfile.telegramLinked)
+      },
+      gps: {
+        active: Boolean(gpsState && gpsState.active && gpsState.snapped),
+        building: gpsState?.building || currentBuilding,
+        floor: gpsState?.floor ?? currentFloor,
+        x: gpsState?.snapped?.x ?? null,
+        y: gpsState?.snapped?.y ?? null,
+        nearestRoomId: gpsState?.nearestRoom?.id || null
+      },
+      history: historyPayload
+    };
+
     const res = await fetch('/api/ai-assistant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, currentFloor, history: historyPayload })
+      body: JSON.stringify(requestPayload)
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
 
-    if (data.openFreePanel) {
-      await fetchFreeRooms();
-      freeModeOn = true;
-      applyFreeHighlight();
+    if (data.context_meta) {
+      aiLastContextMeta = data.context_meta;
     }
+
+    const queryWants3d = /\b(?:2[.,]5\s*d|25d|3\s*d|в\s+объ[её]ме|объ[её]мн\w+\s+режим)/i.test(query);
+    await applyAiMapAction({ ...data, wants3d: queryWants3d });
 
     const roomStatusMap = new Map((data.rooms || []).map(r => [r.id, r]));
     const validRooms = (data.roomIds || [])
@@ -2421,33 +3224,54 @@ async function submitAiQuery(query) {
         };
       });
 
+    let normalizedMapAction = (data.map_action && data.map_action.type && data.map_action.type !== 'none')
+      ? data.map_action
+      : null;
+    if (!normalizedMapAction && data.openFreePanel) {
+      normalizedMapAction = { type: 'open_free_mode', floor: aiFreeFloorFilter === 'all' ? null : aiFreeFloorFilter };
+    }
+    if (!normalizedMapAction && validRooms.length === 1 && !data.route) {
+      normalizedMapAction = {
+        type: 'highlight_rooms',
+        roomIds: [validRooms[0].id],
+        floor: roomsMeta[validRooms[0].id]?.floor ?? currentFloor
+      };
+    }
+
     aiMessages.push({
       role: 'assistant',
-      answer: data.answer || 'Готово!',
+      answer: data.reply_text || data.answer || data.reply || 'Готово!',
+      uiCards: Array.isArray(data.ui_cards) ? data.ui_cards : [],
+      actionButtons: Array.isArray(data.action_buttons) ? data.action_buttons : [],
+      followUpChips: Array.isArray(data.follow_up_chips) ? data.follow_up_chips : [],
       rooms: validRooms,
       route: data.route || null,
       entitySchedule: data.entitySchedule || null,
-      openFreePanel: Boolean(data.openFreePanel)
+      openFreePanel: Boolean(data.openFreePanel),
+      mapAction: normalizedMapAction,
+      highlightActive: Boolean(normalizedMapAction)
     });
 
-    // Если найдена ровно одна целевая комната и нет маршрута — сразу подсвечиваем и перемещаем к ней карту
-    if (validRooms.length === 1 && !data.route && !scheduleViewOpen) {
-      focusRoomFromAi(validRooms[0].id);
-    }
     haptic('success');
   } catch (err) {
     console.error('[ai-assistant]', err);
     aiMessages.push({
       role: 'assistant',
       answer: 'Не удалось связаться с сервером помощника. Попробуйте ещё раз.',
+      uiCards: [],
+      actionButtons: [],
+      followUpChips: ['Какие аудитории сейчас свободны?', 'Расписание звонков'],
       rooms: [],
       route: null,
       entitySchedule: null,
-      openFreePanel: false
+      openFreePanel: false,
+      mapAction: null,
+      highlightActive: false
     });
     haptic('error');
   } finally {
     aiLoading = false;
+    aiPendingScrollToBottom = true;
     if (panelMode === 'ai' && document.getElementById('panel')?.classList.contains('open')) {
       renderAiPanel();
     }
@@ -2641,6 +3465,7 @@ async function syncUserProfileToServer(patch = {}) {
       mergeServerUserIntoProfile(srvUser);
       updateUserMenuUI();
       updateSmartNextClassPill();
+      aiLastContextMeta = null;
     }
   } catch (e) {
     console.warn('[profile] sync failed', e.message);
@@ -3423,6 +4248,23 @@ function computeShapeBBoxSvg(shape) {
     const w = parseFloat(shape.getAttribute('width') || '0');
     const h = parseFloat(shape.getAttribute('height') || '0');
     if (w > 0 || h > 0) return { minX: x, minY: y, maxX: x + w, maxY: y + h };
+  }
+  const coordsText = tag === 'path' ? shape.getAttribute('d') : shape.getAttribute('points');
+  if (coordsText) {
+    const nums = coordsText.match(/-?\d+(?:\.\d+)?/g);
+    if (nums && nums.length >= 4) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let i = 0; i + 1 < nums.length; i += 2) {
+        const x = Number(nums[i]), y = Number(nums[i + 1]);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      if (isFinite(minX) && (maxX > minX || maxY > minY)) {
+        return { minX, minY, maxX, maxY };
+      }
+    }
   }
   return null;
 }
@@ -4590,6 +5432,21 @@ function attachEntityInlineLinks(container) {
 
 // ================ РЕНДЕР РАСПИСАНИЯ ================
 
+function normalizeLessonTimeSlot(rawTime) {
+  const s = String(rawTime || '').trim();
+  if (!s) return '';
+  const m = s.match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+  if (!m) return s.replace('-', '–');
+  const h1 = m[1].padStart(2, '0');
+  const m1 = m[2];
+  const h2 = m[3].padStart(2, '0');
+  const m2 = m[4];
+  const norm = `${h1}:${m1}–${h2}:${m2}`;
+  if (norm === '18:50–20:15' || norm === '18:45–20:10') return '18:45–20:10';
+  if (norm === '20:20–21:45' || norm === '20:25–21:50') return '20:25–21:50';
+  return norm;
+}
+
 const STANDARD_TIME_SLOTS = [
   '08:10–09:45',
   '09:55–11:30',
@@ -4597,34 +5454,75 @@ const STANDARD_TIME_SLOTS = [
   '13:35–15:10',
   '15:20–16:55',
   '17:05–18:40',
-  '18:45–20:10'
+  '18:45–20:10',
+  '20:25–21:50'
 ];
 
-function buildWeeklyScheduleTableHtml(days = [], { mode = 'group' } = {}) {
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  const todayISO = `${yyyy}-${mm}-${dd}`;
+function buildWeeklyScheduleTableHtml(days = [], { mode = 'group', nowDate = null } = {}) {
+  const refNow = nowDate ? new Date(nowDate) : new Date();
+  let todayISO = '';
+  let tomorrowISO = '';
+  let mskDay = refNow.getDate();
+  let mskMonth = refNow.getMonth() + 1;
+  let tomDay = mskDay;
+  let tomMonth = mskMonth;
+  let nowMin = refNow.getHours() * 60 + refNow.getMinutes();
 
-  const tom = new Date(now);
-  tom.setDate(now.getDate() + 1);
-  const tomorrowISO = `${tom.getFullYear()}-${String(tom.getMonth() + 1).padStart(2, '0')}-${String(tom.getDate()).padStart(2, '0')}`;
+  try {
+    const parts = {};
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    }).formatToParts(refNow).forEach(p => { parts[p.type] = p.value; });
+    if (parts.year && parts.month && parts.day) {
+      todayISO = `${parts.year}-${parts.month}-${parts.day}`;
+      mskDay = parseInt(parts.day, 10);
+      mskMonth = parseInt(parts.month, 10);
+      const h = parseInt(parts.hour || '0', 10);
+      const m = parseInt(parts.minute || '0', 10);
+      nowMin = (h === 24 ? 0 : h) * 60 + m;
+
+      const tomRef = new Date(Date.UTC(parseInt(parts.year, 10), mskMonth - 1, mskDay + 1, 12, 0, 0));
+      const tParts = {};
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Moscow',
+        year: 'numeric', month: '2-digit', day: '2-digit'
+      }).formatToParts(tomRef).forEach(p => { tParts[p.type] = p.value; });
+      if (tParts.year && tParts.month && tParts.day) {
+        tomorrowISO = `${tParts.year}-${tParts.month}-${tParts.day}`;
+        tomDay = parseInt(tParts.day, 10);
+        tomMonth = parseInt(tParts.month, 10);
+      }
+    }
+  } catch (e) {}
+
+  if (!todayISO) {
+    const yyyy = refNow.getFullYear();
+    const mm = String(refNow.getMonth() + 1).padStart(2, '0');
+    const dd = String(refNow.getDate()).padStart(2, '0');
+    todayISO = `${yyyy}-${mm}-${dd}`;
+    const tom = new Date(refNow);
+    tom.setDate(refNow.getDate() + 1);
+    tomorrowISO = `${tom.getFullYear()}-${String(tom.getMonth() + 1).padStart(2, '0')}-${String(tom.getDate()).padStart(2, '0')}`;
+    tomDay = tom.getDate();
+    tomMonth = tom.getMonth() + 1;
+  }
 
   const isDayToday = (day) => {
     if (!day) return false;
-    if (typeof day.date === 'string') return day.date === todayISO;
+    if (typeof day.date === 'string' && day.date) return day.date === todayISO;
     if (day.date && typeof day.date === 'object') {
-      return day.date.d === now.getDate() && day.date.m === (now.getMonth() + 1);
+      return day.date.d === mskDay && day.date.m === mskMonth;
     }
     return false;
   };
 
   const isDayTomorrow = (day) => {
     if (!day) return false;
-    if (typeof day.date === 'string') return day.date === tomorrowISO;
+    if (typeof day.date === 'string' && day.date) return day.date === tomorrowISO;
     if (day.date && typeof day.date === 'object') {
-      return day.date.d === tom.getDate() && day.date.m === (tom.getMonth() + 1);
+      return day.date.d === tomDay && day.date.m === tomMonth;
     }
     return false;
   };
@@ -4644,10 +5542,30 @@ function buildWeeklyScheduleTableHtml(days = [], { mode = 'group' } = {}) {
   const slotSet = new Set(STANDARD_TIME_SLOTS);
   days.forEach(d => {
     (d.lessons || []).forEach(l => {
-      if (l.time) slotSet.add(l.time.replace('-', '–'));
+      if (l.time) slotSet.add(normalizeLessonTimeSlot(l.time));
     });
   });
-  const allSlots = [...slotSet].sort((a, b) => a.localeCompare(b));
+  const allSlots = [...slotSet].filter(Boolean).sort((a, b) => a.localeCompare(b));
+
+  const hasTodayCol = days.some(d => isDayToday(d));
+  let nowRowIdx = -1;
+  let nextRowIdx = -1;
+  if (hasTodayCol && allSlots.length > 0) {
+    const slotBounds = allSlots.map(s => {
+      const m = String(s || '').match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+      return m
+        ? { startMin: parseInt(m[1], 10) * 60 + parseInt(m[2], 10), endMin: parseInt(m[3], 10) * 60 + parseInt(m[4], 10) }
+        : null;
+    });
+    const activeIdx = slotBounds.findIndex(b => b && nowMin >= b.startMin && nowMin <= b.endMin);
+    if (activeIdx !== -1) {
+      nowRowIdx = activeIdx;
+      nextRowIdx = activeIdx + 1 < allSlots.length ? activeIdx + 1 : -1;
+    } else {
+      const futureIdx = slotBounds.findIndex(b => b && b.startMin > nowMin);
+      nextRowIdx = futureIdx !== -1 ? futureIdx : 0;
+    }
+  }
 
   const headColsHtml = days.map(day => {
     const isToday = isDayToday(day);
@@ -4668,10 +5586,12 @@ function buildWeeklyScheduleTableHtml(days = [], { mode = 'group' } = {}) {
     const mStart = slot.match(/^(\d{1,2}:\d{2})/);
     const breakRange = mStart && BREAKS[mStart[1]] ? BREAKS[mStart[1]] : '';
     const pairLabel = `${slotIdx + 1} пара`;
+    const isRowNow = slotIdx === nowRowIdx;
+    const isRowNext = slotIdx === nextRowIdx;
 
     const cellsHtml = days.map(day => {
       const isToday = isDayToday(day);
-      const matching = (day.lessons || []).filter(l => (l.time || '').replace('-', '–') === slot);
+      const matching = (day.lessons || []).filter(l => normalizeLessonTimeSlot(l.time || '') === slot);
 
       if (matching.length === 0) {
         return `<td class="slot-col empty-col ${isToday ? 'today-col' : ''}"><span class="wt-empty-dash">·</span></td>`;
@@ -4787,9 +5707,15 @@ function buildWeeklyScheduleTableHtml(days = [], { mode = 'group' } = {}) {
       return `<td class="slot-col ${isToday ? 'today-col' : ''}">${itemsHtml}</td>`;
     }).join('');
 
+    const rowCls = isRowNow ? 'row-is-now' : (isRowNext ? 'row-is-next' : '');
+    const rowStatusBadgeHtml = isRowNow
+      ? '<span class="wt-row-now-badge">Сейчас</span>'
+      : (isRowNext ? '<span class="wt-row-next-badge">Далее</span>' : '');
+
     return `
-      <tr>
+      <tr class="${rowCls}">
         <td class="time-col">
+          ${rowStatusBadgeHtml}
           <span class="wt-pair-num">${pairLabel}</span>
           <div class="wt-time-range">${escapeHtml(slot)}</div>
           ${breakRange ? `<div class="wt-time-break">перерыв<br>${escapeHtml(breakRange)}</div>` : ''}
@@ -7070,397 +7996,808 @@ function exportCheatSheetToPng() {
   saveCanvasPng(canvas, `cheatsheet-${currentEntityData.name}.png`, `Шпаргалка группы ${currentEntityData.name}`);
 }
 
-function exportScheduleToPng() {
-  if (!currentEntityData) return;
-  const days = currentEntityData.days || [];
-  const slots = STANDARD_TIME_SLOTS;
+const SITE_BADGE_PALETTE = {
+  lec:  { bg: '#e4ffe8', text: '#1b952d' },
+  pr:   { bg: '#eff7fd', text: '#4386bb' },
+  lab:  { bg: '#fbf0fe', text: '#c05fdd' },
+  cons: { bg: '#fff7ed', text: '#d97706' },
+  zach: { bg: '#ecfdf5', text: '#059669' },
+  exam: { bg: '#fef2f2', text: '#dc2626' }
+};
 
-  const bg = '#ffffff';
-  const cardBg = '#f8fafc';
-  const textMain = '#0f172a';
-  const textMuted = '#64748b';
-  const borderCol = '#e2e8f0';
+function getSiteBadgeSpec(rawType) {
+  const norm = normalizeClientLessonType(rawType);
+  if (!norm) return null;
+  const info = LESSON_TYPES[norm];
+  if (info && SITE_BADGE_PALETTE[info.cls]) {
+    return { cls: info.cls, ...SITE_BADGE_PALETTE[info.cls], label: norm };
+  }
+  return { cls: 'pr', bg: '#eff7fd', text: '#4386bb', label: norm };
+}
 
-  const timeColW = 120;
-  const colW = 230;
-  const padX = 20;
-  const tableTop = 78;
-  const headerH = 48;
-  const W = timeColW + days.length * colW + padX * 2;
+function drawSiteLessonTypeBadge(ctx, spec, x, y) {
+  if (!spec) return 0;
+  ctx.save();
+  ctx.font = '700 11px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+  const textW = ctx.measureText(spec.label).width;
+  const iconSpace = 13;
+  const padL = 6;
+  const padR = 8;
+  const bw = Math.ceil(padL + iconSpace + textW + padR);
+  const bh = 20;
 
-  // Pre-measure dynamic row heights for each slot
+  ctx.fillStyle = spec.bg;
+  ctx.beginPath();
+  ctx.roundRect(x, y, bw, bh, 10);
+  ctx.fill();
+
+  // Mini vector icon inside badge matching .badge .mdi
+  ctx.strokeStyle = spec.text;
+  ctx.fillStyle = spec.text;
+  ctx.lineWidth = 1.4;
+  const ix = x + padL + 5;
+  const iy = y + bh / 2;
+  if (spec.cls === 'lec') {
+    ctx.beginPath();
+    ctx.roundRect(ix - 4.5, iy - 3.5, 9, 7, 1.2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ix, iy - 3.5);
+    ctx.lineTo(ix, iy + 3.5);
+    ctx.stroke();
+  } else if (spec.cls === 'lab') {
+    ctx.beginPath();
+    ctx.moveTo(ix - 2, iy - 4);
+    ctx.lineTo(ix + 2, iy - 4);
+    ctx.moveTo(ix - 1, iy - 4);
+    ctx.lineTo(ix - 1, iy - 1);
+    ctx.lineTo(ix - 4, iy + 4);
+    ctx.lineTo(ix + 4, iy + 4);
+    ctx.lineTo(ix + 1, iy - 1);
+    ctx.lineTo(ix + 1, iy - 4);
+    ctx.stroke();
+  } else if (spec.cls === 'pr') {
+    ctx.beginPath();
+    ctx.moveTo(ix - 3.5, iy + 3.5);
+    ctx.lineTo(ix + 2.5, iy - 2.5);
+    ctx.lineTo(ix + 4, iy - 1);
+    ctx.lineTo(ix - 2, iy + 5);
+    ctx.closePath();
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(ix, iy, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = spec.text;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(spec.label, x + padL + iconSpace, y + bh / 2 + 0.5);
+  ctx.restore();
+  return bw;
+}
+
+function layoutSubjectWithInlineBadge(ctx, subjectText, badgeW, maxWidth) {
+  const words = String(subjectText || 'Занятие').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return ['Занятие'];
+  const lines = [];
+  let cur = '';
+  let isFirstLine = true;
+  const firstLineAvail = Math.max(60, maxWidth - (badgeW > 0 ? badgeW + 6 : 0));
+
+  for (const w of words) {
+    const avail = isFirstLine ? firstLineAvail : maxWidth;
+    const test = cur ? `${cur} ${w}` : w;
+    if (ctx.measureText(test).width > avail && cur) {
+      lines.push(cur);
+      cur = w;
+      isFirstLine = false;
+    } else {
+      cur = test;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function layoutColoredSegmentsLines(ctx, segments, maxWidth) {
+  const tokens = [];
+  for (const seg of segments) {
+    const parts = String(seg.text || '').split(/(\s+)/);
+    for (const p of parts) {
+      if (!p) continue;
+      tokens.push({ text: p, color: seg.color, weight: seg.weight || '500' });
+    }
+  }
+  const lines = [];
+  let currentLine = [];
+  let currentWidth = 0;
+
+  for (const tok of tokens) {
+    const isSpace = /^\s+$/.test(tok.text);
+    if (isSpace && currentLine.length === 0) continue;
+    ctx.font = `${tok.weight} 12.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif`;
+    const w = ctx.measureText(tok.text).width;
+    if (currentWidth + w > maxWidth && currentLine.length > 0 && !isSpace) {
+      lines.push(currentLine);
+      currentLine = [tok];
+      currentWidth = w;
+    } else {
+      currentLine.push(tok);
+      currentWidth += w;
+    }
+  }
+  if (currentLine.length > 0) lines.push(currentLine);
+  return lines;
+}
+
+function renderScheduleTableToPng({ title, subtitle, rawDays, mode = 'group', filename = 'schedule.png' }) {
+  const days = (Array.isArray(rawDays) && rawDays.length > 0)
+    ? rawDays
+    : ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'].map(dayName => ({
+        dayName, date: '', lessons: []
+      }));
+
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  const palette = isLight
+    ? {
+        canvasBg: '#f8fafc',
+        panelBg: '#ffffff',
+        headerBg: '#f1f5f9',
+        timeColBg: '#f8fafc',
+        border: '#e2e8f0',
+        cellBorder: 'rgba(226, 232, 240, 0.9)',
+        textBright: '#0f172a',
+        textMain: '#1e293b',
+        textMuted: '#64748b',
+        textDim: '#94a3b8',
+        textAccent: '#2563eb',
+        btnActive: '#2563eb',
+        todayColBg: 'rgba(37, 99, 235, 0.035)',
+        todayHeadBg: 'rgba(37, 99, 235, 0.08)',
+        rowNowBg: 'rgba(37, 99, 235, 0.05)',
+        rowNowTodayBg: 'rgba(37, 99, 235, 0.09)',
+        pairPillBg: '#ffffff',
+        pairPillBorder: '#cbd5e1',
+        noteBg: 'rgba(245, 158, 11, 0.12)',
+        noteBorder: 'rgba(245, 158, 11, 0.35)',
+        noteText: '#b45309'
+      }
+    : {
+        canvasBg: '#0e0f12',
+        panelBg: '#18181b',
+        headerBg: '#1f2229',
+        timeColBg: '#22242a',
+        border: '#27272a',
+        cellBorder: 'rgba(63, 63, 70, 0.55)',
+        textBright: '#fafafa',
+        textMain: '#e4e4e7',
+        textMuted: '#a1a1aa',
+        textDim: '#71717a',
+        textAccent: '#60a5fa',
+        btnActive: '#3b82f6',
+        todayColBg: 'rgba(59, 130, 246, 0.045)',
+        todayHeadBg: 'rgba(59, 130, 246, 0.11)',
+        rowNowBg: 'rgba(59, 130, 246, 0.055)',
+        rowNowTodayBg: 'rgba(59, 130, 246, 0.10)',
+        pairPillBg: '#18181b',
+        pairPillBorder: '#3f3f46',
+        noteBg: 'rgba(245, 158, 11, 0.14)',
+        noteBorder: 'rgba(245, 158, 11, 0.35)',
+        noteText: '#fbbf24'
+      };
+
+  const refNow = new Date();
+  let todayISO = '';
+  let tomorrowISO = '';
+  let mskDay = refNow.getDate();
+  let mskMonth = refNow.getMonth() + 1;
+  let tomDay = mskDay;
+  let tomMonth = mskMonth;
+  let nowMin = refNow.getHours() * 60 + refNow.getMinutes();
+
+  try {
+    const parts = {};
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    }).formatToParts(refNow).forEach(p => { parts[p.type] = p.value; });
+    if (parts.year && parts.month && parts.day) {
+      todayISO = `${parts.year}-${parts.month}-${parts.day}`;
+      mskDay = parseInt(parts.day, 10);
+      mskMonth = parseInt(parts.month, 10);
+      const h = parseInt(parts.hour || '0', 10);
+      const m = parseInt(parts.minute || '0', 10);
+      nowMin = (h === 24 ? 0 : h) * 60 + m;
+
+      const tomRef = new Date(Date.UTC(parseInt(parts.year, 10), mskMonth - 1, mskDay + 1, 12, 0, 0));
+      const tParts = {};
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Moscow',
+        year: 'numeric', month: '2-digit', day: '2-digit'
+      }).formatToParts(tomRef).forEach(p => { tParts[p.type] = p.value; });
+      if (tParts.year && tParts.month && tParts.day) {
+        tomorrowISO = `${tParts.year}-${tParts.month}-${tParts.day}`;
+        tomDay = parseInt(tParts.day, 10);
+        tomMonth = parseInt(tParts.month, 10);
+      }
+    }
+  } catch (e) {}
+
+  const isDayToday = (day) => {
+    if (!day) return false;
+    if (typeof day.date === 'string' && day.date) return day.date === todayISO;
+    if (day.date && typeof day.date === 'object') {
+      return day.date.d === mskDay && day.date.m === mskMonth;
+    }
+    return false;
+  };
+
+  const isDayTomorrow = (day) => {
+    if (!day) return false;
+    if (typeof day.date === 'string' && day.date) return day.date === tomorrowISO;
+    if (day.date && typeof day.date === 'object') {
+      return day.date.d === tomDay && day.date.m === tomMonth;
+    }
+    return false;
+  };
+
+  const formatDayHeaderDate = (day) => {
+    if (day.dateText) return day.dateText;
+    if (day.dateLabel) return day.dateLabel;
+    if (typeof day.date === 'string' && day.date.includes('-')) {
+      const [, mStr, dStr] = day.date.split('-');
+      if (dStr && mStr) {
+        return `${parseInt(dStr, 10)} ${MONTH_NAMES[parseInt(mStr, 10) - 1] || ''}`;
+      }
+    }
+    return '';
+  };
+
+  const slotSet = new Set(STANDARD_TIME_SLOTS);
+  days.forEach(d => {
+    (d.lessons || []).forEach(l => {
+      if (l.time) slotSet.add(normalizeLessonTimeSlot(l.time));
+    });
+  });
+  const allSlots = [...slotSet].filter(Boolean).sort((a, b) => a.localeCompare(b));
+
+  const hasTodayCol = days.some(d => isDayToday(d));
+  let nowRowIdx = -1;
+  let nextRowIdx = -1;
+  if (hasTodayCol && allSlots.length > 0) {
+    const slotBounds = allSlots.map(s => {
+      const m = String(s || '').match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+      return m
+        ? { startMin: parseInt(m[1], 10) * 60 + parseInt(m[2], 10), endMin: parseInt(m[3], 10) * 60 + parseInt(m[4], 10) }
+        : null;
+    });
+    const activeIdx = slotBounds.findIndex(b => b && nowMin >= b.startMin && nowMin <= b.endMin);
+    if (activeIdx !== -1) {
+      nowRowIdx = activeIdx;
+      nextRowIdx = activeIdx + 1 < allSlots.length ? activeIdx + 1 : -1;
+    } else {
+      const futureIdx = slotBounds.findIndex(b => b && b.startMin > nowMin);
+      nextRowIdx = futureIdx !== -1 ? futureIdx : 0;
+    }
+  }
+
+  const outerPad = 24;
+  const topTitleBlockH = 68;
+  const timeColW = 112;
+  const dayColW = 244;
+  const tableHeaderH = 58;
+  const cellPadX = 14;
+  const cellPadY = 13;
+  const itemGapY = 20;
+
+  const tableW = timeColW + days.length * dayColW;
+  const totalW = outerPad * 2 + tableW;
+
   const measureCanvas = document.createElement('canvas');
   const mctx = measureCanvas.getContext('2d');
 
-  const slotHeights = slots.map(slot => {
-    let maxSlotH = 76;
-    days.forEach(d => {
-      const matching = (d.lessons || []).filter(l => (l.time || '').replace('-', '–') === slot);
-      if (matching.length === 0) return;
+  const buildSubgroupDetailsSegments = (l) => {
+    const segments = [];
+    const pushComma = () => {
+      if (segments.length > 0) segments.push({ text: ', ', color: palette.textMuted, weight: '500' });
+    };
 
-      const grouped = [];
-      const map = new Map();
+    if (l.subgroup) {
+      segments.push({ text: formatSubgroupDisplay(l.subgroup), color: palette.textMuted, weight: '500' });
+    }
+
+    const lecturerRaw = Array.isArray(l.lecturers) && l.lecturers.length > 0
+      ? l.lecturers.join(', ')
+      : (l.lecturer || '');
+
+    if (mode === 'room') {
+      if (l.group) {
+        pushComma();
+        segments.push({ text: `гр. ${l.group}`, color: palette.textAccent, weight: '500' });
+      }
+      if (lecturerRaw) {
+        pushComma();
+        segments.push({ text: lecturerRaw, color: palette.textAccent, weight: '500' });
+      }
+    } else if (mode === 'group') {
+      if (lecturerRaw) {
+        pushComma();
+        segments.push({ text: lecturerRaw, color: palette.textAccent, weight: '500' });
+      }
+    } else {
+      if (l.group) {
+        pushComma();
+        segments.push({ text: `гр. ${l.group}`, color: palette.textAccent, weight: '500' });
+      }
+    }
+
+    if (mode !== 'room') {
+      const cleanRoomShort = l.roomShort === '🏀' ? 'Спортзал' : (l.roomShort || '');
+      if (cleanRoomShort) {
+        const isNamedVenue = /^(спортзал|спортивный зал|зал|стадион|бассейн|каф)/i.test(cleanRoomShort);
+        const prefix = isNamedVenue ? '' : 'ауд. ';
+        const bld = resolveLessonBuildingCode(l);
+        const shortDisp = isNamedVenue ? cleanRoomShort : formatRoomWithBuildingSuffix(cleanRoomShort, bld);
+        pushComma();
+        if (l.roomId) {
+          segments.push({ text: `${prefix}${shortDisp}`, color: palette.textAccent, weight: '600' });
+        } else {
+          segments.push({ text: `${prefix}${shortDisp}`, color: palette.textMuted, weight: '500' });
+        }
+      }
+    }
+
+    return segments;
+  };
+
+  const rowLayouts = allSlots.map((slot, slotIdx) => {
+    const mStart = slot.match(/^(\d{1,2}:\d{2})/);
+    const breakStr = mStart && BREAKS[mStart[1]] ? BREAKS[mStart[1]] : '';
+    const pairNum = slotIdx + 1;
+    const isRowNow = slotIdx === nowRowIdx;
+    const isRowNext = slotIdx === nextRowIdx;
+
+    const minTimeColH = (isRowNow || isRowNext ? 22 : 0) + 22 + 20 + (breakStr ? 30 : 0) + 24;
+    let maxRowH = Math.max(92, minTimeColH);
+
+    const cellLayouts = days.map(day => {
+      const matching = (day.lessons || []).filter(l => normalizeLessonTimeSlot(l.time || '') === slot);
+      if (matching.length === 0) {
+        return { empty: true, items: [] };
+      }
+
+      const groupedLessons = [];
+      const groupMap = new Map();
       matching.forEach(l => {
         const key = `${(l.subject || '').trim()}|${(l.type || '').trim()}`;
-        if (!map.has(key)) {
+        if (!groupMap.has(key)) {
           const entry = { subject: l.subject, type: l.type, items: [] };
-          map.set(key, entry);
-          grouped.push(entry);
+          groupMap.set(key, entry);
+          groupedLessons.push(entry);
         }
-        map.get(key).items.push(l);
+        groupMap.get(key).items.push(l);
       });
 
-      let cellH = 10;
-      grouped.forEach(g => {
-        mctx.font = '600 12px Onest, sans-serif';
-        const subjLines = wrapCanvasLines(mctx, g.subject, colW - 74);
-        cellH += Math.max(22, subjLines.length * 16) + 4;
+      const innerW = dayColW - cellPadX * 2;
+      const items = groupedLessons.map(entry => {
+        const badgeSpec = getSiteBadgeSpec(entry.type);
+        let badgeW = 0;
+        if (badgeSpec) {
+          mctx.font = '700 11px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+          badgeW = Math.ceil(6 + 13 + mctx.measureText(badgeSpec.label).width + 8);
+        }
 
-        mctx.font = '500 11px Onest, sans-serif';
-        g.items.forEach(it => {
-          const cleanRoom = it.roomShort === '🏀' ? 'Спортзал' : (it.roomShort || '');
-          const bld = resolveLessonBuildingCode(it);
-          const roomDisp = cleanRoom ? (/^(спортзал|зал)/i.test(cleanRoom) ? cleanRoom : `ауд. ${formatRoomWithBuildingSuffix(cleanRoom, bld)}`) : '';
-          const line = [formatSubgroupDisplay(it.subgroup), it.lecturer || it.group, roomDisp].filter(Boolean).join(', ');
-          const detLines = wrapCanvasLines(mctx, line, colW - 20);
-          cellH += Math.max(16, detLines.length * 15) + 3;
-        });
-        cellH += 4;
+        const subDetailsList = entry.items.map(l => {
+          const segs = buildSubgroupDetailsSegments(l);
+          return segs.length > 0 ? layoutColoredSegmentsLines(mctx, segs, innerW) : [];
+        }).filter(lines => lines.length > 0);
+
+        const hasAnyDetails = subDetailsList.length > 0;
+        const subjectText = `${entry.subject || 'Занятие'}${hasAnyDetails ? ',' : ''}`;
+        mctx.font = '600 13.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+        const subjLines = layoutSubjectWithInlineBadge(mctx, subjectText, badgeW, innerW);
+
+        const noteKey = `${day.dayName || ''}|${slot}|${(entry.subject || '').trim()}`;
+        const rawNoteVal = (userProfile && userProfile.lessonNotes && userProfile.lessonNotes[noteKey]);
+        const savedNote = rawNoteVal
+          ? (typeof rawNoteVal === 'object' ? String(rawNoteVal.text || '') : String(rawNoteVal))
+          : '';
+        let noteLines = [];
+        if (savedNote) {
+          mctx.font = '500 11.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+          noteLines = wrapCanvasLines(mctx, savedNote, innerW - 16);
+        }
+
+        const subjBlockH = Math.max(20, subjLines.length * 19);
+        const totalDetailLinesCount = subDetailsList.reduce((acc, lines) => acc + lines.length, 0);
+        const detailBlockH = totalDetailLinesCount > 0 ? 5 + totalDetailLinesCount * 18 + Math.max(0, subDetailsList.length - 1) * 3 : 0;
+        const noteBlockH = noteLines.length > 0 ? 6 + (noteLines.length * 15 + 10) : 0;
+        const itemH = Math.max(32, subjBlockH + detailBlockH + noteBlockH);
+
+        return {
+          badgeSpec,
+          badgeW,
+          subjLines,
+          subDetailsList,
+          noteLines,
+          itemH
+        };
       });
 
-      if (cellH > maxSlotH) maxSlotH = cellH;
+      const totalCellContentH = items.reduce((acc, it) => acc + it.itemH, 0) + (items.length - 1) * itemGapY;
+      const cellH = cellPadY * 2 + totalCellContentH;
+      if (cellH > maxRowH) maxRowH = cellH;
+
+      return { empty: false, items };
     });
 
-    return Math.max(92, maxSlotH + 16);
+    return {
+      slot,
+      pairNum,
+      breakStr,
+      isRowNow,
+      isRowNext,
+      rowH: maxRowH,
+      cellLayouts
+    };
   });
 
-  const totalTableH = headerH + slotHeights.reduce((a, b) => a + b, 0);
-  const H = tableTop + totalTableH + 28;
+  const totalRowsH = rowLayouts.reduce((s, r) => s + r.rowH, 0);
+  const tableH = tableHeaderH + totalRowsH;
+  const totalH = outerPad * 2 + topTitleBlockH + tableH;
 
+  const dpr = 2;
   const canvas = document.createElement('canvas');
-  canvas.width = W * 2;
-  canvas.height = H * 2;
+  canvas.width = totalW * dpr;
+  canvas.height = totalH * dpr;
   const ctx = canvas.getContext('2d');
-  ctx.scale(2, 2);
+  ctx.scale(dpr, dpr);
 
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
+  // 1. Canvas background
+  ctx.fillStyle = palette.canvasBg;
+  ctx.fillRect(0, 0, totalW, totalH);
 
-  // Main title
+  // 2. Title & Subtitle header block
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = palette.textBright;
+  ctx.font = '700 22px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.fillText(title || 'Расписание', outerPad, outerPad);
+
+  if (subtitle) {
+    ctx.fillStyle = palette.textMuted;
+    ctx.font = '500 13px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText(subtitle, outerPad, outerPad + 30);
+  }
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = palette.textDim;
+  ctx.font = '600 12px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.fillText('Путеводитель РГРТУ', totalW - outerPad, outerPad + 6);
+  ctx.textAlign = 'left';
+
+  // 3. Table container (.weekly-table-wrap)
+  const tableX = outerPad;
+  const tableY = outerPad + topTitleBlockH;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(tableX, tableY, tableW, tableH, 12);
+  ctx.fillStyle = palette.panelBg;
+  ctx.fill();
+  ctx.clip();
+
+  // 4. Table Header Row (thead)
+  ctx.fillStyle = palette.headerBg;
+  ctx.fillRect(tableX, tableY, tableW, tableHeaderH);
+
+  ctx.fillStyle = palette.textDim;
+  ctx.font = '700 11px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ВРЕМЯ', tableX + timeColW / 2, tableY + tableHeaderH / 2);
+  ctx.textAlign = 'left';
+
+  days.forEach((d, dIdx) => {
+    const colX = tableX + timeColW + dIdx * dayColW;
+    const isToday = isDayToday(d);
+    const isTomorrow = !isToday && isDayTomorrow(d);
+
+    if (isToday) {
+      ctx.fillStyle = palette.todayHeadBg;
+      ctx.fillRect(colX, tableY, dayColW, tableHeaderH);
+      ctx.fillStyle = palette.btnActive;
+      ctx.fillRect(colX, tableY, dayColW, 3);
+    }
+
+    ctx.strokeStyle = palette.cellBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(colX, tableY);
+    ctx.lineTo(colX, tableY + tableHeaderH);
+    ctx.stroke();
+
+    const dateSub = formatDayHeaderDate(d);
+    const dayNameText = String(d.dayName || '').toUpperCase();
+
+    ctx.fillStyle = isToday ? palette.textAccent : palette.textBright;
+    ctx.font = '700 12px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textBaseline = 'top';
+    const nameY = dateSub ? tableY + 12 : tableY + 21;
+    ctx.fillText(dayNameText, colX + 14, nameY);
+
+    if (isToday || isTomorrow) {
+      const badgeLabel = isToday ? 'СЕГОДНЯ' : 'ЗАВТРА';
+      const nameW = ctx.measureText(dayNameText).width;
+      ctx.font = '700 9.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+      const bTextW = ctx.measureText(badgeLabel).width;
+      const bW = Math.ceil(bTextW + 14);
+      const bH = 17;
+      const bX = colX + 14 + nameW + 8;
+      const bY = nameY - 2;
+
+      ctx.beginPath();
+      ctx.roundRect(bX, bY, bW, bH, 9);
+      if (isToday) {
+        ctx.fillStyle = palette.btnActive;
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+      } else {
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(59, 130, 246, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = palette.textAccent;
+      }
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeLabel, bX + 7, bY + bH / 2 + 0.5);
+    }
+
+    if (dateSub) {
+      ctx.fillStyle = palette.textMuted;
+      ctx.font = '500 11px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textBaseline = 'top';
+      ctx.fillText(dateSub, colX + 14, tableY + 32);
+    }
+  });
+
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(tableX, tableY + tableHeaderH);
+  ctx.lineTo(tableX + tableW, tableY + tableHeaderH);
+  ctx.stroke();
+
+  // 5. Table Body Rows (tbody)
+  let curRowY = tableY + tableHeaderH;
+  rowLayouts.forEach((row) => {
+    const { slot, pairNum, breakStr, isRowNow, isRowNext, rowH, cellLayouts } = row;
+
+    ctx.fillStyle = palette.timeColBg;
+    ctx.fillRect(tableX, curRowY, timeColW, rowH);
+
+    let tCursorY = curRowY + 12;
+    ctx.textAlign = 'center';
+
+    if (isRowNow || isRowNext) {
+      const stLabel = isRowNow ? 'СЕЙЧАС' : 'ДАЛЕЕ';
+      ctx.font = '700 9.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+      const stW = Math.ceil(ctx.measureText(stLabel).width + 12);
+      const stH = 16;
+      const stX = tableX + (timeColW - stW) / 2;
+      ctx.beginPath();
+      ctx.roundRect(stX, tCursorY, stW, stH, 5);
+      if (isRowNow) {
+        ctx.fillStyle = palette.btnActive;
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+      } else {
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(59, 130, 246, 0.3)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = palette.textAccent;
+      }
+      ctx.textBaseline = 'middle';
+      ctx.fillText(stLabel, tableX + timeColW / 2, tCursorY + stH / 2 + 0.5);
+      tCursorY += stH + 5;
+    }
+
+    // .wt-pair-num bordered pill ("1 ПАРА" .. "8 ПАРА")
+    const pairLabel = `${pairNum} ПАРА`;
+    ctx.font = '700 10px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+    const pW = Math.ceil(ctx.measureText(pairLabel).width + 14);
+    const pH = 18;
+    const pX = tableX + (timeColW - pW) / 2;
+    ctx.beginPath();
+    ctx.roundRect(pX, tCursorY, pW, pH, 5);
+    ctx.fillStyle = palette.pairPillBg;
+    ctx.fill();
+    ctx.strokeStyle = palette.pairPillBorder;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = palette.textMuted;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pairLabel, tableX + timeColW / 2, tCursorY + pH / 2 + 0.5);
+    tCursorY += pH + 5;
+
+    // .wt-time-range
+    ctx.fillStyle = isRowNow ? palette.textAccent : palette.textBright;
+    ctx.font = '700 12.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillText(slot, tableX + timeColW / 2, tCursorY);
+    tCursorY += 19;
+
+    // .wt-time-break ("перерыв\nHH:MM–HH:MM")
+    if (breakStr) {
+      ctx.fillStyle = palette.textDim;
+      ctx.font = '500 10.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText('перерыв', tableX + timeColW / 2, tCursorY);
+      ctx.fillText(breakStr, tableX + timeColW / 2, tCursorY + 13);
+    }
+    ctx.textAlign = 'left';
+
+    cellLayouts.forEach((cell, dIdx) => {
+      const colX = tableX + timeColW + dIdx * dayColW;
+      const isToday = isDayToday(days[dIdx]);
+
+      ctx.fillStyle = palette.panelBg;
+      ctx.fillRect(colX, curRowY, dayColW, rowH);
+      if (isRowNow && isToday) {
+        ctx.fillStyle = palette.rowNowTodayBg;
+        ctx.fillRect(colX, curRowY, dayColW, rowH);
+      } else if (isRowNow) {
+        ctx.fillStyle = palette.rowNowBg;
+        ctx.fillRect(colX, curRowY, dayColW, rowH);
+      } else if (isToday) {
+        ctx.fillStyle = palette.todayColBg;
+        ctx.fillRect(colX, curRowY, dayColW, rowH);
+      }
+
+      ctx.strokeStyle = palette.cellBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(colX, curRowY);
+      ctx.lineTo(colX, curRowY + rowH);
+      ctx.stroke();
+
+      if (cell.empty) {
+        ctx.fillStyle = palette.border;
+        ctx.font = '600 15px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('·', colX + dayColW / 2, curRowY + rowH / 2);
+        ctx.textAlign = 'left';
+        return;
+      }
+
+      let itemY = curRowY + cellPadY;
+      const innerX = colX + cellPadX;
+      const innerW = dayColW - cellPadX * 2;
+
+      cell.items.forEach((it, itemIdx) => {
+        if (itemIdx > 0) {
+          const divY = itemY - itemGapY / 2;
+          ctx.save();
+          ctx.strokeStyle = palette.border;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(innerX, divY);
+          ctx.lineTo(innerX + innerW, divY);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        let curLineY = itemY;
+        if (it.badgeSpec) {
+          drawSiteLessonTypeBadge(ctx, it.badgeSpec, innerX, curLineY - 1);
+        }
+
+        ctx.fillStyle = palette.textBright;
+        ctx.font = '600 13.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textBaseline = 'top';
+        it.subjLines.forEach((lineStr, lIdx) => {
+          const lineX = (lIdx === 0 && it.badgeW > 0) ? innerX + it.badgeW + 6 : innerX;
+          ctx.fillText(lineStr, lineX, curLineY + 1);
+          curLineY += 19;
+        });
+
+        if (it.subDetailsList && it.subDetailsList.length > 0) {
+          curLineY += 4;
+          it.subDetailsList.forEach((segLines, sgIdx) => {
+            if (sgIdx > 0) curLineY += 3;
+            segLines.forEach((segLine) => {
+              let segX = innerX;
+              segLine.forEach((tok) => {
+                ctx.font = `${tok.weight} 12.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif`;
+                ctx.fillStyle = tok.color;
+                ctx.textBaseline = 'top';
+                ctx.fillText(tok.text, segX, curLineY);
+                segX += ctx.measureText(tok.text).width;
+              });
+              curLineY += 18;
+            });
+          });
+        }
+
+        if (it.noteLines && it.noteLines.length > 0) {
+          curLineY += 5;
+          const nBoxH = it.noteLines.length * 15 + 10;
+          ctx.beginPath();
+          ctx.roundRect(innerX, curLineY, innerW, nBoxH, 7);
+          ctx.fillStyle = palette.noteBg;
+          ctx.fill();
+          ctx.strokeStyle = palette.noteBorder;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = palette.noteText;
+          ctx.font = '500 11.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
+          it.noteLines.forEach((nLine, nIdx) => {
+            ctx.fillText(nLine, innerX + 8, curLineY + 5 + nIdx * 15);
+          });
+        }
+
+        itemY += it.itemH + itemGapY;
+      });
+    });
+
+    ctx.strokeStyle = palette.cellBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(tableX, curRowY + rowH);
+    ctx.lineTo(tableX + tableW, curRowY + rowH);
+    ctx.stroke();
+
+    curRowY += rowH;
+  });
+
+  ctx.restore();
+
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(tableX, tableY, tableW, tableH, 12);
+  ctx.stroke();
+
+  saveCanvasPng(canvas, filename, title);
+}
+
+function exportScheduleToPng() {
+  if (!currentEntityData) return;
   const title = currentEntityData.entityType === 'group'
     ? `Группа ${currentEntityData.name}`
     : (currentEntityData.entityType === 'classroom'
       ? (currentEntityData.fullName || `Аудитория ${currentEntityData.name}`)
       : (currentEntityData.fullName || currentEntityData.name));
-  ctx.fillStyle = textMain;
-  ctx.font = 'bold 22px Onest, sans-serif';
-  ctx.fillText(title, padX, 36);
+  const subtitle = formatSchedulePngSubtitle(getCurrentWeekTriggerLabel());
+  const mode = currentEntityData.entityType === 'lecturer'
+    ? 'lecturer'
+    : (currentEntityData.entityType === 'classroom' ? 'room' : 'group');
 
-  // Subtitle in format: "Неделя 02.11.2026 · Знаменатель"
-  ctx.fillStyle = textMuted;
-  ctx.font = '500 13px Onest, sans-serif';
-  ctx.fillText(formatSchedulePngSubtitle(getCurrentWeekTriggerLabel()), padX, 58);
-
-  // Table header background
-  ctx.fillStyle = cardBg;
-  ctx.fillRect(padX, tableTop, W - padX * 2, headerH);
-
-  // Table border
-  ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(padX, tableTop, W - padX * 2, totalTableH);
-
-  // Centered Time header
-  ctx.fillStyle = textMuted;
-  ctx.font = 'bold 12px Onest, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Время', padX + timeColW / 2, tableTop + 29);
-
-  // Days headers (Weekday + Date, no "Сегодня"/"Завтра")
-  days.forEach((d, idx) => {
-    const x = padX + timeColW + idx * colW;
-    ctx.beginPath();
-    ctx.moveTo(x, tableTop);
-    ctx.lineTo(x, tableTop + totalTableH);
-    ctx.stroke();
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = textMain;
-    ctx.font = 'bold 13.5px Onest, sans-serif';
-    ctx.fillText(d.dayName || '', x + 12, tableTop + 20);
-
-    let dateText = d.dateText || d.dateLabel || '';
-    if (!dateText && typeof d.date === 'string' && d.date.includes('-')) {
-      const [, mStr, dStr] = d.date.split('-');
-      if (dStr && mStr) dateText = `${parseInt(dStr, 10)} ${MONTH_NAMES[parseInt(mStr, 10) - 1] || ''}`;
-    }
-    ctx.fillStyle = textMuted;
-    ctx.font = '500 11.5px Onest, sans-serif';
-    ctx.fillText(dateText, x + 12, tableTop + 38);
+  renderScheduleTableToPng({
+    title,
+    subtitle,
+    rawDays: currentEntityData.days || [],
+    mode,
+    filename: `schedule-${currentEntityData.name}.png`
   });
-
-  let curY = tableTop + headerH;
-  slots.forEach((slot, sIdx) => {
-    const sH = slotHeights[sIdx];
-    ctx.strokeStyle = borderCol;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(padX, curY);
-    ctx.lineTo(W - padX, curY);
-    ctx.stroke();
-
-    // Centered Time column contents
-    const mStart = slot.match(/^(\d{1,2}:\d{2})/);
-    const breakRange = mStart && BREAKS[mStart[1]] ? BREAKS[mStart[1]] : '';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = textMain;
-    ctx.font = 'bold 12px Onest, sans-serif';
-    ctx.fillText(`${sIdx + 1} пара`, padX + timeColW / 2, curY + 22);
-
-    ctx.fillStyle = '#334155';
-    ctx.font = '600 11.5px Onest, sans-serif';
-    ctx.fillText(slot, padX + timeColW / 2, curY + 39);
-
-    if (breakRange) {
-      ctx.fillStyle = textMuted;
-      ctx.font = '500 10px Onest, sans-serif';
-      ctx.fillText(`перерыв ${breakRange}`, padX + timeColW / 2, curY + 54);
-    }
-
-    // Days cells
-    days.forEach((d, dIdx) => {
-      const x = padX + timeColW + dIdx * colW;
-      const matching = (d.lessons || []).filter(l => (l.time || '').replace('-', '–') === slot);
-      if (matching.length === 0) return;
-
-      const grouped = [];
-      const map = new Map();
-      matching.forEach(l => {
-        const key = `${(l.subject || '').trim()}|${(l.type || '').trim()}`;
-        if (!map.has(key)) {
-          const entry = { subject: l.subject, type: l.type, items: [] };
-          map.set(key, entry);
-          grouped.push(entry);
-        }
-        map.get(key).items.push(l);
-      });
-
-      let itemY = curY + 12;
-      grouped.forEach(g => {
-        let badgeW = 0;
-        if (g.type) {
-          badgeW = drawCanvasBadge(ctx, g.type, x + 10, itemY);
-        }
-
-        ctx.textAlign = 'left';
-        ctx.fillStyle = textMain;
-        ctx.font = '600 12px Onest, sans-serif';
-        const subjX = x + 10 + (badgeW ? badgeW + 6 : 0);
-        const subjMaxW = colW - 20 - (badgeW ? badgeW + 6 : 0);
-        const subjLines = wrapCanvasLines(ctx, `${g.subject},`, subjMaxW);
-        subjLines.forEach((ln, lnIdx) => {
-          ctx.fillText(ln, subjX, itemY + 14 + lnIdx * 16);
-        });
-
-        itemY += Math.max(22, subjLines.length * 16) + 4;
-
-        ctx.fillStyle = textMuted;
-        ctx.font = '500 11px Onest, sans-serif';
-        g.items.forEach(it => {
-          const cleanRoom = it.roomShort === '🏀' ? 'Спортзал' : (it.roomShort || '');
-          const bld = resolveLessonBuildingCode(it);
-          const roomDisp = cleanRoom ? (/^(спортзал|зал)/i.test(cleanRoom) ? cleanRoom : `ауд. ${formatRoomWithBuildingSuffix(cleanRoom, bld)}`) : '';
-          const line = [formatSubgroupDisplay(it.subgroup), it.lecturer || it.group, roomDisp].filter(Boolean).join(', ');
-          const detLines = wrapCanvasLines(ctx, line, colW - 20);
-          detLines.forEach((ln, lnIdx) => {
-            ctx.fillText(ln, x + 10, itemY + 13 + lnIdx * 15);
-          });
-          itemY += Math.max(16, detLines.length * 15) + 3;
-        });
-
-        itemY += 4;
-      });
-    });
-
-    curY += sH;
-  });
-
-  saveCanvasPng(canvas, `schedule-${currentEntityData.name}.png`, title);
 }
 
 function exportRoomScheduleToPng(title, data) {
   if (!data) return;
-  const days = data.days || [];
-  const slots = STANDARD_TIME_SLOTS;
-
-  const bg = '#ffffff';
-  const cardBg = '#f8fafc';
-  const textMain = '#0f172a';
-  const textMuted = '#64748b';
-  const borderCol = '#e2e8f0';
-
-  const timeColW = 120;
-  const colW = 230;
-  const padX = 20;
-  const tableTop = 78;
-  const headerH = 48;
-  const W = timeColW + days.length * colW + padX * 2;
-
-  const measureCanvas = document.createElement('canvas');
-  const mctx = measureCanvas.getContext('2d');
-
-  const slotHeights = slots.map(slot => {
-    let maxSlotH = 76;
-    days.forEach(d => {
-      const matching = (d.lessons || []).filter(l => (l.time || '').replace('-', '–') === slot);
-      if (matching.length === 0) return;
-
-      let cellH = 10;
-      matching.forEach(l => {
-        mctx.font = '600 12px Onest, sans-serif';
-        const subjLines = wrapCanvasLines(mctx, l.subject, colW - 74);
-        cellH += Math.max(22, subjLines.length * 16) + 4;
-
-        mctx.font = '500 11px Onest, sans-serif';
-        const line = [l.group ? `гр. ${l.group}` : '', l.lecturer].filter(Boolean).join(', ');
-        const detLines = wrapCanvasLines(mctx, line, colW - 20);
-        cellH += Math.max(16, detLines.length * 15) + 3;
-      });
-
-      if (cellH > maxSlotH) maxSlotH = cellH;
-    });
-
-    return Math.max(92, maxSlotH + 16);
+  const subtitle = formatSchedulePngSubtitle(getRoomWeekTriggerLabel(data));
+  renderScheduleTableToPng({
+    title,
+    subtitle,
+    rawDays: data.days || [],
+    mode: 'room',
+    filename: `schedule-${String(title || 'room').replace(/\s+/g, '-')}.png`
   });
-
-  const totalTableH = headerH + slotHeights.reduce((a, b) => a + b, 0);
-  const H = tableTop + totalTableH + 28;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = W * 2;
-  canvas.height = H * 2;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(2, 2);
-
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  // Main title
-  ctx.fillStyle = textMain;
-  ctx.font = 'bold 22px Onest, sans-serif';
-  ctx.fillText(title, padX, 36);
-
-  // Subtitle
-  ctx.fillStyle = textMuted;
-  ctx.font = '500 13px Onest, sans-serif';
-  ctx.fillText(formatSchedulePngSubtitle(getRoomWeekTriggerLabel(data)), padX, 58);
-
-  // Table header
-  ctx.fillStyle = cardBg;
-  ctx.fillRect(padX, tableTop, W - padX * 2, headerH);
-
-  ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(padX, tableTop, W - padX * 2, totalTableH);
-
-  // Centered Time header
-  ctx.fillStyle = textMuted;
-  ctx.font = 'bold 12px Onest, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Время', padX + timeColW / 2, tableTop + 29);
-
-  // Days headers
-  days.forEach((d, idx) => {
-    const x = padX + timeColW + idx * colW;
-    ctx.beginPath();
-    ctx.moveTo(x, tableTop);
-    ctx.lineTo(x, tableTop + totalTableH);
-    ctx.stroke();
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = textMain;
-    ctx.font = 'bold 13.5px Onest, sans-serif';
-    ctx.fillText(d.dayName || '', x + 12, tableTop + 20);
-
-    let dateText = d.dateText || d.dateLabel || '';
-    if (!dateText && typeof d.date === 'string' && d.date.includes('-')) {
-      const [, mStr, dStr] = d.date.split('-');
-      if (dStr && mStr) dateText = `${parseInt(dStr, 10)} ${MONTH_NAMES[parseInt(mStr, 10) - 1] || ''}`;
-    }
-    ctx.fillStyle = textMuted;
-    ctx.font = '500 11.5px Onest, sans-serif';
-    ctx.fillText(dateText, x + 12, tableTop + 38);
-  });
-
-  let curY = tableTop + headerH;
-  slots.forEach((slot, sIdx) => {
-    const sH = slotHeights[sIdx];
-    ctx.strokeStyle = borderCol;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(padX, curY);
-    ctx.lineTo(W - padX, curY);
-    ctx.stroke();
-
-    // Centered Time column contents
-    const mStart = slot.match(/^(\d{1,2}:\d{2})/);
-    const breakRange = mStart && BREAKS[mStart[1]] ? BREAKS[mStart[1]] : '';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = textMain;
-    ctx.font = 'bold 12px Onest, sans-serif';
-    ctx.fillText(`${sIdx + 1} пара`, padX + timeColW / 2, curY + 22);
-
-    ctx.fillStyle = '#334155';
-    ctx.font = '600 11.5px Onest, sans-serif';
-    ctx.fillText(slot, padX + timeColW / 2, curY + 39);
-
-    if (breakRange) {
-      ctx.fillStyle = textMuted;
-      ctx.font = '500 10px Onest, sans-serif';
-      ctx.fillText(`перерыв ${breakRange}`, padX + timeColW / 2, curY + 54);
-    }
-
-    // Days cells
-    days.forEach((d, dIdx) => {
-      const x = padX + timeColW + dIdx * colW;
-      const matching = (d.lessons || []).filter(l => (l.time || '').replace('-', '–') === slot);
-      if (matching.length === 0) return;
-
-      let itemY = curY + 12;
-      matching.forEach(l => {
-        let badgeW = 0;
-        if (l.type) {
-          badgeW = drawCanvasBadge(ctx, l.type, x + 10, itemY);
-        }
-
-        ctx.textAlign = 'left';
-        ctx.fillStyle = textMain;
-        ctx.font = '600 12px Onest, sans-serif';
-        const subjX = x + 10 + (badgeW ? badgeW + 6 : 0);
-        const subjMaxW = colW - 20 - (badgeW ? badgeW + 6 : 0);
-        const subjLines = wrapCanvasLines(ctx, `${l.subject},`, subjMaxW);
-        subjLines.forEach((ln, lnIdx) => {
-          ctx.fillText(ln, subjX, itemY + 14 + lnIdx * 16);
-        });
-
-        itemY += Math.max(22, subjLines.length * 16) + 4;
-
-        ctx.fillStyle = textMuted;
-        ctx.font = '500 11px Onest, sans-serif';
-        const line = [l.group ? `гр. ${l.group}` : '', l.lecturer].filter(Boolean).join(', ');
-        const detLines = wrapCanvasLines(ctx, line, colW - 20);
-        detLines.forEach((ln, lnIdx) => {
-          ctx.fillText(ln, x + 10, itemY + 13 + lnIdx * 15);
-        });
-        itemY += Math.max(16, detLines.length * 15) + 3;
-        itemY += 4;
-      });
-    });
-
-    curY += sH;
-  });
-
-  saveCanvasPng(canvas, `schedule-${title.replace(/\s+/g, '-')}.png`, title);
 }
 
 function attachScheduleWorkspaceListeners(view) {
@@ -7625,7 +8962,7 @@ function attachScheduleWorkspaceListeners(view) {
 
 async function loadGraph() {
   try {
-    const res = await fetch('data/graph.json?v=1.5.6', { cache: 'no-cache' });
+    const res = await fetch('data/graph.json?v=1.5.9', { cache: 'no-cache' });
     if (!res.ok) throw new Error('graph.json не найден');
     const data = await res.json();
     graph = {
@@ -8191,27 +9528,50 @@ function closeRoutePanel() {
   syncModeUI();
 }
 
+function resolveDefaultRouteOriginRoomId(toRoomId = null) {
+  if (gpsState && gpsState.active && gpsState.snapped) {
+    return '__GPS__';
+  }
+  const activeLessonRoomId = aiLastContextMeta && aiLastContextMeta.currentLessonRoomId;
+  if (activeLessonRoomId && roomsMeta[activeLessonRoomId] && activeLessonRoomId !== toRoomId) {
+    return activeLessonRoomId;
+  }
+  const entranceIds = ['C_entrance_c', 'C_entrance_l', 'C_entrance_r']
+    .filter(id => roomsMeta[id] && id !== toRoomId);
+  if (entranceIds.length > 0) {
+    const destC = toRoomId ? getShapeCentroidSvg(toRoomId) : null;
+    if (destC) {
+      let bestId = entranceIds[0];
+      let bestDist = Infinity;
+      for (const eid of entranceIds) {
+        const ec = getShapeCentroidSvg(eid);
+        if (!ec) continue;
+        const d = Math.hypot(ec.x - destC.x, ec.y - destC.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestId = eid;
+        }
+      }
+      return bestId;
+    }
+    return entranceIds[0];
+  }
+  const anyOther = Object.keys(roomsMeta).find(id => roomsMeta[id] && roomsMeta[id].type === 'entrance' && id !== toRoomId);
+  return anyOther || 'C_entrance_c';
+}
+
 function startRouteToRoom(toRoomId) {
   if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
-  const panel = document.getElementById('panel');
-  panelMode = 'route';
-  clearSelectedRoom();
-  routeState.toRoomId = toRoomId;
-  routeState.path = null;
-  if (routeLayer) routeLayer.clearLayers();
-  routePickSide = routeState.fromRoomId ? 'to' : 'from';
-  if (panel) panel.classList.add('mobile-compact');
-  openPanel();
-  renderRoutePanel();
-  refreshRoutePickHighlight();
-  syncModeUI();
-  if (routeState.fromRoomId && routeState.toRoomId) {
-    onBuildRouteClick();
-  }
+  if (panelMode === 'ai') clearAiHighlights({ disableFreeIfAi: true, syncMessages: true });
+  const originId = (!routeState.fromRoomId || routeState.fromRoomId === toRoomId)
+    ? resolveDefaultRouteOriginRoomId(toRoomId)
+    : routeState.fromRoomId;
+  executeRouteBetween(originId, toRoomId);
 }
 
 function startRouteFromRoom(fromRoomId) {
   if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
+  if (panelMode === 'ai') clearAiHighlights({ disableFreeIfAi: true });
   const panel = document.getElementById('panel');
   panelMode = 'route';
   clearSelectedRoom();
@@ -8231,6 +9591,7 @@ function startRouteFromRoom(fromRoomId) {
 
 async function executeRouteBetween(fromRoomId, toRoomId) {
   if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
+  if (panelMode === 'ai') clearAiHighlights({ disableFreeIfAi: true });
   const panel = document.getElementById('panel');
   panelMode = 'route';
   clearSelectedRoom();
@@ -8243,11 +9604,19 @@ async function executeRouteBetween(fromRoomId, toRoomId) {
   refreshRoutePickHighlight();
   syncModeUI();
 
-  const fromMeta = roomsMeta[fromRoomId];
-  if (fromMeta && (fromMeta.building !== currentBuilding || fromMeta.floor !== currentFloor)) {
-    const b = BUILDINGS[fromMeta.building];
-    if (b && b.floors[fromMeta.floor]) {
-      await showFloor(fromMeta.building, fromMeta.floor);
+  if (fromRoomId === '__GPS__' && gpsState && gpsState.active) {
+    const gBld = gpsState.building || currentBuilding;
+    const gFl = gpsState.floor ?? currentFloor;
+    if ((gBld !== currentBuilding || gFl !== currentFloor) && BUILDINGS[gBld]?.floors[gFl]) {
+      await showFloor(gBld, gFl);
+    }
+  } else {
+    const fromMeta = roomsMeta[fromRoomId];
+    if (fromMeta && (fromMeta.building !== currentBuilding || fromMeta.floor !== currentFloor)) {
+      const b = BUILDINGS[fromMeta.building];
+      if (b && b.floors[fromMeta.floor]) {
+        await showFloor(fromMeta.building, fromMeta.floor);
+      }
     }
   }
   await onBuildRouteClick();
@@ -8646,11 +10015,53 @@ function calculateRouteMetricsClient(path) {
 
   // Примерный расчёт сожжённых калорий: ~0.045 ккал на метр шага + ~3.5 ккал за межэтажный лестничный марш
   const calories = Math.max(1, Math.round((meters * 0.045) + (stairsTransitions * 3.5)));
-  let calorieJoke = 'лёгкая прогулка';
-  if (calories >= 35) calorieJoke = 'целый пирожок из столовой!';
-  else if (calories >= 20) calorieJoke = 'половина сосиски в тесте)';
-  else if (calories >= 10) calorieJoke = 'пол-пирожка с картошкой)';
-  else if (calories >= 5) calorieJoke = 'пара глотков сладкого чая)';
+  const seed = path.reduce((acc, id, idx) => acc + String(id).charCodeAt(0) * (idx + 1), calories + meters);
+  const pickJoke = (arr) => arr[Math.abs(seed) % arr.length];
+
+  let calorieJoke = 'лёгкая разминка перед парой';
+  if (calories >= 45) {
+    calorieJoke = pickJoke([
+      'целая сосиска в тесте из буфета!',
+      'почти комплексный обед в столовой!',
+      'большой сырный хачапури из буфета!',
+      'полторы булочки с корицей и чай!'
+    ]);
+  } else if (calories >= 32) {
+    calorieJoke = pickJoke([
+      'целый пирожок с вишней из столовой!',
+      'румяный пирожок с картошкой!',
+      'честный кусок студенческой мини-пиццы!',
+      'батончик мюсли и полчашки капучино!'
+    ]);
+  } else if (calories >= 20) {
+    calorieJoke = pickJoke([
+      'половина сосиски в тесте)',
+      'полбулочки с маком из буфета)',
+      'треть шоколадного батончика)',
+      'половинка ватрушки с творогом)'
+    ]);
+  } else if (calories >= 12) {
+    calorieJoke = pickJoke([
+      'пол-пирожка с картошкой)',
+      'три пельменя из студенческого обеда)',
+      'пара долек шоколадки на лекции)',
+      'одно овсяное печенье из буфета)'
+    ]);
+  } else if (calories >= 6) {
+    calorieJoke = pickJoke([
+      'пара глотков сладкого чая)',
+      'одна карамелька на скучной лекции)',
+      'кубик сахара в столовском компоте)',
+      'глоток латте перед первой парой)'
+    ]);
+  } else {
+    calorieJoke = pickJoke([
+      'одна мятная жвачка по пути на пару)',
+      'глоток бодрящего эспрессо)',
+      'пара вздохов перед заходом в деканат)',
+      'лёгкая прогулка за зачёткой)'
+    ]);
+  }
 
   return { meters, seconds, timeText, stairsCount: stairsTransitions, floorsVisited, calories, calorieJoke };
 }
@@ -8692,9 +10103,12 @@ async function goToRouteStage(targetIdx) {
   renderRoutePanel();
 }
 
-function closeRouteStack3d() {
+function closeRouteStack3d({ restorePanel = false } = {}) {
   routeStackState.open = false;
-  document.body.classList.remove('route-3d-active');
+  routeStackState.mode = null;
+  const shouldRestore = Boolean(restorePanel && routeStackState.reopenPanelAfterClose);
+  routeStackState.reopenPanelAfterClose = false;
+  document.body.classList.remove('route-3d-active', 'highlight-3d-active', 'stack-3d-with-panel');
   if (typeof routeStackState._cleanupPointers === 'function') {
     try { routeStackState._cleanupPointers(); } catch (e) {}
     routeStackState._cleanupPointers = null;
@@ -8703,6 +10117,10 @@ function closeRouteStack3d() {
   if (overlay) {
     overlay.classList.add('hidden');
     overlay.setAttribute('aria-hidden', 'true');
+  }
+  updateFloorSwitcher();
+  if (shouldRestore && panelMode === 'ai') {
+    expandFreePanel();
   }
 }
 
@@ -8716,6 +10134,7 @@ async function openRouteStack3d(path) {
   }
 
   routeStackState.open = true;
+  routeStackState.mode = 'route';
   document.body.classList.add('route-3d-active');
   overlay.classList.remove('hidden');
   overlay.setAttribute('aria-hidden', 'false');
@@ -8785,7 +10204,7 @@ async function openRouteStack3d(path) {
   const baseW = window.innerWidth <= 768 ? 330 : 620;
   const maxRatio = Math.max(...svgEntries.map(e => e.H / e.W));
   const planeH = Math.max(150, Math.round(baseW * maxRatio));
-  const spacing = window.innerWidth <= 768 ? 78 : 112;
+  const spacing = window.innerWidth <= 768 ? 78 : 108;
   routeStackState.spacing = spacing;
 
   const stages = computeRouteStages(path);
@@ -8862,7 +10281,7 @@ async function openRouteStack3d(path) {
            data-stack-floor="${entry.floor}"
            style="width:${baseW}px;height:${planeH}px;transform:translateZ(${zOff}px);"
            title="Нажмите, чтобы открыть ${entry.floor} этаж в 2D">
-        <div class="route-stack-floor-tag">
+        <div class="route-stack-floor-tag" style="transform:translateZ(0px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(0, -50%);">
           ${entry.floor} этаж
         </div>
         <div class="route-stack-plane-svg">${entry.sanitizedSvg}</div>
@@ -8926,6 +10345,9 @@ async function openRouteStack3d(path) {
     stageEl.querySelectorAll('.route-stack-pin-billboard').forEach(bb => {
       bb.style.transform = `translateZ(20px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(-50%, -100%)`;
     });
+    stageEl.querySelectorAll('.route-stack-floor-tag').forEach(tag => {
+      tag.style.transform = `translateZ(0px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(0, -50%)`;
+    });
   };
   applyStageTransform();
 
@@ -8940,6 +10362,453 @@ async function openRouteStack3d(path) {
     closeRouteStack3d();
     await showFloor(b, f);
     renderRoutePanel();
+  };
+
+  const activePointers = new Map();
+  const capturedPointers = new Set();
+  let dragMoved = false;
+  let wasPinch = false;
+  let downPlane = null;
+  let startX = 0;
+  let startY = 0;
+  let baseRotX = routeStackState.rotX;
+  let baseRotZ = routeStackState.rotZ;
+  let pinchStartDist = 0;
+  let pinchBaseZoom = routeStackState.zoom;
+
+  const getTwoPointerDistance = () => {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  };
+
+  if (viewportEl) {
+    const stopTgTouchStart = (e) => {
+      if (!routeStackState.open) return;
+      e.stopPropagation();
+    };
+    const preventTgSwipe = (e) => {
+      if (!routeStackState.open) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    viewportEl.addEventListener('touchstart', stopTgTouchStart, { passive: true });
+    viewportEl.addEventListener('touchmove', preventTgSwipe, { passive: false });
+
+    const onPointerDown = (e) => {
+      if (!routeStackState.open) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 1) {
+        dragMoved = false;
+        wasPinch = false;
+        downPlane = e.target?.closest?.('.route-stack-plane') || null;
+        startX = e.clientX;
+        startY = e.clientY;
+        baseRotX = routeStackState.rotX;
+        baseRotZ = routeStackState.rotZ;
+      } else if (activePointers.size >= 2) {
+        dragMoved = true;
+        wasPinch = true;
+        downPlane = null;
+        stageEl?.classList.add('is-interacting');
+        for (const pid of activePointers.keys()) {
+          if (!capturedPointers.has(pid)) {
+            try {
+              viewportEl.setPointerCapture?.(pid);
+              capturedPointers.add(pid);
+            } catch (err) {}
+          }
+        }
+        pinchStartDist = Math.max(10, getTwoPointerDistance());
+        pinchBaseZoom = routeStackState.zoom;
+      }
+    };
+
+    const onPointerMove = (e) => {
+      if (!routeStackState.open || !activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size >= 2) {
+        const curDist = getTwoPointerDistance();
+        if (pinchStartDist > 0 && curDist > 0) {
+          dragMoved = true;
+          routeStackState.zoom = Math.max(0.5, Math.min(2.4, Number((pinchBaseZoom * (curDist / pinchStartDist)).toFixed(3))));
+          applyStageTransform();
+        }
+        return;
+      }
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!dragMoved) {
+        if (Math.hypot(dx, dy) <= 8) return;
+        dragMoved = true;
+        stageEl?.classList.add('is-interacting');
+        if (!capturedPointers.has(e.pointerId)) {
+          try {
+            viewportEl.setPointerCapture?.(e.pointerId);
+            capturedPointers.add(e.pointerId);
+          } catch (err) {}
+        }
+      }
+      routeStackState.rotZ = Math.round(baseRotZ - dx * 0.35);
+      routeStackState.rotX = Math.max(20, Math.min(78, Math.round(baseRotX - dy * 0.28)));
+      applyStageTransform();
+    };
+
+    const onPointerUp = (e) => {
+      const wasTracked = activePointers.has(e.pointerId);
+      const isCleanTap = wasTracked && activePointers.size === 1 && !dragMoved && !wasPinch;
+      const tappedPlane = isCleanTap
+        ? (e.target?.closest?.('.route-stack-plane') || downPlane)
+        : null;
+
+      activePointers.delete(e.pointerId);
+      if (capturedPointers.has(e.pointerId)) {
+        capturedPointers.delete(e.pointerId);
+        try { viewportEl.releasePointerCapture?.(e.pointerId); } catch (err) {}
+      }
+
+      if (activePointers.size === 1) {
+        const rem = Array.from(activePointers.values())[0];
+        startX = rem.x;
+        startY = rem.y;
+        baseRotX = routeStackState.rotX;
+        baseRotZ = routeStackState.rotZ;
+      } else if (activePointers.size === 0) {
+        downPlane = null;
+        stageEl?.classList.remove('is-interacting');
+      }
+
+      if (tappedPlane && routeStackState.open) {
+        openStackPlane(tappedPlane);
+      }
+    };
+
+    const onWheel = (e) => {
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -0.08 : 0.08;
+      routeStackState.zoom = Math.max(0.5, Math.min(2.4, Number((routeStackState.zoom + delta).toFixed(2))));
+      applyStageTransform();
+    };
+
+    viewportEl.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    viewportEl.addEventListener('wheel', onWheel, { passive: false });
+
+    routeStackState._cleanupPointers = () => {
+      viewportEl.removeEventListener('touchstart', stopTgTouchStart);
+      viewportEl.removeEventListener('touchmove', preventTgSwipe);
+      viewportEl.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      viewportEl.removeEventListener('wheel', onWheel);
+    };
+  }
+
+  overlay.querySelectorAll('.route-stack-plane').forEach(plane => {
+    plane.addEventListener('click', () => {
+      if (!routeStackState.open || dragMoved) return;
+      openStackPlane(plane);
+    });
+  });
+}
+
+let highlight3dRequestToken = 0;
+
+const STACK_LAYER_PALETTE = {
+  wc:        { fill: 'rgba(14, 165, 233, 0.56)', stroke: '#0284c7', pin: '#0ea5e9', badge: '#0284c7' },
+  buffet:    { fill: 'rgba(245, 158, 11, 0.56)', stroke: '#d97706', pin: '#f59e0b', badge: '#d97706' },
+  dekanat:   { fill: 'rgba(139, 92, 246, 0.56)', stroke: '#7c3aed', pin: '#8b5cf6', badge: '#7c3aed' },
+  kafedra:   { fill: 'rgba(99, 102, 241, 0.56)', stroke: '#4f46e5', pin: '#6366f1', badge: '#4f46e5' },
+  rectorate: { fill: 'rgba(249, 115, 22, 0.65)', stroke: '#c2410c', pin: '#f97316', badge: '#ea580c' },
+  free:      { fill: 'rgba(34, 197, 94, 0.55)',  stroke: '#15803d', pin: '#16a34a', badge: '#16a34a' },
+  busy:      { fill: 'rgba(239, 68, 68, 0.56)',  stroke: '#b91c1c', pin: '#ef4444', badge: '#dc2626' },
+  ai:        { fill: 'rgba(6, 182, 212, 0.52)',  stroke: '#0891b2', pin: '#06b6d4', badge: '#0891b2' }
+};
+
+function resolveStackRoomPalette(roomId, explicitCategory = '') {
+  const meta = roomsMeta[roomId];
+  const cat = String(explicitCategory || '').toLowerCase();
+  if (cat === 'free' || (!cat && freeModeOn)) {
+    if (busyRoomIds && busyRoomIds.has(roomId)) {
+      return STACK_LAYER_PALETTE.busy;
+    }
+    if (freeRoomIds && freeRoomIds.has(roomId)) {
+      return STACK_LAYER_PALETTE.free;
+    }
+  }
+  if (cat && STACK_LAYER_PALETTE[cat]) {
+    return STACK_LAYER_PALETTE[cat];
+  }
+  const activeLayerCats = ['rectorate', 'wc', 'buffet', 'dekanat', 'kafedra'].filter(c => mapCategoryLayers[c]);
+  if (meta && activeLayerCats.length > 0) {
+    for (const c of activeLayerCats) {
+      if (roomMatchesCategoryLayer(meta, c)) {
+        return STACK_LAYER_PALETTE[c];
+      }
+    }
+  }
+  if (freeModeOn && busyRoomIds && busyRoomIds.has(roomId)) {
+    return STACK_LAYER_PALETTE.busy;
+  }
+  if (freeModeOn && freeRoomIds && freeRoomIds.has(roomId)) {
+    return STACK_LAYER_PALETTE.free;
+  }
+  if (meta) {
+    for (const c of ['rectorate', 'wc', 'buffet', 'dekanat', 'kafedra']) {
+      if (roomMatchesCategoryLayer(meta, c)) {
+        return STACK_LAYER_PALETTE[c];
+      }
+    }
+  }
+  return STACK_LAYER_PALETTE.ai;
+}
+
+async function openHighlightStack3d(roomIds = [], label = '', options = {}) {
+  const overlay = document.getElementById('route-stack-overlay');
+  if (!overlay) return;
+  const reqToken = ++highlight3dRequestToken;
+
+  const validRoomIds = (Array.isArray(roomIds) ? roomIds : []).filter(id => roomsMeta[id]);
+  const rawCategory = String((options && options.category) || '').toLowerCase();
+  const hlCategory = (rawCategory && STACK_LAYER_PALETTE[rawCategory])
+    ? rawCategory
+    : (/^ректор/i.test(String(label || '').trim()) ? 'rectorate' : rawCategory);
+
+  if (typeof routeStackState._cleanupPointers === 'function') {
+    try { routeStackState._cleanupPointers(); } catch (e) {}
+    routeStackState._cleanupPointers = null;
+  }
+
+  routeStackState.open = true;
+  routeStackState.mode = 'highlight';
+  const panelOpenOnDesktop = Boolean(document.getElementById('panel')?.classList.contains('open')) && window.innerWidth > 1050;
+  document.body.classList.remove('route-3d-active');
+  document.body.classList.add('highlight-3d-active');
+  document.body.classList.toggle('stack-3d-with-panel', panelOpenOnDesktop);
+  overlay.classList.remove('hidden');
+  overlay.setAttribute('aria-hidden', 'false');
+  overlay.innerHTML = `<div style="margin:auto;color:var(--text-muted);font-weight:600;font-size:13px">Собираем 2.5D-обзор корпуса…</div>`;
+  updateFloorSwitcher();
+
+  const bCode = BUILDINGS[currentBuilding] ? currentBuilding : 'C';
+  const floorsObj = BUILDINGS[bCode]?.floors || {};
+  const floorNums = Object.keys(floorsObj).map(Number).sort((a, b) => a - b);
+  if (!floorNums.length) {
+    closeRouteStack3d();
+    return;
+  }
+
+  const roomIdsByFloor = new Map();
+  floorNums.forEach(f => roomIdsByFloor.set(f, []));
+  for (const id of validRoomIds) {
+    const m = roomsMeta[id];
+    if (!m || (m.building && m.building !== bCode)) continue;
+    const fl = Number(m.floor);
+    if (!roomIdsByFloor.has(fl)) roomIdsByFloor.set(fl, []);
+    roomIdsByFloor.get(fl).push(id);
+  }
+
+  const svgEntries = await Promise.all(floorNums.map(async (floorNum) => {
+    const svgUrl = floorsObj[floorNum];
+    let svgText = '';
+    let W = 2374;
+    let H = 790;
+    if (svgUrl) {
+      try {
+        if (!svgCache[svgUrl]) {
+          svgCache[svgUrl] = await fetch(svgUrl, { cache: 'no-cache' }).then(r => r.text());
+        }
+        svgText = svgCache[svgUrl];
+        const mVb = svgText.match(/viewBox=["']([^"']+)["']/i);
+        if (mVb) {
+          const parts = mVb[1].trim().split(/\s+/).map(Number);
+          if (parts.length >= 4 && parts[2] > 0 && parts[3] > 0) {
+            W = parts[2];
+            H = parts[3];
+          }
+        }
+      } catch (e) {}
+    }
+    const sanitizedSvg = svgText
+      ? svgText.replace(/\bid="([^"]+)"/g, `data-stack-room-id="$1" data-stack-id="${bCode}_${floorNum}_$1"`)
+      : '';
+    return {
+      building: bCode,
+      floor: floorNum,
+      roomIds: roomIdsByFloor.get(floorNum) || [],
+      sanitizedSvg,
+      W,
+      H
+    };
+  }));
+
+  if (reqToken !== highlight3dRequestToken || !routeStackState.open || routeStackState.mode !== 'highlight') return;
+
+  const availW = Math.max(280, (overlay.clientWidth || window.innerWidth) - (panelOpenOnDesktop ? 380 : 0));
+  const baseW = window.innerWidth <= 768
+    ? Math.min(310, Math.max(220, availW - 110))
+    : Math.min(560, Math.max(290, availW - 170));
+  const maxRatio = Math.max(...svgEntries.map(e => e.H / e.W));
+  const planeH = Math.max(145, Math.round(baseW * maxRatio));
+  const spacing = window.innerWidth <= 768 ? 78 : 108;
+  routeStackState.spacing = spacing;
+
+  const totalHighlightedCount = validRoomIds.length;
+  const nFloors = svgEntries.length;
+  const planesHtml = svgEntries.map((entry, idx) => {
+    const zOff = (idx - (nFloors - 1) / 2) * spacing;
+    const countOnFloor = entry.roomIds.length;
+    const isDim = totalHighlightedCount > 0 && countOnFloor === 0;
+    let badgesHtml = '';
+    if (countOnFloor > 0) {
+      if (hlCategory === 'free' || (!hlCategory && freeModeOn)) {
+        const freeCnt = entry.roomIds.filter(rid => freeRoomIds && freeRoomIds.has(rid)).length;
+        const busyCnt = entry.roomIds.filter(rid => busyRoomIds && busyRoomIds.has(rid)).length;
+        if (freeCnt > 0) {
+          badgesHtml += `<span class="stack-hl-count-badge" style="background:${STACK_LAYER_PALETTE.free.badge};" title="Свободно">${freeCnt}</span>`;
+        }
+        if (busyCnt > 0) {
+          badgesHtml += `<span class="stack-hl-count-badge" style="background:${STACK_LAYER_PALETTE.busy.badge};" title="Занято">${busyCnt}</span>`;
+        }
+        if (!badgesHtml) {
+          badgesHtml = `<span class="stack-hl-count-badge" style="background:${STACK_LAYER_PALETTE.free.badge};">${countOnFloor}</span>`;
+        }
+      } else {
+        const floorBadgeColor = resolveStackRoomPalette(entry.roomIds[0], hlCategory).badge;
+        badgesHtml = `<span class="stack-hl-count-badge" style="background:${floorBadgeColor};">${countOnFloor}</span>`;
+      }
+    }
+
+    return `
+      <div class="route-stack-plane${isDim ? ' is-intermediate' : ' has-hl-objects'}"
+           data-stack-building="${escapeHtml(entry.building)}"
+           data-stack-floor="${entry.floor}"
+           style="width:${baseW}px;height:${planeH}px;transform:translateZ(${zOff}px);"
+           title="Нажмите, чтобы перейти на ${entry.floor} этаж в 2D">
+        <div class="route-stack-floor-tag" style="transform:translateZ(0px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(0, -50%);">
+          <span>${entry.floor} этаж</span>
+          ${badgesHtml}
+        </div>
+        <div class="route-stack-plane-svg">${entry.sanitizedSvg}</div>
+        <svg class="route-stack-route-svg" viewBox="0 0 ${entry.W} ${entry.H}" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="route-stack-pins-host"></div>
+      </div>
+    `;
+  }).join('');
+
+  overlay.innerHTML = `
+    <div class="route-stack-viewport" id="route-stack-viewport">
+      <div class="route-stack-stage" id="route-stack-stage" style="width:${baseW}px;height:${planeH}px;">
+        ${planesHtml}
+      </div>
+    </div>
+  `;
+
+  // Подсвечиваем SVG-контуры выбранных комнат на каждом этаже стека цветами 2D-слоёв
+  const showPinLabels = totalHighlightedCount > 0 && hlCategory !== 'free' && !(freeModeOn && !hlCategory && totalHighlightedCount > 35);
+  svgEntries.forEach((entry) => {
+    if (!entry.roomIds.length) return;
+    const planeEl = overlay.querySelector(`.route-stack-plane[data-stack-floor="${entry.floor}"]`);
+    if (!planeEl) return;
+    const routeSvgEl = planeEl.querySelector('.route-stack-route-svg');
+    const pinsHostEl = planeEl.querySelector('.route-stack-pins-host');
+    const svgScale = Math.min(baseW / entry.W, planeH / entry.H);
+    const svgOx = (baseW - entry.W * svgScale) / 2;
+    const svgOy = (planeH - entry.H * svgScale) / 2;
+
+    const dotMarkup = [];
+    const pinMarkup = [];
+
+    entry.roomIds.forEach(rid => {
+      const palette = resolveStackRoomPalette(rid, hlCategory);
+      const svgTargetId = SVG_ROOM_ID_ALIASES[rid] || rid;
+      const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(svgTargetId) : svgTargetId;
+      const matchedEls = [...planeEl.querySelectorAll(`[data-stack-room-id="${safeId}"]`)];
+      if (rid !== svgTargetId) {
+        const origSafe = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(rid) : rid;
+        matchedEls.push(...planeEl.querySelectorAll(`[data-stack-room-id="${origSafe}"]`));
+      }
+
+      let cx = null;
+      let cy = null;
+
+      matchedEls.forEach(el => {
+        const shapes = (el.tagName && el.tagName.toLowerCase() === 'g')
+          ? [...el.querySelectorAll('rect, path, polygon, circle, ellipse')]
+          : [el];
+        shapes.forEach(sh => {
+          sh.classList.add('stack-hl-room');
+          sh.style.setProperty('fill', palette.fill, 'important');
+          sh.style.setProperty('stroke', palette.stroke, 'important');
+          sh.style.setProperty('stroke-width', '3.5px', 'important');
+          if (cx === null) {
+            const bb = computeShapeBBoxSvg(sh);
+            if (bb) {
+              cx = (bb.minX + bb.maxX) / 2;
+              cy = (bb.minY + bb.maxY) / 2;
+            }
+          }
+        });
+      });
+
+      if (cx !== null && cy !== null) {
+        dotMarkup.push(`<circle cx="${cx}" cy="${cy}" r="14" fill="${palette.pin}" stroke="#ffffff" stroke-width="4"/>`);
+        if (showPinLabels) {
+          const meta = roomsMeta[rid];
+          const rawShort = String(meta?.shortName || '').replace(/\s+/g, ' ').trim();
+          let pinText = rawShort || formatRoomName(meta?.name || rid);
+          if (pinText.length > 22) {
+            pinText = `${pinText.slice(0, 20).trim()}…`;
+          }
+          const px = svgOx + cx * svgScale;
+          const py = svgOy + cy * svgScale;
+          pinMarkup.push(`
+            <div class="route-stack-pin" style="left:${px.toFixed(1)}px;top:${py.toFixed(1)}px;transform:translateZ(2px);">
+              <div class="route-stack-pin-stem is-hl" style="background:${palette.pin};box-shadow:0 0 8px ${palette.fill};transform:translateZ(9px) rotateX(90deg) rotateY(${-routeStackState.rotZ}deg);"></div>
+              <div class="route-stack-pin-billboard is-hl" style="background:${palette.badge};transform:translateZ(18px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(-50%, -100%);">${escapeHtml(pinText)}</div>
+            </div>
+          `);
+        }
+      }
+    });
+
+    if (routeSvgEl && dotMarkup.length) {
+      routeSvgEl.innerHTML = dotMarkup.join('');
+    }
+    if (pinsHostEl && pinMarkup.length) {
+      pinsHostEl.innerHTML = pinMarkup.join('');
+    }
+  });
+
+  const stageEl = overlay.querySelector('#route-stack-stage');
+  const viewportEl = overlay.querySelector('#route-stack-viewport');
+  const applyStageTransform = () => {
+    if (!stageEl) return;
+    stageEl.style.transform = `scale(${routeStackState.zoom}) rotateX(${routeStackState.rotX}deg) rotateZ(${routeStackState.rotZ}deg)`;
+    stageEl.querySelectorAll('.route-stack-pin-stem').forEach(stem => {
+      stem.style.transform = `translateZ(9px) rotateX(90deg) rotateY(${-routeStackState.rotZ}deg)`;
+    });
+    stageEl.querySelectorAll('.route-stack-pin-billboard').forEach(bb => {
+      bb.style.transform = `translateZ(18px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(-50%, -100%)`;
+    });
+    stageEl.querySelectorAll('.route-stack-floor-tag').forEach(tag => {
+      tag.style.transform = `translateZ(0px) rotateZ(${-routeStackState.rotZ}deg) rotateX(${-routeStackState.rotX}deg) translate(0, -50%)`;
+    });
+  };
+  applyStageTransform();
+
+  const openStackPlane = async (plane) => {
+    if (!plane || !routeStackState.open) return;
+    const b = plane.dataset.stackBuilding;
+    const f = parseInt(plane.dataset.stackFloor, 10);
+    if (!b || isNaN(f)) return;
+    closeRouteStack3d();
+    await showFloor(b, f);
+    if (panelMode === 'ai') renderAiPanel();
   };
 
   const activePointers = new Map();
@@ -9143,18 +11012,26 @@ function renderRouteResult(path) {
   const compactTime = String(metrics.timeText || '').replace(/\s+/g, '');
 
   return `
-    <div class="route-summary">
-      <div class="metric">
-        <span class="metric-value">~${metrics.meters}м</span>
+    <div class="route-summary-block">
+      <div class="route-summary">
+        <div class="metric">
+          <span class="metric-value">~${metrics.meters}м</span>
+        </div>
+        <span class="route-summary-sep" aria-hidden="true"></span>
+        <div class="metric">
+          <span class="metric-value is-time">${compactTime}</span>
+        </div>
+        <span class="route-summary-sep" aria-hidden="true"></span>
+        <div class="metric" title="${escapeHtml(metrics.calorieJoke)}">
+          <span class="metric-value is-cal">~${metrics.calories}ккал</span>
+        </div>
       </div>
-      <span class="route-summary-sep" aria-hidden="true"></span>
-      <div class="metric">
-        <span class="metric-value is-time">${compactTime}</span>
-      </div>
-      <span class="route-summary-sep" aria-hidden="true"></span>
-      <div class="metric" title="${escapeHtml(metrics.calorieJoke)}">
-        <span class="metric-value is-cal">~${metrics.calories}ккал</span>
-      </div>
+      ${metrics.calorieJoke ? `
+        <div class="route-calorie-joke">
+          <i class="mdi mdi-fire" aria-hidden="true"></i>
+          <span>Энергозатраты: ≈ ${escapeHtml(metrics.calorieJoke)}</span>
+        </div>
+      ` : ''}
     </div>
     <ol class="route-steps">${stepsHtml}</ol>
   `;
@@ -9168,6 +11045,11 @@ function setupHotkeys() {
     const isInput = tag === 'input' || tag === 'textarea';
 
     if (e.key === 'Escape') {
+      const siteGuideModal = document.getElementById('site-guide-backdrop');
+      if (siteGuideModal && !siteGuideModal.classList.contains('hidden')) {
+        closeSiteGuideModal();
+        return;
+      }
       const communityModal = document.getElementById('community-modal-backdrop');
       if (communityModal && !communityModal.classList.contains('hidden')) {
         communityModal.classList.add('hidden');
@@ -9186,6 +11068,11 @@ function setupHotkeys() {
       }
       if (scheduleViewOpen) {
         closeScheduleView();
+        return;
+      }
+      if (aiPromptsMenuOpen) {
+        aiPromptsMenuOpen = false;
+        if (panelMode === 'ai') renderAiPanel();
         return;
       }
       if (document.getElementById('panel').classList.contains('open')) {
@@ -9394,10 +11281,42 @@ function updatePoiToggleBtnUI() {
 
 function openMapLayersModal() {
   const isLinked = Boolean(userProfile.telegramLinked || userProfile.isTelegramLinked || userProfile.telegramId);
+  const is3dOpenNow = Boolean(routeStackState && routeStackState.open);
   openCommunityModal(
     `<span>Слои карты</span>`,
     `
       <div class="layers-modal-list">
+        <label class="layers-modal-row" for="modal-layer-toggle-free">
+          <span class="user-layer-switch-text">Свободные и занятые аудитории</span>
+          <input type="checkbox" id="modal-layer-toggle-free" class="user-layer-checkbox" ${freeModeOn ? 'checked' : ''}>
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+        <label class="layers-modal-row" for="modal-layer-toggle-wc">
+          <span class="user-layer-switch-text">Туалеты</span>
+          <input type="checkbox" id="modal-layer-toggle-wc" class="user-layer-checkbox" ${mapCategoryLayers.wc ? 'checked' : ''}>
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+        <label class="layers-modal-row" for="modal-layer-toggle-buffet">
+          <span class="user-layer-switch-text">Буфеты и столовые</span>
+          <input type="checkbox" id="modal-layer-toggle-buffet" class="user-layer-checkbox" ${mapCategoryLayers.buffet ? 'checked' : ''}>
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+        <label class="layers-modal-row" for="modal-layer-toggle-dekanat">
+          <span class="user-layer-switch-text">Деканаты</span>
+          <input type="checkbox" id="modal-layer-toggle-dekanat" class="user-layer-checkbox" ${mapCategoryLayers.dekanat ? 'checked' : ''}>
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+        <label class="layers-modal-row" for="modal-layer-toggle-kafedra">
+          <span class="user-layer-switch-text">Кафедры</span>
+          <input type="checkbox" id="modal-layer-toggle-kafedra" class="user-layer-checkbox" ${mapCategoryLayers.kafedra ? 'checked' : ''}>
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+        <label class="layers-modal-row" for="modal-layer-toggle-rectorate">
+          <span class="user-layer-switch-text">Ректорские помещения</span>
+          <input type="checkbox" id="modal-layer-toggle-rectorate" class="user-layer-checkbox" ${mapCategoryLayers.rectorate ? 'checked' : ''}>
+          <span class="user-layer-switch-ui" aria-hidden="true"></span>
+        </label>
+        <div class="layers-modal-divider"></div>
         <label class="layers-modal-row" for="modal-layer-toggle-poi">
           <span class="user-layer-switch-text">Полезные метки (POI)</span>
           <input type="checkbox" id="modal-layer-toggle-poi" class="user-layer-checkbox" ${poiLayerVisible ? 'checked' : ''}>
@@ -9415,13 +11334,78 @@ function openMapLayersModal() {
           <span class="user-layer-switch-ui" aria-hidden="true"></span>
         </label>
         ` : ''}
+        <div class="layers-modal-divider"></div>
+        <button type="button" class="community-btn primary" id="modal-open-25d-btn" style="width:100%;justify-content:center;gap:6px;margin:4px 0;">
+          <i class="mdi ${is3dOpenNow ? 'mdi-map-outline' : 'mdi-layers-triple-outline'}"></i>
+          <span>${is3dOpenNow ? 'Вернуться в 2D' : 'Включить 2.5D'}</span>
+        </button>
       </div>
       ${isLinked ? '' : '<div style="font-size:11.5px;color:var(--text-muted)">Войдите через Telegram в профиле, чтобы создавать и отображать личные метки.</div>'}
     `,
-    (bodyEl) => {
+    (bodyEl, close) => {
+      const freeCheck = bodyEl.querySelector('#modal-layer-toggle-free');
+      const wcCheck = bodyEl.querySelector('#modal-layer-toggle-wc');
+      const buffetCheck = bodyEl.querySelector('#modal-layer-toggle-buffet');
+      const dekanatCheck = bodyEl.querySelector('#modal-layer-toggle-dekanat');
+      const kafedraCheck = bodyEl.querySelector('#modal-layer-toggle-kafedra');
+      const rectorateCheck = bodyEl.querySelector('#modal-layer-toggle-rectorate');
       const poiCheck = bodyEl.querySelector('#modal-layer-toggle-poi');
       const localCheck = bodyEl.querySelector('#modal-layer-toggle-local');
       const chatCheck = bodyEl.querySelector('#modal-layer-toggle-chat');
+      const open25dBtn = bodyEl.querySelector('#modal-open-25d-btn');
+
+      const refreshActiveHighlight3dIfOpen = async () => {
+        if (routeStackState && routeStackState.open && routeStackState.mode === 'highlight') {
+          const { roomIds, label, category } = getCurrentlyHighlightedRoomIdsAndLabel();
+          await openHighlightStack3d(roomIds, label, { category });
+        }
+      };
+
+      if (open25dBtn) {
+        open25dBtn.addEventListener('click', async () => {
+          close();
+          if (routeStackState && routeStackState.open) {
+            closeRouteStack3d({ restorePanel: window.innerWidth <= 1050 });
+            updateFloorSwitcher();
+            if (panelMode === 'ai') renderAiPanel();
+            return;
+          }
+          if (window.innerWidth <= 1050 && document.getElementById('panel')?.classList.contains('open')) {
+            routeStackState.reopenPanelAfterClose = true;
+            collapseFreePanel();
+          }
+          const { roomIds, label, category } = getCurrentlyHighlightedRoomIdsAndLabel();
+          await openHighlightStack3d(roomIds, label, { category });
+          updateFloorSwitcher();
+          if (panelMode === 'ai') renderAiPanel();
+        });
+      }
+
+      if (freeCheck) {
+        freeCheck.addEventListener('change', async () => {
+          if (freeCheck.checked && !freeModeOn) {
+            await toggleFreeMode({ fromAi: false });
+          } else if (!freeCheck.checked && freeModeOn) {
+            disableFreeMode();
+          }
+          await refreshActiveHighlight3dIfOpen();
+        });
+      }
+      const bindCatLayer = (el, catKey) => {
+        if (!el) return;
+        el.addEventListener('change', async () => {
+          mapCategoryLayers[catKey] = el.checked;
+          saveMapCategoryLayers();
+          applyFreeHighlight();
+          await refreshActiveHighlight3dIfOpen();
+        });
+      };
+      bindCatLayer(wcCheck, 'wc');
+      bindCatLayer(buffetCheck, 'buffet');
+      bindCatLayer(dekanatCheck, 'dekanat');
+      bindCatLayer(kafedraCheck, 'kafedra');
+      bindCatLayer(rectorateCheck, 'rectorate');
+
       if (poiCheck) {
         poiCheck.addEventListener('change', () => {
           togglePoiLayer(poiCheck.checked);
@@ -9736,6 +11720,7 @@ function openLessonNoteModal(noteKey, noteLabel) {
           saveUserProfileLocalCache();
           close();
           if (scheduleViewOpen) renderScheduleWorkspace();
+          if (panelMode === 'ai') renderAiPanel();
           if (panelMode === 'room' && currentRoomPanelId) {
             const rid = currentRoomPanelId;
             currentRoomPanelId = null;
@@ -11602,6 +13587,10 @@ function setupCampusChat() {
       const tr = document.getElementById('room-week-trigger');
       if (dd) dd.classList.add('hidden');
       if (tr) tr.classList.remove('open');
+    }
+    if (aiPromptsMenuOpen && !e.target.closest('#ai-prompts-popover, #ai-prompts-btn, #ai-prompts-header-btn')) {
+      aiPromptsMenuOpen = false;
+      if (panelMode === 'ai') renderAiPanel();
     }
   });
 

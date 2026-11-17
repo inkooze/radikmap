@@ -52,7 +52,7 @@ map.getPane('graphPane').style.zIndex = 450; // Граф (узлы и ребра
 
 async function loadGraph() {
   try {
-    const res = await fetch('data/graph.json?v=1.5.5', { cache: 'no-cache' });
+    const res = await fetch('data/graph.json?v=1.5.9', { cache: 'no-cache' });
     if (!res.ok) throw new Error('Файл не найден');
     graph = await res.json();
     if (!graph.nodes) graph.nodes = {};

@@ -15,7 +15,7 @@
       document.documentElement.dataset.themePref = 'system';
     }
     try {
-      const APP_SW_VER = '1.5.6';
+      const APP_SW_VER = '1.5.11';
       if (localStorage.getItem('radikmap_sw_ver') !== APP_SW_VER && 'caches' in window) {
         caches.keys().then(function (keys) {
           keys.forEach(function (k) { caches.delete(k); });
@@ -38,7 +38,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="vendor/mdi/css/materialdesignicons.min.css">
-  <link rel="stylesheet" href="css/style.css?v=1.5.6">
+  <link rel="stylesheet" href="css/style.css?v=1.5.11">
   <script src="vendor/telegram/telegram-web-app.js"></script>
 </head>
 <body>
@@ -320,6 +320,24 @@
 
   <div id="cheatsheet-modal-backdrop" class="cheatsheet-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Шпаргалка группы"></div>
 
+  <div id="site-guide-backdrop" class="cheatsheet-modal-backdrop site-guide-backdrop hidden" role="dialog" aria-modal="true" aria-label="Инструкция по RadikMap">
+    <div class="cheatsheet-modal-card site-guide-modal-card">
+      <div class="cheatsheet-modal-header">
+        <div class="community-modal-title-group">
+          <div class="cheatsheet-modal-title">Инструкция по сайту RadikMap</div>
+          <div class="modal-subtitle">Все возможности карты, расписания и ИИ'шки</div>
+        </div>
+        <div class="cheatsheet-modal-header-actions">
+          <button type="button" class="cheatsheet-modal-close" id="site-guide-close" aria-label="Закрыть инструкцию">✕</button>
+        </div>
+      </div>
+      <div class="site-guide-search-wrap">
+        <input type="text" id="site-guide-search" class="site-guide-search-input" placeholder="Поиск по инструкции (например: GPS, 2.5D, офлайн)…" autocomplete="off">
+      </div>
+      <div class="cheatsheet-modal-body site-guide-body" id="site-guide-body"></div>
+    </div>
+  </div>
+
   <div id="community-modal-backdrop" class="cheatsheet-modal-backdrop community-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Модальное окно">
     <div class="cheatsheet-modal-card community-modal-card">
       <div class="cheatsheet-modal-header">
@@ -408,6 +426,6 @@
   </div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="js/app.js?v=1.5.6"></script>
+  <script src="js/app.js?v=1.5.11"></script>
 </body>
 </html>

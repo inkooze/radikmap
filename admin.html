@@ -162,7 +162,10 @@
                 </div>
               </div>
 
-              <div class="admin-tpl-header-controls">
+              <div class="admin-tpl-header-controls" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn-secondary btn-sm" id="btn-bot-tpl-reset-all" title="Сбросить все шаблоны к актуальным стандартам Rich Messages">
+                  <i class="mdi mdi-restore"></i> Сбросить все шаблоны
+                </button>
                 <label class="admin-tpl-enable-switch" title="Включить или отключить отправку этого сообщения ботом">
                   <input type="checkbox" id="bot-tpl-enabled-toggle" checked>
                   <span class="admin-tpl-enable-label" id="bot-tpl-enabled-label">Включён</span>
@@ -203,7 +206,7 @@
                   <button type="button" class="admin-md-menu-item" data-md="pullquote"><span class="md-ico">❞</span> Выносная цитата <kbd>**&gt;</kbd></button>
                   <button type="button" class="admin-md-menu-item" data-md="code"><span class="md-ico">&lt;/&gt;</span> Код <kbd>код</kbd></button>
                   <button type="button" class="admin-md-menu-item" data-md="pre"><span class="md-ico">{ }</span> Блок кода <kbd>блок</kbd></button>
-                  <button type="button" class="admin-md-menu-item" data-md="small"><span class="md-ico">≡</span> Мелкий шрифт <kbd>[--…--]</kbd></button>
+                  <button type="button" class="admin-md-menu-item" data-md="small"><span class="md-ico">≡</span> Футер / мелкий <kbd>[--…--]</kbd></button>
                   <button type="button" class="admin-md-menu-item" data-md="hr"><span class="md-ico">―</span> Разделитель <kbd>---</kbd></button>
                 </div>
               </div>
@@ -226,16 +229,19 @@
                 </div>
               </div>
 
-              <!-- Выпадающее меню Списки и блоки -->
+              <!-- Выпадающее меню Списки и Rich-блоки -->
               <div class="admin-md-dropdown">
-                <button type="button" class="admin-md-btn admin-md-dropdown-trigger" title="Списки и сворачиваемые блоки">
+                <button type="button" class="admin-md-btn admin-md-dropdown-trigger" title="Таблицы, списки и сворачиваемые блоки">
                   <i class="mdi mdi-format-list-bulleted"></i> <i class="mdi mdi-chevron-down"></i>
                 </button>
                 <div class="admin-md-dropdown-menu">
+                  <button type="button" class="admin-md-menu-item" data-md="table"><span class="md-ico">⊞</span> Rich-таблица <kbd>| A | B |</kbd></button>
+                  <button type="button" class="admin-md-menu-item" data-md="collapse"><span class="md-ico">▾</span> Сворачиваемый блок <kbd>:::collapse</kbd></button>
+                  <button type="button" class="admin-md-menu-item" data-md="collapseopen"><span class="md-ico">▾</span> Раскрытый блок <kbd>:::collapse open</kbd></button>
+                  <div class="admin-md-dropdown-divider"></div>
                   <button type="button" class="admin-md-menu-item" data-md="ol"><span class="md-ico">1.</span> Нумерованный список</button>
                   <button type="button" class="admin-md-menu-item" data-md="ul"><span class="md-ico">•</span> Маркированный список</button>
                   <button type="button" class="admin-md-menu-item" data-md="checklist"><span class="md-ico">☑</span> Контрольный список <kbd>- [ ]</kbd></button>
-                  <button type="button" class="admin-md-menu-item" data-md="collapse"><span class="md-ico">▾</span> Сворачиваемый блок <kbd>:::collapse</kbd></button>
                 </div>
               </div>
 
@@ -243,7 +249,7 @@
 
               <!-- Быстрые кнопки в один клик -->
               <button type="button" class="admin-md-btn" data-md="h1" title="Заголовок 1 (# )"><strong>H1</strong></button>
-              <button type="button" class="admin-md-btn" data-md="h2" title="Заголовок 2 (## )"><strong>H2</strong></button>
+              <button type="button" class="admin-md-btn" data-md="h3" title="Заголовок секции (### )"><strong>H3</strong></button>
               <button type="button" class="admin-md-btn" data-md="bold" title="Жирный (*жирный*)"><strong>B</strong></button>
               <button type="button" class="admin-md-btn" data-md="italic" title="Курсив (_курсив_)"><em>I</em></button>
               <button type="button" class="admin-md-btn" data-md="underline" title="Подчёркнутый (__подчёркнутый__)"><u>U</u></button>
@@ -256,10 +262,12 @@
               <button type="button" class="admin-md-btn" data-md="pre" title="Блок кода"><i class="mdi mdi-code-braces"></i></button>
               <button type="button" class="admin-md-btn" data-md="quote" title="Цитата (> текст)"><i class="mdi mdi-format-quote-close"></i></button>
               <button type="button" class="admin-md-btn" data-md="pullquote" title="Выносная / сворачиваемая цитата (**> текст)"><i class="mdi mdi-comment-quote-outline"></i></button>
+              <button type="button" class="admin-md-btn" data-md="table" title="Вставить Rich-таблицу (| A | B |)"><i class="mdi mdi-table-plus"></i></button>
               <button type="button" class="admin-md-btn" data-md="ol" title="Нумерованный список (1. )"><i class="mdi mdi-format-list-numbered"></i></button>
               <button type="button" class="admin-md-btn" data-md="ul" title="Маркированный список (• )"><i class="mdi mdi-format-list-bulleted"></i></button>
               <button type="button" class="admin-md-btn" data-md="checklist" title="Контрольный список (- [ ] )"><i class="mdi mdi-format-list-checks"></i></button>
               <button type="button" class="admin-md-btn" data-md="collapse" title="Сворачиваемый блок (:::collapse ... :::)"><i class="mdi mdi-arrow-collapse-vertical"></i></button>
+              <button type="button" class="admin-md-btn" data-md="small" title="Футер / мелкая подпись ([--...--])">≡</button>
               <button type="button" class="admin-md-btn" data-md="hr" title="Разделитель (---)"><i class="mdi mdi-minus"></i></button>
               <button type="button" class="admin-md-btn" data-md="link" title="Ссылка ([текст](https://...))"><i class="mdi mdi-link-variant"></i></button>
             </div>
@@ -284,25 +292,85 @@
               </div>
             </div>
 
-            <!-- Редактор кнопок шаблона -->
+            <!-- Тонкая настройка кнопок и переменных шаблона -->
             <div class="admin-tpl-buttons-editor" id="bot-tpl-buttons-section">
-              <div class="admin-tpl-buttons-header">
+              <div class="admin-tpl-buttons-header" style="flex-wrap:wrap;gap:12px">
                 <div>
-                  <span class="admin-sub-label" style="margin-bottom:2px">Кнопки сообщения (Inline / WebApp / Reply)</span>
-                  <span class="admin-tpl-buttons-hint">Поддерживаются переменные <code>{{webappUrl}}</code>, <code>{{scheduleUrl}}</code>, <code>{{roomUrl}}</code>, а также callback-команды бота (<code>my_profile</code>, <code>login_code</code>, <code>toggle_notif</code>, <code>free_now</code>).</span>
+                  <span class="admin-sub-label" style="margin-bottom:2px">Кнопки сообщения и режим отображения</span>
+                  <span class="admin-tpl-buttons-hint">Поддерживаются переменные <code>{{webappUrl}}</code>, <code>{{scheduleUrl}}</code>, <code>{{roomUrl}}</code>, <code>{{code}}</code>, стили (<code>primary</code>, <code>success</code>, <code>danger</code>), копирование (<code>copy_text</code>) и callback-команды (<code>my_profile</code>, <code>login_code</code>, <code>toggle_notif</code>, <code>free_now</code>).</span>
                 </div>
-                <div class="admin-inline-actions">
+                <div class="admin-inline-actions" style="flex-wrap:wrap;gap:8px">
+                  <select id="bot-tpl-button-mode" class="admin-select" style="width:auto;min-width:220px" title="Как отображать кнопки сообщения в Telegram">
+                    <option value="inline">Нижние кнопки под сообщением (Inline Keyboard)</option>
+                    <option value="embedded">Встроенные в текст (&lt;tg-button&gt;)</option>
+                    <option value="none">Без кнопок</option>
+                  </select>
+                  <select id="bot-tpl-buttons-per-row" class="admin-select" style="width:auto;min-width:170px" title="Сколько кнопок размещать в одном ряду">
+                    <option value="1">1 кнопка в ряд (на всю ширину)</option>
+                    <option value="2">2 кнопки в ряд (компактно)</option>
+                  </select>
                   <button type="button" class="btn-secondary btn-sm" id="btn-bot-tpl-add-button">Добавить кнопку</button>
                 </div>
               </div>
               <div class="admin-tpl-buttons-list" id="bot-tpl-buttons-list"></div>
+
+              <!-- Редактор тестовых значений переменных для отладки и превью -->
+              <div id="bot-tpl-vars-editor-wrap" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+                  <span class="admin-sub-label" style="margin:0">Тестовые и переопределённые значения переменных (для превью и кнопки «Отправить тест»)</span>
+                  <button type="button" class="btn-secondary btn-sm" id="btn-bot-tpl-clear-custom-vars" title="Вернуть стандартные примеры переменных">Сбросить примеры</button>
+                </div>
+                <div id="bot-tpl-custom-vars-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px"></div>
+              </div>
             </div>
 
-            <div class="admin-tpl-actions">
-              <button type="button" class="btn-secondary" id="btn-bot-tpl-reset">Сбросить</button>
+            <div class="admin-tpl-actions" style="flex-wrap:wrap;gap:10px">
+              <button type="button" class="btn-secondary" id="btn-bot-tpl-reset">Сбросить шаблон</button>
               <div style="flex:1"></div>
+              <button type="button" class="btn-secondary" id="btn-bot-tpl-test-roman" title="Мгновенно отправить текущий редактируемый шаблон в Telegram Роману (tg_1252333122)">
+                <i class="mdi mdi-send-check-outline"></i> Отправить тест (Роман)
+              </button>
               <button type="button" class="btn-primary" id="btn-bot-tpl-save">Сохранить</button>
             </div>
+          </div>
+        </div>
+
+        <!-- ГЛОБАЛЬНЫЕ ПАРАМЕТРЫ TELEGRAM-БОТА (ССЫЛКИ, ТАБЛИЦЫ, ПАГИНАЦИЯ, ПОЛУЧАТЕЛЬ ТЕСТОВ) -->
+        <div class="admin-surface-block" id="bot-global-config-block" style="margin-bottom:28px">
+          <div class="admin-section-title-row" style="margin-bottom:14px">
+            <div>
+              <h2>Глобальные настройки Telegram-бота и форматирования таблиц</h2>
+              <p class="admin-block-desc">Управление базовой ссылкой WebApp (<code>https://radikmap.ai.studio/</code>), размером страницы свободных аудиторий, видом таблиц расписания и получателем тестовых шаблонов.</p>
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="btn-bot-cfg-save">Сохранить настройки бота</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px">
+            <div class="admin-form-group" style="margin:0">
+              <label for="bot-cfg-webapp-url">Базовый URL WebApp / Карты (<code>{{webappUrl}}</code>)</label>
+              <input type="text" id="bot-cfg-webapp-url" class="admin-input" placeholder="https://radikmap.ai.studio/">
+            </div>
+            <div class="admin-form-group" style="margin:0">
+              <label for="bot-cfg-free-page-size">Аудиторий на страницу в /free (пагинация)</label>
+              <input type="number" id="bot-cfg-free-page-size" class="admin-input tabular-nums" min="5" max="25" step="1" value="10">
+            </div>
+            <div class="admin-form-group" style="margin:0">
+              <label for="bot-cfg-test-tgid">Telegram ID для кнопки «Отправить тест» (Роман)</label>
+              <input type="text" id="bot-cfg-test-tgid" class="admin-input tabular-nums" placeholder="1252333122" value="1252333122">
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:18px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)">
+            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="bot-cfg-merge-subgroups" checked>
+              <span>Объединять подгруппы (п.г. 1 / п.г. 2) в одну строку и считать за 1 пару</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="bot-cfg-show-break" checked>
+              <span>Показывать время перерыва (<code>пер. 08:55–09:00</code>) в столбце «Время»</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="bot-cfg-open-all-days">
+              <span>Раскрывать все дни недели в расписании по умолчанию</span>
+            </label>
           </div>
         </div>
 
@@ -321,13 +389,15 @@
             <div class="admin-form-group">
               <label for="bot-direct-text">Текст личного сообщения (с поддержкой Markdown)</label>
               <div class="admin-md-toolbar compact" data-target-textarea="bot-direct-text">
-                <button type="button" class="admin-md-btn" data-md="bold"><strong>B</strong></button>
-                <button type="button" class="admin-md-btn" data-md="italic"><em>I</em></button>
-                <button type="button" class="admin-md-btn" data-md="underline"><u>U</u></button>
-                <button type="button" class="admin-md-btn" data-md="code"><i class="mdi mdi-code-tags"></i></button>
-                <button type="button" class="admin-md-btn" data-md="spoiler"><i class="mdi mdi-eye-off-outline"></i></button>
-                <button type="button" class="admin-md-btn" data-md="quote"><i class="mdi mdi-format-quote-close"></i></button>
-                <button type="button" class="admin-md-btn" data-md="link"><i class="mdi mdi-link-variant"></i></button>
+                <button type="button" class="admin-md-btn" data-md="h3" title="Заголовок (###)"><strong>H3</strong></button>
+                <button type="button" class="admin-md-btn" data-md="bold" title="Жирный"><strong>B</strong></button>
+                <button type="button" class="admin-md-btn" data-md="italic" title="Курсив"><em>I</em></button>
+                <button type="button" class="admin-md-btn" data-md="mark" title="Выделение (== ==)"><i class="mdi mdi-marker"></i></button>
+                <button type="button" class="admin-md-btn" data-md="code" title="Код"><i class="mdi mdi-code-tags"></i></button>
+                <button type="button" class="admin-md-btn" data-md="table" title="Таблица"><i class="mdi mdi-table-plus"></i></button>
+                <button type="button" class="admin-md-btn" data-md="collapse" title="Сворачиваемый блок"><i class="mdi mdi-arrow-collapse-vertical"></i></button>
+                <button type="button" class="admin-md-btn" data-md="quote" title="Цитата"><i class="mdi mdi-format-quote-close"></i></button>
+                <button type="button" class="admin-md-btn" data-md="link" title="Ссылка"><i class="mdi mdi-link-variant"></i></button>
                 <button type="button" class="admin-md-btn" data-insert-var="{{name}}" title="Вставить имя получателя">+ {{name}}</button>
                 <button type="button" class="admin-md-btn" data-insert-var="{{target}}" title="Вставить группу/ФИО">+ {{target}}</button>
               </div>
@@ -364,13 +434,15 @@
             <div class="admin-form-group">
               <label for="bot-broadcast-text">Текст объявления (с поддержкой Markdown)</label>
               <div class="admin-md-toolbar compact" data-target-textarea="bot-broadcast-text">
-                <button type="button" class="admin-md-btn" data-md="bold"><strong>B</strong></button>
-                <button type="button" class="admin-md-btn" data-md="italic"><em>I</em></button>
-                <button type="button" class="admin-md-btn" data-md="underline"><u>U</u></button>
-                <button type="button" class="admin-md-btn" data-md="code"><i class="mdi mdi-code-tags"></i></button>
-                <button type="button" class="admin-md-btn" data-md="spoiler"><i class="mdi mdi-eye-off-outline"></i></button>
-                <button type="button" class="admin-md-btn" data-md="quote"><i class="mdi mdi-format-quote-close"></i></button>
-                <button type="button" class="admin-md-btn" data-md="link"><i class="mdi mdi-link-variant"></i></button>
+                <button type="button" class="admin-md-btn" data-md="h3" title="Заголовок (###)"><strong>H3</strong></button>
+                <button type="button" class="admin-md-btn" data-md="bold" title="Жирный"><strong>B</strong></button>
+                <button type="button" class="admin-md-btn" data-md="italic" title="Курсив"><em>I</em></button>
+                <button type="button" class="admin-md-btn" data-md="mark" title="Выделение (== ==)"><i class="mdi mdi-marker"></i></button>
+                <button type="button" class="admin-md-btn" data-md="code" title="Код"><i class="mdi mdi-code-tags"></i></button>
+                <button type="button" class="admin-md-btn" data-md="table" title="Таблица"><i class="mdi mdi-table-plus"></i></button>
+                <button type="button" class="admin-md-btn" data-md="collapse" title="Сворачиваемый блок"><i class="mdi mdi-arrow-collapse-vertical"></i></button>
+                <button type="button" class="admin-md-btn" data-md="quote" title="Цитата"><i class="mdi mdi-format-quote-close"></i></button>
+                <button type="button" class="admin-md-btn" data-md="link" title="Ссылка"><i class="mdi mdi-link-variant"></i></button>
                 <button type="button" class="admin-md-btn" data-insert-var="{{name}}" title="Вставить имя получателя">+ {{name}}</button>
                 <button type="button" class="admin-md-btn" data-insert-var="{{target}}" title="Вставить группу/ФИО">+ {{target}}</button>
               </div>
@@ -382,6 +454,36 @@
             </div>
 
             <div id="bot-broadcast-result" class="admin-result-box hidden"></div>
+          </div>
+        </div>
+
+        <div class="admin-surface-block admin-kb-block">
+          <div class="admin-section-title-row">
+            <div>
+              <h2>База знаний и инструкция ИИ'шки</h2>
+              <p class="admin-block-desc">Полная инструкция по сайту (открывается в чате ИИ'шки по кнопке «Инструкция») и пользовательские факты о вузе для точных ответов без галлюцинаций.</p>
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="btn-kb-reset-guide">Сбросить инструкцию по умолчанию</button>
+          </div>
+
+          <div class="admin-form-group">
+            <label for="kb-site-guide">Инструкция по возможностям сайта (Markdown / секции ###)</label>
+            <textarea id="kb-site-guide" class="admin-textarea admin-kb-guide-textarea" rows="8" placeholder="### Навигация и маршруты…"></textarea>
+          </div>
+
+          <div class="admin-kb-facts-header">
+            <div>
+              <label style="margin:0;display:block">Дополнительные факты о вузе и сервисах</label>
+              <span class="admin-block-desc" style="margin:2px 0 0">Например: график столовой, контакты профкома, правила пропуска, адреса общежитий.</span>
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="btn-kb-add-fact">+ Добавить факт</button>
+          </div>
+
+          <div id="kb-facts-list" class="admin-kb-facts-list"></div>
+
+          <div class="admin-inline-actions admin-kb-footer">
+            <span id="kb-save-status" class="admin-kb-status"></span>
+            <button type="button" class="btn-primary" id="btn-kb-save">Сохранить базу знаний</button>
           </div>
         </div>
       </section>

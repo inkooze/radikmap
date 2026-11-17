@@ -8,18 +8,18 @@ const cheerio = require('cheerio');
 const { WebSocketServer } = require('ws');
 require('dotenv').config({ path: path.join(__dirname, '.env'), override: true });
 const {
-  searchRoomsInMeta,
   formatWeekTriggerLabel,
   normalizeLessonType,
+  normalizeScheduleTimeSlot,
   normalizeSubjectNameForCheatSheet,
   parseRaspSchedulePageHtml,
   buildGroupCheatSheet,
   consolidateSameSlotLessons,
   findUpcomingLessonRemindersForUser,
-  findNextDayScheduleReminderForUser,
-  detectUserTone
+  findNextDayScheduleReminderForUser
 } = require('./js/graph-utils.js');
 const { splitGroupAndLecturer, defaultUserStore, verifyTelegramWebAppInitData } = require('./js/user-store.js');
+const { createAiOrchestrator } = require('./js/ai-orchestrator.js');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const ROOT = __dirname;
@@ -182,14 +182,31 @@ try {
   console.warn('[init] Не удалось загрузить метаданные справочника:', e.message);
 }
 
+let campusGraph = { nodes: {}, edges: [] };
+
+function loadCampusGraphFromDisk() {
+  try {
+    if (fs.existsSync(GRAPH_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(GRAPH_FILE, 'utf8'));
+      if (parsed && typeof parsed.nodes === 'object' && Array.isArray(parsed.edges)) {
+        campusGraph = parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('[init] Не удалось загрузить graph.json:', e.message);
+  }
+}
+
 try {
   const roomsPath = path.join(ROOT, 'data', 'rooms.json');
   roomsMeta = JSON.parse(fs.readFileSync(roomsPath, 'utf8'));
   rebuildClassroomMap();
-  console.log(`[init] Загружено ${Object.keys(roomsMeta).length} помещений (всего аудиторий в карте расписаний: ${Object.keys(classroomToRoomMap).length})`);
+  console.log(`[init] Помещения: ${Object.keys(roomsMeta).length}, аудиторий в карте: ${Object.keys(classroomToRoomMap).length}`);
 } catch (e) {
-  console.error('[init] Не удалось загрузить rooms.json:', e.message);
+  console.error('[init] Ошибка чтения rooms.json:', e.message);
 }
+
+loadCampusGraphFromDisk();
 
 function sanitizeEntityCacheRoomShorts(cacheObj) {
   if (!cacheObj || typeof cacheObj !== 'object') return;
@@ -239,6 +256,9 @@ function sanitizeEntityCacheRoomShorts(cacheObj) {
           lesson.building = 'C';
         }
         lesson.buildingName = BUILDING_NAMES_BY_CODE[lesson.building] || lesson.buildingName || 'Главный корпус';
+        if (lesson.time) {
+          lesson.time = normalizeScheduleTimeSlot(lesson.time);
+        }
       }
     }
   }
@@ -445,6 +465,7 @@ function normalizeScheduleCache() {
         l.groups = fixed.groups;
         if (fixed.subgroup && !l.subgroup) l.subgroup = fixed.subgroup;
         l.lecturer = fixed.lecturer;
+        if (l.time) l.time = normalizeScheduleTimeSlot(l.time);
       }
     }
   }
@@ -1316,9 +1337,11 @@ function parseScheduleWithCheerio(html, mondayISO) {
 }
 
 function getCurrentMondayISO() {
+  const msk = getCurrentMoscowMondayISO();
+  if (msk) return msk;
   const today = new Date();
   const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const shift = today.getDay() === 0 ? 1 : 1 - today.getDay();
+  const shift = today.getDay() === 0 ? -6 : 1 - today.getDay();
   monday.setDate(today.getDate() + shift);
   const yyyy = monday.getFullYear();
   const mm = String(monday.getMonth() + 1).padStart(2, '0');
@@ -1521,7 +1544,6 @@ async function warmUpAllUniversitySchedules() {
       return;
     }
 
-    console.log(`[warm-up-all] Фоновая синхронизация расписания всего вуза: ${tasks.length} задач…`);
     const BATCH_SIZE = 8;
     let updatesSinceSave = 0;
 
@@ -1573,10 +1595,82 @@ async function warmUpAllUniversitySchedules() {
       saveEntityCacheToDisk();
     }
     universitySyncStatus.lastCompletedAt = Date.now();
-    console.log(`[warm-up-all] Полное расписание вуза обновлено (${tasks.length} задач).`);
   } finally {
     universitySyncStatus.running = false;
   }
+}
+
+function resolveNotificationEntityForUser(u) {
+  const entityType = u && u.role === 'lecturer' ? 'lecturer' : 'group';
+  const targetName = String((u && u.targetName) || '').trim();
+  if (!targetName) return null;
+
+  let entityObj = null;
+  if (entityType === 'lecturer') {
+    entityObj = scheduleIndex.lecturers.get(targetName) || (findMatchingLecturers(targetName)[0] || null);
+    if (!entityObj) {
+      const metaInfo = resolveLecturerMeta(targetName);
+      if (metaInfo && metaInfo.raspId) {
+        entityObj = {
+          name: targetName,
+          shortName: targetName,
+          fullName: metaInfo.fullName || targetName,
+          regalia: metaInfo.regalia || '',
+          department: metaInfo.department || '',
+          rooms: new Set(),
+          lessons: []
+        };
+      }
+    }
+  } else {
+    entityObj = scheduleIndex.groups.get(targetName.toUpperCase()) || scheduleIndex.groups.get(targetName) || null;
+    if (!entityObj) {
+      for (const [k, v] of scheduleIndex.groups.entries()) {
+        if (k.toLowerCase() === targetName.toLowerCase()) { entityObj = v; break; }
+      }
+    }
+    if (!entityObj && resolveGroupRaspId(targetName)) {
+      const norm = targetName.toUpperCase().replace(/Ё/g, 'Е');
+      entityObj = {
+        name: norm,
+        facultyCode: resolveGroupFacultyCode(norm),
+        faculty: resolveGroupFaculty(norm),
+        rooms: new Set(),
+        lessons: []
+      };
+    }
+  }
+  return entityObj ? { entityType, entityObj } : null;
+}
+
+async function warmUpSubscribedUsersSchedules() {
+  try {
+    await userStore.init().catch(() => {});
+    const candidates = userStore.getUsersForNotifications();
+    if (!Array.isArray(candidates) || candidates.length === 0) return;
+
+    const { tomorrowMondayISO } = getMoscowClockNow();
+    const defaultWeek = getDefaultWeekValue();
+    const seen = new Set();
+    const jobs = [];
+
+    for (const u of candidates) {
+      const resolved = resolveNotificationEntityForUser(u);
+      if (!resolved) continue;
+      for (const w of [defaultWeek, tomorrowMondayISO].filter(Boolean)) {
+        const k = `${resolved.entityType}:${resolved.entityObj.name}:${w}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        jobs.push({ ...resolved, weekVal: w });
+      }
+    }
+
+    for (let i = 0; i < jobs.length; i += 4) {
+      await Promise.all(jobs.slice(i, i + 4).map(j =>
+        fetchCompleteEntitySchedule(j.entityType, j.entityObj, j.weekVal).catch(() => null)
+      ));
+    }
+  } catch (e) {}
 }
 
 function parseLessonTime(time) {
@@ -1595,16 +1689,14 @@ function computeFreeStatus(roomId, customDayName = null, customMin = null) {
 
   if (!hasAnyLesson) return { status: 'free', untilText: 'нет пар', noSchedule: true };
 
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  const todayISO = `${yyyy}-${mm}-${dd}`;
-  const nowMin = customMin !== null ? customMin : (now.getHours() * 60 + now.getMinutes());
+  const msk = getMoscowClockNow();
+  const todayISO = msk.todayISO;
+  const nowMin = customMin !== null ? customMin : msk.nowMin;
 
   const today = customDayName
     ? entry.days.find(d => String(d.dayName || '').toLowerCase() === customDayName.toLowerCase())
-    : entry.days.find(d => d.date === todayISO);
+    : (entry.days.find(d => d.date === todayISO) ||
+       entry.days.find(d => String(d.dayName || '').toLowerCase() === String(msk.todayDayName || '').toLowerCase()));
 
   if (!today || today.lessons.length === 0) {
     const upcoming = entry.days
@@ -1619,9 +1711,10 @@ function computeFreeStatus(roomId, customDayName = null, customMin = null) {
   }
 
   const lessons = today.lessons.map(l => {
-    const t = parseLessonTime(l.time);
+    const normTime = normalizeScheduleTimeSlot(l.time);
+    const t = parseLessonTime(normTime);
     if (!t) return null;
-    return { ...t, raw: l };
+    return { ...t, raw: { ...l, time: normTime } };
   }).filter(Boolean).sort((a, b) => a.start - b.start);
 
   const current = lessons.find(l => nowMin >= l.start && nowMin <= l.end);
@@ -1637,84 +1730,30 @@ function computeFreeStatus(roomId, customDayName = null, customMin = null) {
 
 function computeBusyStatus(roomId) {
   const entry = scheduleCache[roomId];
-  if (!entry || entry.empty) return null;
+  if (!entry || entry.empty || !Array.isArray(entry.days)) return null;
 
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  const todayISO = `${yyyy}-${mm}-${dd}`;
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const msk = getMoscowClockNow();
+  const todayISO = msk.todayISO;
+  const nowMin = msk.nowMin;
 
-  const today = entry.days.find(d => d.date === todayISO);
-  if (!today) return null;
+  const today = entry.days.find(d => d.date === todayISO) ||
+    entry.days.find(d => String(d.dayName || '').toLowerCase() === String(msk.todayDayName || '').toLowerCase());
+  if (!today || !Array.isArray(today.lessons)) return null;
 
   const current = today.lessons.find(l => {
-    const t = parseLessonTime(l.time);
+    const normTime = normalizeScheduleTimeSlot(l.time);
+    const t = parseLessonTime(normTime);
     if (!t) return false;
     return nowMin >= t.start && nowMin <= t.end;
   });
   if (!current) return null;
 
-  const endMatch = current.time.match(/[–-](\d{1,2}:\d{2})/);
+  const normCurrTime = normalizeScheduleTimeSlot(current.time);
+  const endMatch = normCurrTime.match(/[–-](\d{1,2}:\d{2})/);
   return { subject: current.subject, untilText: endMatch ? endMatch[1] : '' };
 }
 
-// ============ ИИ-НАВИГАТОР РГРТУ ============
-
-function enrichRoomCard(id) {
-  const meta = roomsMeta[id];
-  if (!meta) return null;
-  let statusType = null;
-  let statusText = '';
-  if (meta.classroom && cacheStatus.ready) {
-    const freeSt = computeFreeStatus(id);
-    if (freeSt) {
-      statusType = 'free';
-      statusText = `Свободна (${freeSt.untilText})`;
-    } else {
-      const busySt = computeBusyStatus(id);
-      if (busySt) {
-        statusType = 'busy';
-        statusText = `Занята до ${busySt.untilText} · ${busySt.subject}`;
-      }
-    }
-  }
-  return {
-    id,
-    name: meta.name,
-    shortName: meta.shortName,
-    floor: meta.floor,
-    building: meta.building,
-    type: meta.type,
-    description: meta.description || null,
-    statusType,
-    statusText
-  };
-}
-
-function detectDayFilterInQuery(q) {
-  const dayMatchers = [
-    { rx: /понедельник|пн\b/i, dayName: 'Понедельник' },
-    { rx: /вторник|вт\b/i,     dayName: 'Вторник' },
-    { rx: /сред[ауе]|ср\b/i,   dayName: 'Среда' },
-    { rx: /четверг|чт\b/i,     dayName: 'Четверг' },
-    { rx: /пятниц[ауе]|пт\b/i, dayName: 'Пятница' },
-    { rx: /суббот[ауе]|сб\b/i, dayName: 'Суббота' }
-  ];
-  for (const m of dayMatchers) {
-    if (m.rx.test(q)) return m.dayName;
-  }
-  const now = new Date();
-  const jsDayNames = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
-  if (/сегодня/i.test(q)) {
-    return jsDayNames[now.getDay()];
-  }
-  if (/завтра/i.test(q)) {
-    return jsDayNames[(now.getDay() + 1) % 7];
-  }
-  return null;
-}
+// ============ ИИ-НАВИГАТОР РГРТУ (v1.5 Умная ИИ'шка) ============
 
 const RGRTU_BELL_SLOTS = [
   { num: 1, start: '08:10', end: '09:45', startMin: 8 * 60 + 10, endMin: 9 * 60 + 45 },
@@ -1723,15 +1762,18 @@ const RGRTU_BELL_SLOTS = [
   { num: 4, start: '13:35', end: '15:10', startMin: 13 * 60 + 35, endMin: 15 * 60 + 10 },
   { num: 5, start: '15:20', end: '16:55', startMin: 15 * 60 + 20, endMin: 16 * 60 + 55 },
   { num: 6, start: '17:05', end: '18:40', startMin: 17 * 60 + 5, endMin: 18 * 60 + 40 },
-  { num: 7, start: '18:45', end: '20:10', startMin: 18 * 60 + 45, endMin: 20 * 60 + 10 }
+  { num: 7, start: '18:45', end: '20:10', startMin: 18 * 60 + 45, endMin: 20 * 60 + 10 },
+  { num: 8, start: '20:25', end: '21:50', startMin: 20 * 60 + 25, endMin: 21 * 60 + 50 }
 ];
 
 function getAcademicWeekParity(now = new Date()) {
-  const year = now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1;
+  const mskIso = getMoscowClockNow().todayISO;
+  const refDate = mskIso ? new Date(`${mskIso}T12:00:00`) : now;
+  const year = refDate.getMonth() >= 8 ? refDate.getFullYear() : refDate.getFullYear() - 1;
   const sep1 = new Date(year, 8, 1);
   const sep1Day = sep1.getDay() || 7;
   const firstMonday = new Date(year, 8, 1 - (sep1Day - 1));
-  const diffDays = Math.floor((now - firstMonday) / (1000 * 60 * 60 * 24));
+  const diffDays = Math.floor((refDate - firstMonday) / (1000 * 60 * 60 * 24));
   const weekNumber = Math.max(1, Math.floor(diffDays / 7) + 1);
   const isNumerator = weekNumber % 2 === 1;
   return {
@@ -1740,935 +1782,30 @@ function getAcademicWeekParity(now = new Date()) {
   };
 }
 
-function buildBellScheduleAnswer() {
-  const now = new Date();
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-  let currentLine = '';
-
-  const activeSlot = RGRTU_BELL_SLOTS.find(s => nowMin >= s.startMin && nowMin <= s.endMin);
-  if (activeSlot) {
-    const leftMin = activeSlot.endMin - nowMin;
-    currentLine = `Сейчас идёт ${activeSlot.num}-я пара (${activeSlot.start}–${activeSlot.end}), до звонка осталось ${leftMin} мин.\n\n`;
-  } else {
-    const nextSlot = RGRTU_BELL_SLOTS.find(s => s.startMin > nowMin);
-    if (nextSlot && nowMin >= 7 * 60 + 30) {
-      const waitMin = nextSlot.startMin - nowMin;
-      currentLine = `Сейчас перемена. До начала ${nextSlot.num}-й пары (${nextSlot.start}) осталось ${waitMin} мин.\n\n`;
-    } else {
-      currentLine = `Сейчас учебные пары по основному расписанию не идут.\n\n`;
-    }
-  }
-
-  const lines = RGRTU_BELL_SLOTS.map(s =>
-    `• ${s.num} пара: ${s.start}–${s.end}${s.note ? ` (${s.note})` : ''}`
-  );
-  return `${currentLine}Расписание звонков РГРТУ:\n${lines.join('\n')}`;
-}
-
-function formatClassroomScheduleForAi(roomId, dayFilter = null) {
-  const meta = roomsMeta[roomId];
-  if (!meta) return null;
-  const entry = scheduleCache[roomId];
-  const card = enrichRoomCard(roomId);
-  const statusLine = card && card.statusText ? `Статус сейчас: ${card.statusText}.` : '';
-
-  if (!entry || entry.empty || !Array.isArray(entry.days) || entry.days.every(d => !d.lessons || d.lessons.length === 0)) {
-    return {
-      text: `${meta.name} (${meta.floor} этаж, Главный корпус). ${statusLine || 'По расписанию в этой аудитории нет регулярных учебных пар на текущей неделе.'}`.trim(),
-      roomIds: [roomId]
-    };
-  }
-
-  const daysToFormat = dayFilter
-    ? entry.days.filter(d => d.dayName.toLowerCase() === dayFilter.toLowerCase())
-    : entry.days.filter(d => d.lessons && d.lessons.length > 0);
-
-  const lines = [];
-  lines.push(`${meta.name} (${meta.floor} этаж) — ${statusLine}`);
-
-  if (daysToFormat.length === 0 || daysToFormat.every(d => d.lessons.length === 0)) {
-    const dayLabel = dayFilter ? `в ${dayFilter.toLowerCase()}` : 'на этой неделе';
-    lines.push(`По расписанию ${dayLabel} в этой аудитории пар нет — она свободна.`);
-    return {
-      text: lines.join('\n'),
-      roomIds: [roomId]
-    };
-  }
-
-  for (const d of daysToFormat) {
-    if (!d.lessons.length) continue;
-    const items = d.lessons.map(l => {
-      const parts = [l.type ? `${l.type} ${l.subject}` : l.subject];
-      if (l.group) parts.push(`гр. ${l.group}`);
-      if (l.lecturer) parts.push(l.lecturer);
-      return `${l.time} — ${parts.join(', ')}`;
-    });
-    lines.push(`\n• ${d.dayName}: ${items.join('; ')}`);
-  }
-
-  return {
-    text: lines.join(''),
-    roomIds: [roomId]
-  };
-}
-
-function searchSubjectInSchedule(query) {
-  const q = String(query || '').toLowerCase().replace(/ё/g, 'е').trim();
-  if (!q || !cacheStatus.ready) return null;
-
-  const stopWords = new Set([
-    'где', 'кто', 'как', 'какие', 'каких', 'какой', 'какая', 'когда', 'во', 'сколько',
-    'проходит', 'проходят', 'ведет', 'ведут', 'преподает', 'пары', 'пара', 'занятия',
-    'лекции', 'лекция', 'лабораторные', 'лабы', 'упражнения', 'практика', 'по', 'предмету',
-    'дисциплине', 'курс', 'аудитории', 'аудиториях', 'кабинете', 'расписание', 'сегодня',
-    'завтра', 'неделе', 'этой', 'в', 'на', 'у', 'и', 'или', 'до', 'от', 'из'
-  ]);
-
-  const tokens = q
-    .split(/[^a-zа-я0-9]+/i)
-    .filter(w => w.length >= 3 && !stopWords.has(w));
-
-  if (tokens.length === 0) return null;
-
-  const subjectMap = new Map();
-  for (const [roomId, entry] of Object.entries(scheduleCache)) {
-    if (!entry || entry.empty || !Array.isArray(entry.days)) continue;
-    const meta = roomsMeta[roomId];
-    if (!meta) continue;
-    const roomShort = getRoomScheduleShortName(meta);
-
-    for (const day of entry.days) {
-      for (const lesson of (day.lessons || [])) {
-        const subj = (lesson.subject || '').trim();
-        if (!subj) continue;
-        const subjLower = subj.toLowerCase().replace(/ё/g, 'е');
-        const matchesAll = tokens.every(t => subjLower.includes(t));
-        if (!matchesAll) continue;
-
-        if (!subjectMap.has(subj)) {
-          subjectMap.set(subj, {
-            subject: subj,
-            roomIds: new Set(),
-            roomShorts: new Set(),
-            lecturers: new Set(),
-            groups: new Set(),
-            slots: []
-          });
-        }
-        const info = subjectMap.get(subj);
-        info.roomIds.add(roomId);
-        info.roomShorts.add(`ауд. ${roomShort} (${meta.floor} эт.)`);
-        if (lesson.lecturer) info.lecturers.add(lesson.lecturer);
-        if (lesson.group) info.groups.add(lesson.group);
-        if (info.slots.length < 8) {
-          info.slots.push(`${day.dayName} ${lesson.time} — ауд. ${roomShort}${lesson.type ? ` (${lesson.type})` : ''}${lesson.lecturer ? `, ${lesson.lecturer}` : ''}${lesson.group ? `, гр. ${lesson.group}` : ''}`);
-        }
-      }
-    }
-  }
-
-  if (subjectMap.size === 0) return null;
-  const best = [...subjectMap.values()].sort((a, b) => b.slots.length - a.slots.length)[0];
-  const lines = [];
-  lines.push(`Дисциплина «${best.subject}» проводится в аудиториях: ${[...best.roomShorts].join(', ')}.`);
-  if (best.lecturers.size > 0) {
-    lines.push(`Преподаватели: ${[...best.lecturers].slice(0, 5).join(', ')}.`);
-  }
-  if (best.groups.size > 0) {
-    lines.push(`Группы: ${[...best.groups].slice(0, 8).join(', ')}.`);
-  }
-  lines.push('\nБлижайшие занятия в расписании:');
-  best.slots.slice(0, 6).forEach(s => lines.push(`• ${s}`));
-
-  return {
-    text: lines.join('\n'),
-    roomIds: [...best.roomIds].slice(0, 6)
-  };
-}
-
-function formatEntityScheduleForAi(entitySchedule, dayFilter = null) {
-  const daysToFormat = dayFilter
-    ? entitySchedule.days.filter(d => d.dayName.toLowerCase() === dayFilter.toLowerCase())
-    : entitySchedule.days.filter(d => d.lessons.length > 0);
-
-  const uniqueRoomIds = new Set();
-  const uniqueRoomShorts = new Set();
-
-  if (entitySchedule.nowStatus && entitySchedule.nowStatus.roomId && roomsMeta[entitySchedule.nowStatus.roomId]) {
-    uniqueRoomIds.add(entitySchedule.nowStatus.roomId);
-  }
-
-  daysToFormat.forEach(d => {
-    d.lessons.forEach(l => {
-      if (l.roomId) uniqueRoomIds.add(l.roomId);
-      if (l.roomShort) uniqueRoomShorts.add(`ауд. ${l.roomShort}${l.floor != null ? ` (${l.floor} эт.)` : ''}`);
-    });
-  });
-
-  const headerPrefix = entitySchedule.entityType === 'lecturer'
-    ? `${entitySchedule.fullName || entitySchedule.name}${entitySchedule.regalia ? ` (${entitySchedule.regalia})` : ''}`
-    : `Группа ${entitySchedule.name}`;
-
-  const statusBanner = entitySchedule.nowStatus && entitySchedule.nowStatus.details
-    ? `${entitySchedule.nowStatus.title}: ${entitySchedule.nowStatus.details}.\n`
-    : '';
-
-  if (daysToFormat.length === 0 || daysToFormat.every(d => d.lessons.length === 0)) {
-    const scopeText = dayFilter ? `в ${dayFilter.toLowerCase()}` : 'на этой неделе';
-    return {
-      text: `${statusBanner}У ${entitySchedule.entityType === 'lecturer' ? entitySchedule.name : 'группы ' + entitySchedule.name} ${scopeText} нет пар в Главном корпусе по расписанию.`.trim(),
-      roomIds: [...uniqueRoomIds, ...(entitySchedule.rooms || []).map(r => r.id)].slice(0, 6)
-    };
-  }
-
-  const lines = [];
-  if (statusBanner) {
-    lines.push(statusBanner.trim());
-  }
-
-  if (dayFilter) {
-    lines.push(`${headerPrefix} — расписание на ${dayFilter.toLowerCase()}${uniqueRoomShorts.size ? ` (аудитории: ${[...uniqueRoomShorts].join(', ')})` : ''}:`);
-  } else {
-    lines.push(`${headerPrefix} — занятия на этой неделе${uniqueRoomShorts.size ? ` в аудиториях: ${[...uniqueRoomShorts].join(', ')}` : ''}.`);
-  }
-
-  for (const d of daysToFormat) {
-    if (!d.lessons.length) continue;
-    const items = d.lessons.map(l => {
-      const extra = entitySchedule.entityType === 'lecturer'
-        ? (l.group ? `, гр. ${l.group}` : '')
-        : (l.lecturer ? `, ${l.lecturer}` : '');
-      const roomLabel = l.roomShort ? `ауд. ${l.roomShort}` : 'без ауд.';
-      return `${l.time} — ${roomLabel} (${l.type ? l.type + ' ' : ''}${l.subject}${l.subgroup ? `, ${l.subgroup}` : ''}${extra})`;
-    });
-    lines.push(`\n• ${d.dayName}: ${items.join('; ')}`);
-  }
-
-  return {
-    text: lines.join('\n'),
-    roomIds: [...uniqueRoomIds].slice(0, 6)
-  };
-}
-
-function extractHistoryContext(history = []) {
-  if (!Array.isArray(history) || history.length === 0) {
-    return { lastRoomIds: [], lastEntitySchedule: null, recentTurns: [] };
-  }
-  const recentTurns = history.slice(-6).map(item => ({
-    role: item && item.role === 'user' ? 'user' : 'assistant',
-    text: String((item && (item.text || item.answer)) || '').trim().slice(0, 280),
-    roomIds: Array.isArray(item && item.roomIds) ? item.roomIds.filter(id => !!roomsMeta[id]).slice(0, 6) : [],
-    entitySchedule: (item && item.entitySchedule && item.entitySchedule.type && item.entitySchedule.name)
-      ? { type: String(item.entitySchedule.type), name: String(item.entitySchedule.name) }
-      : null
-  })).filter(t => t.text);
-
-  let lastRoomIds = [];
-  let lastEntitySchedule = null;
-  for (let i = recentTurns.length - 1; i >= 0; i--) {
-    const t = recentTurns[i];
-    if (!lastRoomIds.length && t.roomIds.length) {
-      lastRoomIds = t.roomIds;
-    }
-    if (!lastEntitySchedule && t.entitySchedule) {
-      lastEntitySchedule = t.entitySchedule;
-    }
-  }
-  return { lastRoomIds, lastEntitySchedule, recentTurns };
-}
-
-function buildTonePrefix(tone) {
-  if (tone === 'rude') {
-    const snarkyPrefixes = [
-      'Ого, сколько эмоций на ровном месте! Выдохни, а я пока дам точный ответ по факту:\n\n',
-      'Полегче на поворотах — я тебе не расписание в деканате в 8 утра ставил. Держи информацию:\n\n',
-      'Критика принята (нет). Но раз уж я профессионал, вот точные данные:\n\n'
-    ];
-    return snarkyPrefixes[Math.floor(Math.random() * snarkyPrefixes.length)];
-  }
-  return '';
-}
-
-function localCampusAssistant(query, currentFloor = 1, history = []) {
-  const qRaw = String(query || '').trim();
-  const q = qRaw.toLowerCase().replace(/ё/g, 'е').trim();
-  const { lastRoomIds, lastEntitySchedule } = extractHistoryContext(history);
-  const tone = detectUserTone(qRaw);
-  const tonePrefix = buildTonePrefix(tone);
-
-  if (!q) {
-    const reply = 'Напишите номер аудитории, группу, фамилию преподавателя, название предмета, кафедру или задайте вопрос — например: «Помещения кафедры САПР ВС», «Кто ведёт у группы 546?» или «Какие аудитории сейчас свободны?».';
-    return {
-      reply,
-      answer: reply,
-      rooms: [],
-      roomIds: [],
-      route: null,
-      entitySchedule: null,
-      openFreePanel: false,
-      matchedIntent: true,
-      modelUsed: 'local-campus-ai'
-    };
-  }
-
-  // 0. Живое общение (приветствия, благодарности, грубость без предметного вопроса)
-  const hasCampusKeyword = /(\d{2,4}|ауд|кафедр|каф\b|групп|гр\b|преп|доц|проф|ст\.\s*преп|асс|свободн|пуст|столов|буфет|туалет|wc|спортзал|деканат|маршрут|пройти|дойти|расписан|пар[аыуе]|лекц|лаб|окн[оа]|кто ведет|дисциплин|предмет|шпаргалк|звонк|перерыв|перемен|недел|числ|знам)/i.test(q);
-  if (!hasCampusKeyword && !findMatchingLecturers(qRaw).length && !searchRoomsInMeta(roomsMeta, qRaw, 2).length) {
-    if (tone === 'rude') {
-      const reply = 'Самоутверждаться за счёт ИИ-помощника — это, конечно, сильный ход. Когда захочешь узнать что-то полезное — например, где сейчас пара у твоей группы, какие аудитории свободны или как пройти к кафедре — пиши по делу.';
-      return { reply, answer: reply, rooms: [], roomIds: [], route: null, entitySchedule: null, openFreePanel: false, matchedIntent: true, modelUsed: 'local-campus-ai' };
-    }
-    if (/(привет|здравствуй|добрый|доброе|хай|салют|хелло)/i.test(q)) {
-      const reply = 'Привет! Я ИИ\'шка РГРТУ — твой умный проводник по Главном корпусу и расписанию. Подскажу помещения любой кафедры, расписание групп и преподавателей, свободные аудитории и построю маршрут. О чём спросишь?';
-      return { reply, answer: reply, rooms: [], roomIds: [], route: null, entitySchedule: null, openFreePanel: false, matchedIntent: true, modelUsed: 'local-campus-ai' };
-    }
-    if (/(как дела|как ты|как жизнь|че как)/i.test(q)) {
-      const reply = `Отлично — держу в памяти расписание ${scheduleIndex.groups.size} групп и ${scheduleIndex.lecturers.size} преподавателей РГРТУ! Чем помочь?`;
-      return { reply, answer: reply, rooms: [], roomIds: [], route: null, entitySchedule: null, openFreePanel: false, matchedIntent: true, modelUsed: 'local-campus-ai' };
-    }
-    if (/(спасибо|благодарю|пасиб|сяп|красавчик|молодец|супер|круто|лучший)/i.test(q)) {
-      const reply = 'Всегда пожалуйста! Обращайся в любой момент — удачных пар и лёгкой сессии!';
-      return { reply, answer: reply, rooms: [], roomIds: [], route: null, entitySchedule: null, openFreePanel: false, matchedIntent: true, modelUsed: 'local-campus-ai' };
-    }
-  }
-
-  const entranceId = roomsMeta['C_entrance_c'] ? 'C_entrance_c' : Object.keys(roomsMeta).find(k => roomsMeta[k].type === 'entrance') || 'c_f1_100';
-
-  // 0a. Помещения и аудитории конкретной кафедры («помещения кафедры САПР ВС», «аудитории кафедры ЭВМ»)
-  const deptMatch = qRaw.match(/(?:помещени[яе]|аудитори[ия]|кабинеты|лаборатори[ия]|где\s+находится\s+кафедра|кафедр[аыуе]|каф\.?)\s+([А-ЯЁA-Za-z\s.]{2,18})/i);
-  if (deptMatch) {
-    const rawDeptQuery = deptMatch[1].replace(/[?.,!]/g, '').trim().toUpperCase();
-    let matchedDept = scheduleIndex.departmentRoomsIndex[rawDeptQuery];
-    if (!matchedDept) {
-      for (const [k, val] of Object.entries(scheduleIndex.departmentRoomsIndex || {})) {
-        if (k === rawDeptQuery || rawDeptQuery.includes(k) || k.includes(rawDeptQuery)) {
-          matchedDept = val;
-          break;
-        }
-      }
-    }
-    if (matchedDept && (matchedDept.ownedRooms.length > 0 || matchedDept.frequentRooms.length > 0)) {
-      const roomIds = [];
-      const lines = [`${tonePrefix}Кафедра ${matchedDept.deptName}:`];
-      if (matchedDept.ownedRooms.length > 0) {
-        lines.push('\nЗакреплённые помещения кафедры:');
-        matchedDept.ownedRooms.forEach(r => {
-          lines.push(`• ${r.name} (${r.floor} этаж)`);
-          if (roomIds.length < 6) roomIds.push(r.roomId);
-        });
-      }
-      if (matchedDept.frequentRooms.length > 0) {
-        lines.push(`\nАудитории, где чаще всего ведёт занятия каф. ${matchedDept.deptName}:`);
-        matchedDept.frequentRooms.slice(0, 6).forEach(r => {
-          lines.push(`• ауд. ${r.shortName} (${r.floor} этаж — ${r.lessonsCount} пар/нед.)`);
-          if (!roomIds.includes(r.roomId) && roomIds.length < 6) roomIds.push(r.roomId);
-        });
-      }
-      const rooms = roomIds.map(enrichRoomCard).filter(Boolean);
-      const reply = lines.join('\n');
-      return {
-        reply,
-        answer: reply,
-        rooms,
-        roomIds: rooms.map(r => r.id),
-        route: null,
-        entitySchedule: null,
-        openFreePanel: false,
-        matchedIntent: true,
-        modelUsed: 'local-campus-ai'
-      };
-    }
-  }
-
-  // 0b. «Кто ведёт <предмет> у группы <N>?» / «Преподаватели и дисциплины группы <N>»
-  const whoTeachesMatch = q.match(/(?:кто\s+ведет|кто\s+преподает|преподавател[иь]|шпаргалк[ау]|дисциплины|предметы)\s+(?:(.*?)\s+)?(?:у\s+группы|групп[ыеу]|гр\.?)\s*(\d{2,5}[а-яa-z]?)/i)
-    || q.match(/(?:у\s+группы|групп[аые])\s*(\d{2,5}[а-яa-z]?)\s+(?:кто\s+ведет|преподавател[иь]|дисциплины|предметы)\s*(.*)?/i);
-  if (whoTeachesMatch && cacheStatus.ready) {
-    const grpCandidates = findMatchingGroups(qRaw);
-    if (grpCandidates.length > 0) {
-      const topGrp = grpCandidates[0];
-      const entitySched = buildEntityScheduleResponse('group', topGrp);
-      const sheet = buildGroupCheatSheet(entitySched.days, resolveLecturerMeta);
-      if (sheet.length > 0) {
-        const lines = sheet.map(item => {
-          const rowsStr = (item.rows || []).map(r => `${r.types.join(', ')}: ${r.text}`).join('; ');
-          return `• ${item.headerLabel} ${rowsStr}`;
-        });
-        const reply = `${tonePrefix}Преподаватели и дисциплины группы ${topGrp.name}:\n\n${lines.join('\n')}`;
-        return {
-          reply,
-          answer: reply,
-          rooms: [],
-          roomIds: [],
-          route: null,
-          entitySchedule: { type: 'group', name: topGrp.name },
-          openFreePanel: false,
-          matchedIntent: true,
-          modelUsed: 'local-campus-ai'
-        };
-      }
-    }
-  }
-
-  // 0c. Вопросы про расписание звонков, перемену или время текущей пары
-  if (/(?:звонк|перемен|перерыв|во\s+сколько\s+(?:начинается|заканчивается|кончается|\d\s*(?:-я|я)?\s*пара)|какая\s+сейчас\s+пара\s+по\s+счету|расписание\s+пар\s+по\s+времени)/i.test(q) ||
-      (/^(?:какая\s+сейчас\s+пара|сколько\s+до\s+конца\s+пары|когда\s+закончится\s+пара)[?.!]*$/i.test(q))) {
-    const reply = `${tonePrefix}${buildBellScheduleAnswer()}`;
-    return {
-      reply,
-      answer: reply,
-      rooms: [],
-      roomIds: [],
-      route: null,
-      entitySchedule: null,
-      openFreePanel: false,
-      matchedIntent: true,
-      modelUsed: 'local-campus-ai'
-    };
-  }
-
-  // 0d. Вопросы про тип недели (числитель или знаменатель)
-  if (/(?:числител|знаменател|какая\s+(?:сейчас|сегодня|эта)\s+недел)/i.test(q)) {
-    const parity = getAcademicWeekParity();
-    const jsDays = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
-    const now = new Date();
-    const reply = `${tonePrefix}Сейчас идёт ${parity.weekNumber}-я учебная неделя — ${parity.type} (сегодня ${jsDays[now.getDay()]}).`;
-    return {
-      reply,
-      answer: reply,
-      rooms: [],
-      roomIds: [],
-      route: null,
-      entitySchedule: null,
-      openFreePanel: false,
-      matchedIntent: true,
-      modelUsed: 'local-campus-ai'
-    };
-  }
-
-  // 0e. Проверяем вопросы по расписанию преподавателей и групп
-  if (cacheStatus.ready) {
-    const matchedLecturers = findMatchingLecturers(query);
-    if (matchedLecturers.length > 0) {
-      const topLec = matchedLecturers[0];
-      const entitySched = buildEntityScheduleResponse('lecturer', topLec);
-      const dayFilter = detectDayFilterInQuery(q);
-      const formatted = formatEntityScheduleForAi(entitySched, dayFilter);
-      const rooms = formatted.roomIds.map(enrichRoomCard).filter(Boolean);
-      const reply = `${tonePrefix}${formatted.text}`;
-      return {
-        reply,
-        answer: reply,
-        rooms,
-        roomIds: rooms.map(r => r.id),
-        route: null,
-        entitySchedule: { type: 'lecturer', name: topLec.name },
-        openFreePanel: false,
-        matchedIntent: true,
-        modelUsed: 'local-campus-ai'
-      };
-    }
-
-    const matchedGroups = findMatchingGroups(query);
-    if (matchedGroups.length > 0) {
-      const topGrp = matchedGroups[0];
-      const entitySched = buildEntityScheduleResponse('group', topGrp);
-      const dayFilter = detectDayFilterInQuery(q);
-      const formatted = formatEntityScheduleForAi(entitySched, dayFilter);
-      const rooms = formatted.roomIds.map(enrichRoomCard).filter(Boolean);
-      const reply = `${tonePrefix}${formatted.text}`;
-      return {
-        reply,
-        answer: reply,
-        rooms,
-        roomIds: rooms.map(r => r.id),
-        route: null,
-        entitySchedule: { type: 'group', name: topGrp.name },
-        openFreePanel: false,
-        matchedIntent: true,
-        modelUsed: 'local-campus-ai'
-      };
-    }
-
-    const dayFilterFromContext = detectDayFilterInQuery(q);
-    const isScheduleFollowUp = dayFilterFromContext || /(?:у него|у нее|у них|у этой группы|пары|занятия|расписани|где\s+он|где\s+она)/i.test(q);
-    if (lastEntitySchedule && isScheduleFollowUp) {
-      if (lastEntitySchedule.type === 'lecturer') {
-        const lecObj = findMatchingLecturers(lastEntitySchedule.name)[0];
-        if (lecObj) {
-          const entitySched = buildEntityScheduleResponse('lecturer', lecObj);
-          const formatted = formatEntityScheduleForAi(entitySched, dayFilterFromContext);
-          const rooms = formatted.roomIds.map(enrichRoomCard).filter(Boolean);
-          const reply = `${tonePrefix}${formatted.text}`;
-          return {
-            reply,
-            answer: reply,
-            rooms,
-            roomIds: rooms.map(r => r.id),
-            route: null,
-            entitySchedule: { type: 'lecturer', name: lecObj.name },
-            openFreePanel: false,
-            matchedIntent: true,
-            modelUsed: 'local-campus-ai'
-          };
-        }
-      } else if (lastEntitySchedule.type === 'group') {
-        const grpObj = findMatchingGroups(lastEntitySchedule.name)[0];
-        if (grpObj) {
-          const entitySched = buildEntityScheduleResponse('group', grpObj);
-          const formatted = formatEntityScheduleForAi(entitySched, dayFilterFromContext);
-          const rooms = formatted.roomIds.map(enrichRoomCard).filter(Boolean);
-          const reply = `${tonePrefix}${formatted.text}`;
-          return {
-            reply,
-            answer: reply,
-            rooms,
-            roomIds: rooms.map(r => r.id),
-            route: null,
-            entitySchedule: { type: 'group', name: grpObj.name },
-            openFreePanel: false,
-            matchedIntent: true,
-            modelUsed: 'local-campus-ai'
-          };
-        }
-      }
-    }
-  }
-
-  const resolveContextRoom = (refText) => {
-    if (!lastRoomIds.length) return null;
-    const norm = String(refText || '').toLowerCase();
-    if (/(?:втор|2-й|2ой)/i.test(norm) && lastRoomIds[1] && roomsMeta[lastRoomIds[1]]) {
-      return { id: lastRoomIds[1], meta: roomsMeta[lastRoomIds[1]] };
-    }
-    if (/(?:трет|3-й|3ей)/i.test(norm) && lastRoomIds[2] && roomsMeta[lastRoomIds[2]]) {
-      return { id: lastRoomIds[2], meta: roomsMeta[lastRoomIds[2]] };
-    }
-    if (/(?:туда|сюда|там|нее|него|ней|перв|1-й|этой|эту|этого|той|нужн)/i.test(norm) && roomsMeta[lastRoomIds[0]]) {
-      return { id: lastRoomIds[0], meta: roomsMeta[lastRoomIds[0]] };
-    }
-    return null;
-  };
-
-  // 1. Проверка запроса на построение маршрута
-  const routeFromToMatch = q.match(/(?:от|из)\s+(.+?)\s+(?:до|в|к)\s+(.+?)(?:[?.!]|$)/i);
-  if (routeFromToMatch) {
-    const fromPart = routeFromToMatch[1].trim();
-    const toPart = routeFromToMatch[2].trim();
-    const fromHits = fromPart.includes('вход') ? [{ id: entranceId, meta: roomsMeta[entranceId] }] : searchRoomsInMeta(roomsMeta, fromPart, 3);
-    const ctxTo = resolveContextRoom(toPart);
-    const toHits = ctxTo ? [ctxTo] : searchRoomsInMeta(roomsMeta, toPart, 3);
-    if (fromHits.length && toHits.length && fromHits[0].meta && toHits[0].meta) {
-      const fromRoom = fromHits[0];
-      const toRoom = toHits[0];
-      const reply = `${tonePrefix}Маршрут от «${fromRoom.meta.name}» (${fromRoom.meta.floor} эт.) до «${toRoom.meta.name}» (${toRoom.meta.floor} эт.) готов. Нажмите кнопку ниже, чтобы показать путь на карте.`;
-      const rooms = [enrichRoomCard(fromRoom.id), enrichRoomCard(toRoom.id)].filter(Boolean);
-      return {
-        reply,
-        answer: reply,
-        rooms,
-        roomIds: rooms.map(r => r.id),
-        route: { fromRoomId: fromRoom.id, toRoomId: toRoom.id },
-        entitySchedule: null,
-        openFreePanel: false,
-        matchedIntent: true,
-        modelUsed: 'local-campus-ai'
-      };
-    }
-  }
-
-  const routeToOnlyMatch = q.match(/(?:как\s+(?:пройти|дойти|добраться|попасть)\s+(?:до|в|к)|маршрут\s+(?:до|в|к))\s+(.+?)(?:[?.!]|$)/i);
-  if (routeToOnlyMatch) {
-    const targetQuery = routeToOnlyMatch[1].trim();
-    const ctxTo = resolveContextRoom(targetQuery);
-    const toHits = ctxTo ? [ctxTo] : searchRoomsInMeta(roomsMeta, targetQuery, 3);
-    if (toHits.length && roomsMeta[entranceId]) {
-      const toRoom = toHits[0];
-      const reply = `${tonePrefix}Чтобы дойти до «${toRoom.meta.name}» (${toRoom.meta.floor} этаж), удобнее всего начать от Главного входа (1 этаж). Нажмите кнопку ниже, чтобы построить пошаговый маршрут на карте:`;
-      const rooms = [enrichRoomCard(toRoom.id), enrichRoomCard(entranceId)].filter(Boolean);
-      return {
-        reply,
-        answer: reply,
-        rooms,
-        roomIds: rooms.map(r => r.id),
-        route: { fromRoomId: entranceId, toRoomId: toRoom.id },
-        entitySchedule: null,
-        openFreePanel: false,
-        matchedIntent: true,
-        modelUsed: 'local-campus-ai'
-      };
-    }
-  }
-
-  if (lastRoomIds.length > 0 && /(?:как\s+(?:туда|сюда|до\s+нее|до\s+него|к\s+ней)\s+(?:пройти|дойти|добраться|попасть)|(?:пройти|дойти|добраться|маршрут)\s+(?:туда|сюда)|построй(?:ть)?\s+маршрут)/i.test(q)) {
-    const ctxRoom = resolveContextRoom(q) || (roomsMeta[lastRoomIds[0]] ? { id: lastRoomIds[0], meta: roomsMeta[lastRoomIds[0]] } : null);
-    if (ctxRoom && roomsMeta[entranceId]) {
-      const reply = `${tonePrefix}Чтобы дойти до «${ctxRoom.meta.name}» (${ctxRoom.meta.floor} этаж), удобнее всего начать от Главного входа (1 этаж). Нажмите кнопку ниже, чтобы построить маршрут на карте:`;
-      const rooms = [enrichRoomCard(ctxRoom.id), enrichRoomCard(entranceId)].filter(Boolean);
-      return {
-        reply,
-        answer: reply,
-        rooms,
-        roomIds: rooms.map(r => r.id),
-        route: { fromRoomId: entranceId, toRoomId: ctxRoom.id },
-        entitySchedule: null,
-        openFreePanel: false,
-        matchedIntent: true,
-        modelUsed: 'local-campus-ai'
-      };
-    }
-  }
-
-  // 1b. Вопросы про расписание или текущую пару в конкретной аудитории
-  const isRoomScheduleQuestion = /(?:что\s+(?:сейчас|сегодня|завтра)\s+в|кто\s+(?:сейчас\s+)?(?:в|ведет)|какие\s+(?:там\s+|сегодня\s+|завтра\s+|во?\s+\S+\s+)?пары|пары\s+(?:в|во)\s+|расписание\s+(?:ауд|каб|\d)|когда\s+освободится|занята\s+ли)/i.test(q);
-  if (cacheStatus.ready && isRoomScheduleQuestion) {
-    const dayFilter = detectDayFilterInQuery(q);
-    const cleanedForRoom = q
-      .replace(/[?.!,;:]/g, ' ')
-      .replace(/(?:^|\s)(?:что|кто|сейчас|сегодня|завтра|какие|какая|какой|пары|пара|занятия|лекции|расписание|когда|освободится|занята|свободна|ли|ведет|идет|проходит|будут|будет|там|ней|нем|во|в|на|у|по|к|от|до|из|понедельник|вторник|среду|среда|четверг|пятницу|пятница|субботу|суббота|пн|вт|ср|чт|пт|сб|аудитории|аудитория|ауд|кабинете|кабинет|каб)(?=\s|$)/gi, ' ')
-      .replace(/(?:^|\s)(?:что|кто|сейчас|сегодня|завтра|какие|какая|какой|пары|пара|занятия|лекции|расписание|когда|освободится|занята|свободна|ли|ведет|идет|проходит|будут|будет|там|ней|нем|во|в|на|у|по|к|от|до|из|понедельник|вторник|среду|среда|четверг|пятницу|пятница|субботу|суббота|пн|вт|ср|чт|пт|сб|аудитории|аудитория|ауд|кабинете|кабинет|каб)(?=\s|$)/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const roomHits = cleanedForRoom ? searchRoomsInMeta(roomsMeta, cleanedForRoom, 2).filter(r => r.meta && r.meta.classroom) : [];
-    const targetRoomId = roomHits.length > 0
-      ? roomHits[0].id
-      : (lastRoomIds.find(id => roomsMeta[id] && roomsMeta[id].classroom) || null);
-
-    if (targetRoomId) {
-      const formatted = formatClassroomScheduleForAi(targetRoomId, dayFilter);
-      if (formatted) {
-        const rooms = formatted.roomIds.map(enrichRoomCard).filter(Boolean);
-        const reply = `${tonePrefix}${formatted.text}`;
-        return {
-          reply,
-          answer: reply,
-          rooms,
-          roomIds: rooms.map(r => r.id),
-          route: null,
-          entitySchedule: null,
-          openFreePanel: false,
-          matchedIntent: true,
-          modelUsed: 'local-campus-ai'
-        };
-      }
-    }
-  }
-
-  // 2. Свободные аудитории (с поддержкой этажа, дня недели и номера пары!)
-  if (q.includes('свободн') || q.includes('посидеть') || q.includes('пуст')) {
-    const floorMatch = q.match(/([0-4])\s*(?:-м|-й|м|й)?\s*этаж/);
-    const targetFloor = floorMatch ? parseInt(floorMatch[1], 10) : null;
-    const customDay = detectDayFilterInQuery(q);
-    let customMin = null;
-    let slotDesc = '';
-    const pairMatch = q.match(/([1-7])\s*(?:-й|-я|й|я|ой)?\s*пар[еуа]/);
-    if (pairMatch) {
-      const slotObj = RGRTU_BELL_SLOTS.find(s => s.num === parseInt(pairMatch[1], 10));
-      if (slotObj) {
-        customMin = slotObj.startMin + 5;
-        slotDesc = ` на ${slotObj.num}-й паре (${slotObj.start}–${slotObj.end})`;
-      }
-    }
-
-    if (!cacheStatus.ready) {
-      const reply = `${tonePrefix}Кэш расписания сейчас прогревается (${cacheStatus.progress}). Подождите пару секунд или откройте режим «Свободные».`;
-      return {
-        reply,
-        answer: reply,
-        rooms: [],
-        roomIds: [],
-        route: null,
-        entitySchedule: null,
-        openFreePanel: true,
-        matchedIntent: true,
-        modelUsed: 'local-campus-ai'
-      };
-    }
-
-    const freeScored = [];
-    for (const [id, meta] of Object.entries(roomsMeta)) {
-      if (!meta.classroom) continue;
-      if (targetFloor !== null && meta.floor !== targetFloor) continue;
-      const st = computeFreeStatus(id, customDay, customMin);
-      if (st && !st.noSchedule) {
-        let priority = 500;
-        if (st.untilText === 'до конца дня' || st.untilText === 'до конца недели' || st.untilText.startsWith('до ')) {
-          const timeMatch = st.untilText.match(/(\d{1,2}):(\d{2})/);
-          if (timeMatch) {
-            priority = parseInt(timeMatch[1], 10) * 60 + parseInt(timeMatch[2], 10);
-          } else {
-            priority = 24 * 60;
-          }
-        }
-        freeScored.push({ id, priority, floorDiff: Math.abs((meta.floor || 1) - currentFloor) });
-      }
-    }
-
-    freeScored.sort((a, b) => b.priority - a.priority || a.floorDiff - b.floorDiff);
-    const picked = freeScored.slice(0, 6).map(item => enrichRoomCard(item.id)).filter(Boolean);
-    const floorLabel = targetFloor !== null ? ` на ${targetFloor} этаже` : ' в Главном корпусе';
-    const whenLabel = customDay ? ` (${customDay.toLowerCase()}${slotDesc})` : (slotDesc ? ` (${slotDesc.trim()})` : ' сейчас');
-    const reply = freeScored.length > 0
-      ? `${tonePrefix}Свободно учебных аудиторий${floorLabel}${whenLabel}: ${freeScored.length}. Вот лучшие варианты:`
-      : `${tonePrefix}Не найдено свободных учебных аудиторий${floorLabel}${whenLabel} по расписанию.`;
-    return {
-      reply,
-      answer: reply,
-      rooms: picked,
-      roomIds: picked.map(r => r.id),
-      route: null,
-      entitySchedule: null,
-      openFreePanel: !customDay && customMin === null,
-      matchedIntent: true,
-      modelUsed: 'local-campus-ai'
-    };
-  }
-
-  // 3. Поиск по аудиториям, категориям, кафедрам и сленгу
-  const found = searchRoomsInMeta(roomsMeta, query, 6);
-  if (found.length > 0) {
-    const cards = found.map(f => enrichRoomCard(f.id)).filter(Boolean);
-    const top = cards[0];
-    if (cards.length === 1) {
-      const descPart = top.description ? ` (${top.description})` : '';
-      const statusPart = top.statusText ? ` Статус сейчас: ${top.statusText}.` : '';
-      const reply = `${tonePrefix}${top.name}${descPart} находится в Главном корпусе на ${top.floor} этаже.${statusPart}`;
-      return {
-        reply,
-        answer: reply,
-        rooms: cards,
-        roomIds: cards.map(r => r.id),
-        route: null,
-        entitySchedule: null,
-        openFreePanel: false,
-        matchedIntent: true,
-        modelUsed: 'local-campus-ai'
-      };
-    }
-    const reply = `${tonePrefix}Нашёл ${cards.length} подходящих мест в Главном корпусе. Выберите нужное, чтобы показать его на карте или построить маршрут:`;
-    return {
-      reply,
-      answer: reply,
-      rooms: cards,
-      roomIds: cards.map(r => r.id),
-      route: null,
-      entitySchedule: null,
-      openFreePanel: false,
-      matchedIntent: true,
-      modelUsed: 'local-campus-ai'
-    };
-  }
-
-  // 4. Поиск по названию учебной дисциплины
-  const subjectHit = searchSubjectInSchedule(query);
-  if (subjectHit) {
-    const rooms = subjectHit.roomIds.map(enrichRoomCard).filter(Boolean);
-    const reply = `${tonePrefix}${subjectHit.text}`;
-    return {
-      reply,
-      answer: reply,
-      rooms,
-      roomIds: rooms.map(r => r.id),
-      route: null,
-      entitySchedule: null,
-      openFreePanel: false,
-      matchedIntent: true,
-      modelUsed: 'local-campus-ai'
-    };
-  }
-
-  const reply = `${tonePrefix}Не удалось найти точное совпадение. Укажите номер аудитории («100», «302»), группу («546», «445»), фамилию преподавателя («Скворцов», «Нелюхин»), предмет («Вычислительная математика»), кафедру («помещения кафедры САПР ВС») или спросите «Какие аудитории сейчас свободны?».`;
-  return {
-    reply,
-    answer: reply,
-    rooms: [],
-    roomIds: [],
-    route: null,
-    entitySchedule: null,
-    openFreePanel: false,
-    matchedIntent: false,
-    modelUsed: 'local-campus-ai'
-  };
-}
-
-const AI_HARD_TIMEOUT_MS = 4500;
-const aiResponseCache = new Map();
-const AI_CACHE_MAX_SIZE = 100;
-const AI_CACHE_BUCKET_MS = 3 * 60 * 1000;
-
-let cachedGenAiClient = null;
-let cachedGenAiKey = '';
-let cachedGenAiType = null;
-
-async function getGenAiClient(apiKey) {
-  if (cachedGenAiClient && cachedGenAiKey === apiKey && cachedGenAiType) {
-    return { ai: cachedGenAiClient, Type: cachedGenAiType };
-  }
-  const { GoogleGenAI, Type } = await import('@google/genai');
-  cachedGenAiClient = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build'
-      }
-    }
-  });
-  cachedGenAiKey = apiKey;
-  cachedGenAiType = Type;
-  return { ai: cachedGenAiClient, Type: cachedGenAiType };
-}
-
-async function processAiAssistantQuery(query, currentFloor = 1, history = []) {
-  const localResult = localCampusAssistant(query, currentFloor, history);
-  if (localResult.matchedIntent) {
-    return localResult;
-  }
-
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey || !query) {
-    return localResult;
-  }
-
-  const { lastRoomIds, lastEntitySchedule, recentTurns } = extractHistoryContext(history);
-  const contextSig = `${lastEntitySchedule ? `${lastEntitySchedule.type}:${lastEntitySchedule.name}` : ''}|${lastRoomIds.slice(0, 2).join(',')}`;
-  const timeBucket = Math.floor(Date.now() / AI_CACHE_BUCKET_MS);
-  const cacheKey = `${query.toLowerCase().trim()}|f:${currentFloor}|ctx:${contextSig}|t:${timeBucket}`;
-
-  if (aiResponseCache.has(cacheKey)) {
-    return aiResponseCache.get(cacheKey);
-  }
-
-  try {
-    const { ai, Type } = await getGenAiClient(apiKey);
-    const tone = detectUserTone(query);
-    const toneRule = tone === 'rude'
-      ? 'Пользователь написал грубо или с наездом — ответь с остроумным сарказмом и чувством собственного достоинства (без мата), но дай точный ответ по делу.'
-      : 'Отвечай кратко, по делу и дружелюбно на русском языке.';
-
-    const relevantSearch = searchRoomsInMeta(roomsMeta, query, 8);
-    const specialIds = new Set(relevantSearch.map(r => r.id));
-    lastRoomIds.slice(0, 4).forEach(id => specialIds.add(id));
-
-    for (const [id, meta] of Object.entries(roomsMeta)) {
-      if (['buffet', 'entrance', 'medical', 'wardrobe', 'gym'].includes(meta.type)) {
-        specialIds.add(id);
-      } else if ((meta.name || '').toLowerCase().includes('деканат')) {
-        specialIds.add(id);
-      }
-    }
-
-    const catalogLines = [];
-    for (const id of specialIds) {
-      const meta = roomsMeta[id];
-      if (!meta) continue;
-      let statusInfo = '';
-      if (meta.classroom && cacheStatus.ready) {
-        const freeSt = computeFreeStatus(id);
-        if (freeSt) statusInfo = ` [СВОБОДНА ${freeSt.untilText}]`;
-        else {
-          const busySt = computeBusyStatus(id);
-          if (busySt) statusInfo = ` [ЗАНЯТА до ${busySt.untilText}: ${busySt.subject}]`;
-        }
-      }
-      const desc = meta.description ? ` (${meta.description.split('\n')[0]})` : '';
-      catalogLines.push(`${id}: ${meta.name}${desc}, эт.${meta.floor}, тип:${meta.type}${statusInfo}`);
-    }
-
-    const dialogContextText = recentTurns.length > 0
-      ? `Контекст текущего диалога:\n` + recentTurns.slice(-4).map(t => {
-          const roleLabel = t.role === 'user' ? 'Пользователь' : 'ИИ';
-          const extraRooms = t.roomIds.length ? ` [roomIds: ${t.roomIds.join(', ')}]` : '';
-          const extraEntity = t.entitySchedule ? ` [entity: ${t.entitySchedule.type}=${t.entitySchedule.name}]` : '';
-          return `${roleLabel}: ${t.text}${extraRooms}${extraEntity}`;
-        }).join('\n') + '\n\n'
-      : '';
-
-    const systemInstruction =
-      `Ты — "ИИ'шка", быстрый и точный ИИ-навигатор карты и расписания РГРТУ (Главный корпус).\n` +
-      `Этаж пользователя: ${currentFloor}. ${toneRule}\n` +
-      `Никогда не путай столовую/буфет с лабораториями кафедр.\n\n` +
-      dialogContextText +
-      `Каталог помещений:\n` +
-      catalogLines.join('\n');
-
-    const geminiPromise = ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: query,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            reply: {
-              type: Type.STRING,
-              description: 'Лаконичный и точный ответ пользователю на русском языке.'
-            },
-            matchedRoomIds: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-              description: 'Массив точных ID подходящих помещений из каталога (до 6 шт).'
-            },
-            routeFromId: {
-              type: Type.STRING,
-              description: 'ID начального помещения для маршрута или пустая строка.'
-            },
-            routeToId: {
-              type: Type.STRING,
-              description: 'ID конечного помещения для маршрута или пустая строка.'
-            },
-            openFreePanel: {
-              type: Type.BOOLEAN,
-              description: 'true, если пользователь спрашивает про свободные аудитории сейчас.'
-            }
-          },
-          required: ['reply', 'matchedRoomIds']
-        }
-      }
-    });
-
-    let timeoutHandle;
-    const timeoutPromise = new Promise((_, reject) => {
-      timeoutHandle = setTimeout(() => reject(new Error(`gemini timeout (> ${AI_HARD_TIMEOUT_MS}ms)`)), AI_HARD_TIMEOUT_MS);
-    });
-
-    const response = await Promise.race([geminiPromise, timeoutPromise]).finally(() => {
-      clearTimeout(timeoutHandle);
-    });
-
-    const parsed = JSON.parse((response.text || '{}').trim());
-    const validRoomIds = (parsed.matchedRoomIds || []).filter(id => !!roomsMeta[id]).slice(0, 6);
-    const rooms = validRoomIds.length > 0
-      ? validRoomIds.map(enrichRoomCard).filter(Boolean)
-      : localResult.rooms;
-
-    let route = null;
-    if (parsed.routeFromId && parsed.routeToId && roomsMeta[parsed.routeFromId] && roomsMeta[parsed.routeToId]) {
-      route = { fromRoomId: parsed.routeFromId, toRoomId: parsed.routeToId };
-    }
-
-    const finalReply = (parsed.reply || '').trim() || localResult.reply;
-    const resultPayload = {
-      reply: finalReply,
-      answer: finalReply,
-      rooms,
-      roomIds: rooms.map(r => r.id),
-      route,
-      entitySchedule: lastEntitySchedule || null,
-      openFreePanel: Boolean(parsed.openFreePanel),
-      modelUsed: 'gemini-2.5-flash'
-    };
-
-    if (aiResponseCache.size >= AI_CACHE_MAX_SIZE) {
-      const oldestKey = aiResponseCache.keys().next().value;
-      if (oldestKey) aiResponseCache.delete(oldestKey);
-    }
-    aiResponseCache.set(cacheKey, resultPayload);
-
-    return resultPayload;
-  } catch (e) {
-    return localResult;
-  }
+const aiOrchestrator = createAiOrchestrator({
+  rootDir: ROOT,
+  getRoomsMeta: () => roomsMeta,
+  getCampusGraph: () => campusGraph,
+  getScheduleCache: () => scheduleCache,
+  getCacheStatus: () => cacheStatus,
+  getScheduleIndex: () => scheduleIndex,
+  getMoscowClockNow,
+  getAcademicWeekParity,
+  computeFreeStatus,
+  computeBusyStatus,
+  findMatchingLecturers,
+  findMatchingGroups,
+  fetchCompleteEntitySchedule,
+  resolveLecturerMeta,
+  buildGroupCheatSheet,
+  userStore,
+  getRoomScheduleShortName,
+  getFormattedAvailableWeeks,
+  RGRTU_BELL_SLOTS
+});
+
+async function processAiAssistantQuery(payload) {
+  return aiOrchestrator.processAiQuery(payload);
 }
 
 // ============ HTTP-СЕРВЕР ============
@@ -2798,11 +1935,13 @@ const server = http.createServer(async (req, res) => {
         authCodes: authCodesList,
         authSessions: authSessionsList,
         botTemplates: userStore.getBotTemplatesCatalog(),
+        botConfig: userStore.getBotConfig(),
         moderation: modData,
         mapMarkers: modData.markers,
         roomReviews: modData.reviews,
         descriptionSuggestions: modData.descriptions,
         gpsConfig: userStore.getGpsConfig(),
+        knowledgeBase: userStore.getKnowledgeBase(),
         cloud: userStore.getCloudStatus(),
         bot: {
           configured: Boolean((process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '').trim()),
@@ -2833,10 +1972,24 @@ const server = http.createServer(async (req, res) => {
         const mode = String(body.mode || 'save').trim();
         const templateId = String(body.templateId || '').trim();
 
+        if (mode === 'save-config') {
+          const botConfig = userStore.saveBotConfig(body.botConfig || {});
+          await userStore.pushToCloud([]).catch(() => {});
+          sendJsonCompressed(req, res, 200, {
+            ok: true,
+            botConfig,
+            botTemplates: userStore.getBotTemplatesCatalog()
+          });
+          return;
+        }
+
         if (mode === 'save') {
           const updatedTpl = userStore.saveBotTemplate(templateId, body.text, {
             enabled: body.enabled,
-            buttons: body.buttons
+            buttons: body.buttons,
+            buttonMode: body.buttonMode,
+            buttonsPerRow: body.buttonsPerRow,
+            customVars: body.customVars
           });
           await userStore.pushToCloud([]).catch(() => {});
           sendJsonCompressed(req, res, 200, {
@@ -2887,18 +2040,36 @@ const server = http.createServer(async (req, res) => {
           const tplMeta = catalog.find(t => t.id === templateId);
           if (!tplMeta) throw new Error('Шаблон не найден');
 
-          const u = (body.userId && userStore.getUser(body.userId))
-            || (body.telegramId && userStore.getUserByTelegramId(body.telegramId))
+          const botCfg = userStore.getBotConfig();
+          const defaultRomanTgId = Number(botCfg && botCfg.testRecipientTgId) || 1252333122;
+          const requestedUserId = String(body.userId || '').trim();
+          const requestedTgId = Number(body.telegramId) || (requestedUserId === 'roman' || requestedUserId === 'tg_1252333122' || !requestedUserId ? defaultRomanTgId : 0);
+
+          const u = (requestedUserId && requestedUserId !== 'roman' && userStore.getUser(requestedUserId))
+            || (requestedTgId && userStore.getUserByTelegramId(requestedTgId))
+            || userStore.getUser('tg_1252333122')
             || Object.values(userStore.data.users || {}).find(x => x && x.telegramId)
             || null;
-          const tgId = Number(body.telegramId) || (u && u.telegramId) || null;
+          const tgId = Number(body.telegramId) || (u && Number(u.telegramId)) || defaultRomanTgId;
           if (!tgId) {
             throw new Error('Выберите получателя с Telegram ID во вкладке «Telegram-бот»');
           }
 
-          const sampleVars = {};
+          const baseWebApp = String((botCfg && botCfg.webappUrl) || 'https://radikmap.ai.studio/').replace(/\/?$/, '/');
+          const sampleVars = {
+            webappUrl: baseWebApp,
+            scheduleUrl: `${baseWebApp}?view=schedule`,
+            roomUrl: `${baseWebApp}?room=322`,
+            name: (u && u.firstName) || (tgId === 1252333122 ? 'Роман' : 'Студент'),
+            username: (u && u.username) || (tgId === 1252333122 ? 'r0mchik22' : ''),
+            role: u && u.role === 'lecturer' ? 'Преподаватель' : 'Студент',
+            target: (u && u.targetName) || '546М',
+            notifStatus: u && u.notificationsEnabled === false ? 'Выключены 🔕' : 'Включены ✅'
+          };
           for (const v of (tplMeta.variables || [])) {
-            sampleVars[v.key] = v.sample || '';
+            if (v && v.key && v.sample !== undefined) {
+              sampleVars[v.key] = v.sample;
+            }
           }
           if (u) {
             if (u.firstName) sampleVars.name = u.firstName;
@@ -2907,13 +2078,26 @@ const server = http.createServer(async (req, res) => {
             if (u.targetName) sampleVars.target = u.targetName;
             sampleVars.notifStatus = u.notificationsEnabled !== false ? 'Включены ✅' : 'Выключены 🔕';
           }
+          const customOverrides = (body.customVars && typeof body.customVars === 'object')
+            ? body.customVars
+            : (tplMeta.customVars && typeof tplMeta.customVars === 'object' ? tplMeta.customVars : {});
+          for (const [k, val] of Object.entries(customOverrides)) {
+            if (val !== undefined && val !== null && String(val).trim() !== '') {
+              sampleVars[k] = String(val);
+            }
+          }
 
           const rawToTest = typeof body.text === 'string' && body.text.trim() ? body.text : tplMeta.text;
           const buttonsToTest = Array.isArray(body.buttons) ? body.buttons : tplMeta.buttons;
-          const result = await sendAdminTelegramMessage(tgId, rawToTest, sampleVars, buttonsToTest);
+          const sendOptions = {
+            buttonMode: body.buttonMode || tplMeta.buttonMode || 'inline',
+            buttonsPerRow: Number(body.buttonsPerRow || tplMeta.buttonsPerRow) === 2 ? 2 : 1
+          };
+          const result = await sendAdminTelegramMessage(tgId, rawToTest, sampleVars, buttonsToTest, sendOptions);
           sendJsonCompressed(req, res, result.ok ? 200 : 400, {
             ...result,
-            telegramId: tgId
+            telegramId: tgId,
+            recipientName: (u && u.firstName) || (tgId === 1252333122 ? 'Роман' : `ID ${tgId}`)
           });
           return;
         }
@@ -3365,6 +2549,8 @@ const server = http.createServer(async (req, res) => {
         fs.writeFileSync(roomsPath, JSON.stringify(roomsMeta, null, 2), 'utf8');
         rebuildClassroomMap();
         rebuildScheduleIndex();
+        loadCampusGraphFromDisk();
+        aiOrchestrator.invalidateGraphCaches();
 
         sendJsonCompressed(req, res, 200, {
           ok: true,
@@ -3500,6 +2686,30 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (url.pathname === '/api/admin/knowledge-base' && req.method === 'POST') {
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const mode = String(body.mode || 'save').trim();
+        let kb;
+        if (mode === 'reset-guide') {
+          kb = userStore.resetSiteGuide();
+        } else if (mode === 'save') {
+          kb = userStore.saveKnowledgeBase({
+            siteGuide: body.siteGuide,
+            customFacts: body.customFacts
+          });
+        } else {
+          throw new Error('Неизвестное действие с базой знаний');
+        }
+        aiOrchestrator.invalidateGraphCaches();
+        await userStore.pushToCloud([]).catch(() => {});
+        sendJsonCompressed(req, res, 200, { ok: true, knowledgeBase: kb });
+      } catch (e) {
+        sendJsonCompressed(req, res, 400, { ok: false, error: e.message });
+      }
+      return;
+    }
+
     sendJsonCompressed(req, res, 404, { ok: false, error: 'Admin endpoint not found' });
     return;
   }
@@ -3528,6 +2738,8 @@ const server = http.createServer(async (req, res) => {
         }
       }
       fs.writeFileSync(GRAPH_FILE, JSON.stringify(parsed, null, 2));
+      loadCampusGraphFromDisk();
+      aiOrchestrator.invalidateGraphCaches();
       console.log(`[graph] сохранён: ${nodeCount} узлов, ${parsed.edges.length} рёбер`);
       sendJsonCompressed(req, res, 200, { ok: true, nodes: nodeCount, edges: parsed.edges.length });
     } catch (e) {
@@ -3991,14 +3203,32 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/knowledge-base' && req.method === 'GET') {
+    await userStore.init().catch(() => {});
+    const kb = userStore.getKnowledgeBase();
+    sendJsonCompressed(req, res, 200, {
+      ok: true,
+      siteGuide: kb.siteGuide,
+      customFacts: kb.customFacts,
+      updatedAt: kb.updatedAt
+    }, 'public, max-age=30');
+    return;
+  }
+
   if (url.pathname === '/api/ai-assistant' && req.method === 'POST') {
     try {
+      await userStore.init().catch(() => {});
       const rawBody = await readBody(req);
       const parsedBody = JSON.parse(rawBody || '{}');
-      const query = String(parsedBody.query || parsedBody.message || '').trim();
-      const currentFloor = Number(parsedBody.currentFloor) || 1;
-      const history = Array.isArray(parsedBody.history) ? parsedBody.history : [];
-      const result = await processAiAssistantQuery(query, currentFloor, history);
+      const result = await processAiAssistantQuery({
+        query: String(parsedBody.query || parsedBody.message || '').trim(),
+        currentBuilding: String(parsedBody.currentBuilding || 'C').trim() || 'C',
+        currentFloor: Number.isFinite(Number(parsedBody.currentFloor)) ? Number(parsedBody.currentFloor) : 1,
+        userId: String(parsedBody.userId || '').trim(),
+        clientProfile: (parsedBody.clientProfile && typeof parsedBody.clientProfile === 'object') ? parsedBody.clientProfile : {},
+        gps: (parsedBody.gps && typeof parsedBody.gps === 'object') ? parsedBody.gps : {},
+        history: Array.isArray(parsedBody.history) ? parsedBody.history : []
+      });
       sendJsonCompressed(req, res, 200, result);
     } catch (e) {
       console.error('[ai-assistant]', e.message);
@@ -4604,54 +3834,33 @@ const server = http.createServer(async (req, res) => {
     const nextDayNotifications = [];
 
     for (const u of candidates) {
-      const entityType = u.role === 'lecturer' ? 'lecturer' : 'group';
-      const targetName = String(u.targetName || '').trim();
-      if (!targetName) continue;
+      const resolved = resolveNotificationEntityForUser(u);
+      if (!resolved) continue;
+      const { entityType, entityObj } = resolved;
 
-      let entityObj = null;
-      if (entityType === 'lecturer') {
-        entityObj = scheduleIndex.lecturers.get(targetName) || (findMatchingLecturers(targetName)[0] || null);
-        if (!entityObj) {
-          const metaInfo = resolveLecturerMeta(targetName);
-          if (metaInfo && metaInfo.raspId) {
-            entityObj = {
-              name: targetName,
-              shortName: targetName,
-              fullName: metaInfo.fullName || targetName,
-              regalia: metaInfo.regalia || '',
-              department: metaInfo.department || '',
-              rooms: new Set(),
-              lessons: []
-            };
-          }
+      // Приоритетно берём локально кэшированную неделю с нужным todayISO, чтобы утренние пары никогда не ждали внешнего запроса
+      const cachedToday = findAnyCachedDaysForEntity(entityType, entityObj.name, todayISO);
+      let daysForToday = (cachedToday && Array.isArray(cachedToday.days) && cachedToday.days.length > 0)
+        ? cachedToday.days
+        : null;
+
+      if (daysForToday) {
+        if (Date.now() - (cachedToday.fetchedAt || 0) >= ENTITY_CACHE_TTL_MS) {
+          fetchCompleteEntitySchedule(entityType, entityObj, todayISO).catch(() => {});
         }
       } else {
-        entityObj = scheduleIndex.groups.get(targetName.toUpperCase()) || scheduleIndex.groups.get(targetName) || null;
-        if (!entityObj) {
-          for (const [k, v] of scheduleIndex.groups.entries()) {
-            if (k.toLowerCase() === targetName.toLowerCase()) { entityObj = v; break; }
-          }
-        }
-        if (!entityObj && resolveGroupRaspId(targetName)) {
-          const norm = targetName.toUpperCase().replace(/Ё/g, 'Е');
-          entityObj = {
-            name: norm,
-            facultyCode: resolveGroupFacultyCode(norm),
-            faculty: resolveGroupFaculty(norm),
-            rooms: new Set(),
-            lessons: []
-          };
+        const sched = await fetchCompleteEntitySchedule(entityType, entityObj).catch(() => null);
+        if (sched && Array.isArray(sched.days)) {
+          daysForToday = sched.days;
         }
       }
-      if (!entityObj) continue;
 
-      const sched = await fetchCompleteEntitySchedule(entityType, entityObj);
-      if (!sched || !Array.isArray(sched.days)) continue;
+      if (!Array.isArray(daysForToday) || daysForToday.length === 0) continue;
 
       if (lessonReminderEnabled) {
         const upcomingItems = findUpcomingLessonRemindersForUser({
           user: u,
-          days: sched.days,
+          days: daysForToday,
           todayISO,
           todayDayName,
           nowMin
@@ -4674,7 +3883,11 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (nextDayReminderEnabled && isEveningWindow && tomorrowISO && tomorrowDayName !== 'Воскресенье') {
-        let tomorrowDaysSource = sched.days;
+        const cachedTomorrow = findAnyCachedDaysForEntity(entityType, entityObj.name, tomorrowISO);
+        let tomorrowDaysSource = (cachedTomorrow && Array.isArray(cachedTomorrow.days) && cachedTomorrow.days.length > 0)
+          ? cachedTomorrow.days
+          : daysForToday;
+
         if (!tomorrowDaysSource.some(d => d && d.date === tomorrowISO) && tomorrowMondayISO) {
           const nextWeekSched = await fetchCompleteEntitySchedule(entityType, entityObj, tomorrowMondayISO).catch(() => null);
           if (nextWeekSched && Array.isArray(nextWeekSched.days) && nextWeekSched.days.length > 0) {
@@ -4844,25 +4057,21 @@ if (CAMPUS_CHAT_ENABLED) {
 }
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log('');
-  console.log('  ✅  Сервер запущен');
-  console.log('  🌐  http://localhost:' + PORT);
-  console.log('  🛠  Редактор графа: http://localhost:' + PORT + '/editor.html');
-  console.log('  🛑  Остановить: Ctrl + C');
-  console.log('');
+  console.log(`[server] RadikMap запущен на порту ${PORT}`);
 
   setTimeout(() => {
     loadEntityCacheFromDisk();
     loadCacheFromDisk();
     if (cacheStatus.ready && cacheStatus.lastUpdate && Date.now() - cacheStatus.lastUpdate < REFRESH_INTERVAL_MS) {
-      console.log(`[cache] Кэш актуален`);
       seedEntityCacheFromRoomCache();
-      setTimeout(() => warmUpAllUniversitySchedules().catch(err => console.warn('[warm-up-all]', err.message)), 4000);
+      setTimeout(() => warmUpSubscribedUsersSchedules().catch(() => {}), 1500);
+      setTimeout(() => warmUpAllUniversitySchedules().catch(() => {}), 4500);
     } else {
-      console.log('[cache] Запускаю отложенный прогрев…');
+      setTimeout(() => warmUpSubscribedUsersSchedules().catch(() => {}), 1500);
       setTimeout(() => warmUpCache(), 5000);
     }
-    setInterval(() => { console.log('[cache] Плановое обновление…'); warmUpCache(); }, REFRESH_INTERVAL_MS);
+    setInterval(() => { warmUpCache(); }, REFRESH_INTERVAL_MS);
+    setInterval(() => { warmUpSubscribedUsersSchedules().catch(() => {}); }, 20 * 60 * 1000);
 
     userStore.init().catch(e => {
       console.warn('[users/db] Ошибка инициализации облачной базы:', e.message);
@@ -4872,7 +4081,7 @@ server.listen(PORT, '0.0.0.0', () => {
       const { startBot } = require('./bot.js');
       startBot();
     } catch (e) {
-      console.error('[bot] Не удалось инициализировать бота:', e.message);
+      console.error('[bot] Ошибка инициализации:', e.message);
     }
   }, 100);
 });
