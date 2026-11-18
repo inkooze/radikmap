@@ -128,6 +128,45 @@ const QUICK_TAGS = [
   { label: '⚕️ Медпункт',         query: 'медпункт' }
 ];
 
+const AI_QUICK_PROMPT_GROUPS = [
+  {
+    title: 'Пары и время',
+    items: [
+      'Какие пары у меня сегодня?',
+      'Сколько времени до конца пары?',
+      'Успею ли я поесть до следующей пары?',
+      'Расписание звонков'
+    ]
+  },
+  {
+    title: 'Аудитории и корпус',
+    items: [
+      'Какие аудитории сейчас свободны?',
+      'Где аудитории с розетками и Wi-Fi?',
+      'Выдели деканаты на карте',
+      'Выдели кафедры на карте'
+    ]
+  },
+  {
+    title: 'Еда и сервисы рядом',
+    items: [
+      'Где ближайшая столовая?',
+      'Туалеты на этом этаже',
+      'Где находится гардероб?',
+      'Где медпункт?'
+    ]
+  },
+  {
+    title: 'Преподаватели и справка',
+    items: [
+      'Где сейчас Скворцов?',
+      'Расписание группы 445 на этой неделе',
+      'Как пользоваться сайтом?',
+      'Как работает 2.5D маршрут?'
+    ]
+  }
+];
+
 const AI_QUICK_PROMPTS = [
   'Какие аудитории сейчас свободны?',
   'Успею ли я поесть до следующей пары?',
@@ -135,8 +174,9 @@ const AI_QUICK_PROMPTS = [
   'Расписание группы 445 на этой неделе',
   'Где аудитории с розетками и Wi-Fi?',
   'Туалеты на этом этаже',
-  'Как пользоваться сайтом?'
-];
+  'Как пользоваться сайтом?',
+  ...AI_QUICK_PROMPT_GROUPS.flatMap(g => g.items)
+].filter((item, idx, arr) => arr.indexOf(item) === idx);
 
 // ================ TELEGRAM ================
 
@@ -298,6 +338,7 @@ let aiLoading = false;
 let aiFreeFloorFilter = 'all'; // 'all' | 0 | 1 | 2 | 3 | 4
 let aiPendingScrollToBottom = false;
 let aiPromptsMenuOpen = false;
+let aiPromptsSettleTimer = null;
 let aiHighlightState = {
   freeModeFromAi: false,
   categoryRoomIds: [],
@@ -2601,6 +2642,105 @@ function closeAiPanel() {
   }
 }
 
+const AI_PAPER_PLANE_SVG = '<svg class="ai-plane-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.2 3.4 10.6 14"/><path d="M21.2 3.4 14.3 20.6a.65.65 0 0 1-1.2.04l-2.9-6.6-6.6-2.9a.65.65 0 0 1 .04-1.2L21.2 3.4Z"/></svg>';
+
+function buildAiQuickPromptsGroupsHtml() {
+  return AI_QUICK_PROMPT_GROUPS.map((group) => {
+    const itemsHtml = group.items.map((p) =>
+      `<button type="button" class="ai-prompt-menu-item" data-prompt="${escapeHtml(p)}" role="menuitem">`
+      + `<span class="ai-prompt-item-text">${escapeHtml(p)}</span>`
+      + `<span class="ai-prompt-item-arrow" aria-hidden="true">${AI_PAPER_PLANE_SVG}</span>`
+      + `</button>`
+    ).join('');
+    return `
+      <section class="ai-prompts-group" aria-label="${escapeHtml(group.title)}">
+        <div class="ai-prompts-group-title">${escapeHtml(group.title)}</div>
+        <div class="ai-prompts-group-list">${itemsHtml}</div>
+      </section>
+    `;
+  }).join('');
+}
+
+function syncAiPromptsScrollHints() {
+  const sheet = document.getElementById('ai-prompts-sheet');
+  const scrollEl = document.getElementById('ai-prompts-scroll');
+  if (!sheet || !scrollEl) return;
+  const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+  sheet.classList.toggle('is-scrolled-top', scrollEl.scrollTop > 4);
+  sheet.classList.toggle('has-scroll-more', maxScroll > 6 && (maxScroll - scrollEl.scrollTop) > 6);
+}
+
+function setAiPromptsMenuOpen(nextOpen, { instant = false } = {}) {
+  const open = Boolean(nextOpen);
+  aiPromptsMenuOpen = open;
+
+  if (aiPromptsSettleTimer) {
+    clearTimeout(aiPromptsSettleTimer);
+    aiPromptsSettleTimer = null;
+  }
+
+  const stage = document.getElementById('ai-chat-stage');
+  const curtain = document.getElementById('ai-prompts-curtain');
+  const btn = document.getElementById('ai-prompts-btn');
+  const scrollEl = document.getElementById('ai-prompts-scroll');
+
+  if (!curtain) return;
+
+  if (btn) {
+    btn.classList.toggle('active', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.setAttribute('title', open ? 'Свернуть быстрые вопросы' : 'Быстрые вопросы');
+  }
+  if (stage) {
+    stage.classList.toggle('prompts-open', open);
+  }
+  curtain.setAttribute('aria-hidden', open ? 'false' : 'true');
+
+  const prefersReduced = typeof window !== 'undefined'
+    && window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (open) {
+    curtain.classList.remove('is-settled');
+    if (scrollEl) scrollEl.scrollTop = 0;
+    syncAiPromptsScrollHints();
+
+    const finishOpen = () => {
+      if (!aiPromptsMenuOpen) return;
+      curtain.classList.add('is-settled');
+      syncAiPromptsScrollHints();
+    };
+
+    if (instant || prefersReduced) {
+      curtain.classList.add('open');
+      finishOpen();
+      return;
+    }
+
+    // Гарантируем, что браузер зафиксирует стартовую позицию перед запуском анимации
+    void curtain.offsetHeight;
+    curtain.classList.add('open');
+
+    const onEnd = (ev) => {
+      if (ev.target !== curtain || ev.propertyName !== 'transform') return;
+      curtain.removeEventListener('transitionend', onEnd);
+      if (aiPromptsSettleTimer) {
+        clearTimeout(aiPromptsSettleTimer);
+        aiPromptsSettleTimer = null;
+      }
+      finishOpen();
+    };
+    curtain.addEventListener('transitionend', onEnd);
+    aiPromptsSettleTimer = setTimeout(() => {
+      curtain.removeEventListener('transitionend', onEnd);
+      aiPromptsSettleTimer = null;
+      finishOpen();
+    }, 360);
+  } else {
+    curtain.classList.remove('is-settled', 'open');
+  }
+}
+
 function renderAiPanel() {
   const panel = document.getElementById('panel');
   if (!panel) return;
@@ -2608,46 +2748,6 @@ function renderAiPanel() {
   const prevScrollEl = document.getElementById('ai-chat-scroll');
   const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
   const prevTableScrolls = [...panel.querySelectorAll('.ai-card-schedule .weekly-table-wrap')].map(el => el.scrollLeft);
-
-  const promptsListHtml = AI_QUICK_PROMPTS.map(p =>
-    `<button type="button" class="ai-prompt-menu-item" data-prompt="${escapeHtml(p)}"><i class="mdi mdi-subdirectory-arrow-right"></i><span>${escapeHtml(p)}</span></button>`
-  ).join('');
-
-  const popoverHtml = aiPromptsMenuOpen
-    ? `
-      <div class="ai-prompts-popover" id="ai-prompts-popover" role="menu" aria-label="Быстрые вопросы">
-        <div class="ai-prompts-popover-title">Быстрые вопросы</div>
-        <div class="ai-prompts-popover-list">${promptsListHtml}</div>
-      </div>
-    `
-    : '';
-
-  const headerHtml = `
-    ${getMobileDragBarHtml()}
-    <div class="ai-panel-header">
-      <div class="panel-header">
-        <div class="ai-header-title-group">
-          <h2 class="ai-title-heading">
-            <i class="mdi mdi-creation ai-title-sparkle" aria-hidden="true"></i>
-            <span>ИИ'шка</span>
-          </h2>
-        </div>
-        <div class="ai-header-actions">
-          <button type="button" class="ai-guide-btn" id="ai-open-guide-btn" title="Инструкция по сайту RadikMap" aria-label="Инструкция по сайту">
-            <i class="mdi mdi-book-open-page-variant-outline"></i>
-          </button>
-          <button type="button" class="close" id="ai-close" aria-label="Закрыть чат" title="Закрыть чат">✕</button>
-        </div>
-      </div>
-    </div>
-    <div class="ai-sub-header-bar">
-      <button type="button" class="ai-prompts-tongue ${aiPromptsMenuOpen ? 'active' : ''}" id="ai-prompts-btn" title="Быстрые вопросы" aria-label="Быстрые вопросы" aria-expanded="${aiPromptsMenuOpen ? 'true' : 'false'}">
-        <span>Быстрые вопросы</span>
-        <i class="mdi mdi-chevron-down ai-tongue-caret"></i>
-      </button>
-      ${popoverHtml}
-    </div>
-  `;
 
   let feedHtml = '';
   if (aiMessages.length === 0 && !aiLoading) {
@@ -2732,73 +2832,133 @@ function renderAiPanel() {
     feedHtml = `<div class="ai-feed" id="ai-feed">${messagesInner}${loadingHtml}</div>`;
   }
 
-  const dockHtml = `
-    <div class="ai-chat-dock">
-      <form class="ai-composer-form" id="ai-panel-form">
-        <div class="ai-input-wrap">
-          <input type="text" class="ai-input" id="ai-panel-input" placeholder="Спросите про пары, аудиторию или еду…" autocomplete="off" ${aiLoading ? 'disabled' : ''}>
-          <button type="button" class="input-clear-btn hidden" id="ai-input-clear" title="Очистить" aria-label="Очистить">
-            <i class="mdi mdi-close"></i>
+  const existingStage = document.getElementById('ai-chat-stage');
+  const existingCurtain = document.getElementById('ai-prompts-curtain');
+  const existingScroll = document.getElementById('ai-chat-scroll');
+  const hasScaffold = Boolean(existingStage && existingCurtain && existingScroll && panel.querySelector('#ai-panel-form'));
+
+  if (!hasScaffold) {
+    const promptsGroupsHtml = buildAiQuickPromptsGroupsHtml();
+    const headerHtml = `
+      ${getMobileDragBarHtml()}
+      <div class="ai-panel-header">
+        <div class="panel-header">
+          <div class="ai-header-title-group">
+            <h2 class="ai-title-heading">
+              <i class="mdi mdi-creation ai-title-sparkle" aria-hidden="true"></i>
+              <span>ИИ'шка</span>
+            </h2>
+          </div>
+          <div class="ai-header-actions">
+            <button type="button" class="ai-guide-btn" id="ai-open-guide-btn" title="Инструкция по сайту RadikMap" aria-label="Инструкция по сайту">
+              <i class="mdi mdi-book-open-page-variant-outline"></i>
+            </button>
+            <button type="button" class="close" id="ai-close" aria-label="Закрыть чат" title="Закрыть чат">✕</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const curtainHtml = `
+      <div class="ai-prompts-curtain ${aiPromptsMenuOpen ? 'open is-settled' : ''}" id="ai-prompts-curtain" aria-hidden="${aiPromptsMenuOpen ? 'false' : 'true'}">
+        <div class="ai-prompts-sheet" id="ai-prompts-sheet" role="menu" aria-label="Быстрые вопросы">
+          <div class="ai-prompts-scroll" id="ai-prompts-scroll">${promptsGroupsHtml}</div>
+        </div>
+        <div class="ai-prompts-tongue-dock">
+          <button type="button" class="ai-prompts-tongue ${aiPromptsMenuOpen ? 'active' : ''}" id="ai-prompts-btn" title="${aiPromptsMenuOpen ? 'Свернуть быстрые вопросы' : 'Быстрые вопросы'}" aria-label="Быстрые вопросы" aria-expanded="${aiPromptsMenuOpen ? 'true' : 'false'}">
+            <span>Быстрые вопросы</span>
+            <i class="mdi mdi-chevron-down ai-tongue-caret"></i>
           </button>
         </div>
-        <button type="submit" class="ai-send-btn" id="ai-panel-send" ${aiLoading ? 'disabled' : ''} title="Отправить сообщение">
-          <i class="mdi mdi-send"></i>
-        </button>
-      </form>
-    </div>
-  `;
+      </div>
+    `;
 
-  panel.innerHTML = `${headerHtml}<div class="ai-chat-scroll" id="ai-chat-scroll">${feedHtml}</div>${dockHtml}`;
+    const dockHtml = `
+      <div class="ai-chat-dock">
+        <form class="ai-composer-form" id="ai-panel-form">
+          <div class="ai-input-wrap">
+            <input type="text" class="ai-input" id="ai-panel-input" placeholder="Спросите про пары, аудиторию или еду…" autocomplete="off" ${aiLoading ? 'disabled' : ''}>
+            <button type="button" class="input-clear-btn hidden" id="ai-input-clear" title="Очистить" aria-label="Очистить">
+              <i class="mdi mdi-close"></i>
+            </button>
+          </div>
+          <button type="submit" class="ai-send-btn" id="ai-panel-send" ${aiLoading ? 'disabled' : ''} title="Отправить сообщение">
+            ${AI_PAPER_PLANE_SVG}
+          </button>
+        </form>
+      </div>
+    `;
 
-  document.getElementById('ai-close')?.addEventListener('click', () => {
-    aiPromptsMenuOpen = false;
-    closeAiPanel();
-  });
-  document.getElementById('ai-open-guide-btn')?.addEventListener('click', () => {
-    aiPromptsMenuOpen = false;
-    openSiteGuideModal();
-  });
+    panel.innerHTML = `${headerHtml}<div class="ai-chat-stage ${aiPromptsMenuOpen ? 'prompts-open' : ''}" id="ai-chat-stage"><div class="ai-chat-scroll" id="ai-chat-scroll">${feedHtml}</div>${curtainHtml}</div>${dockHtml}`;
 
-  const togglePromptsMenu = (e) => {
-    e.stopPropagation();
-    aiPromptsMenuOpen = !aiPromptsMenuOpen;
-    renderAiPanel();
-  };
-  document.getElementById('ai-prompts-btn')?.addEventListener('click', togglePromptsMenu);
+    document.getElementById('ai-close')?.addEventListener('click', () => {
+      setAiPromptsMenuOpen(false, { instant: true });
+      closeAiPanel();
+    });
+    document.getElementById('ai-open-guide-btn')?.addEventListener('click', () => {
+      setAiPromptsMenuOpen(false);
+      openSiteGuideModal();
+    });
 
-  const form = document.getElementById('ai-panel-form');
-  const input = document.getElementById('ai-panel-input');
-  const aiClearBtn = document.getElementById('ai-input-clear');
-  const aiPanelSendBtn = document.getElementById('ai-panel-send');
-  if (form && input) {
-    const syncAiClear = () => {
-      if (aiClearBtn) aiClearBtn.classList.toggle('hidden', !input.value);
-      if (aiPanelSendBtn) aiPanelSendBtn.classList.toggle('has-text', input.value.trim().length > 0);
-    };
-    syncAiClear();
-    input.addEventListener('input', syncAiClear);
-    if (aiClearBtn) {
-      aiClearBtn.addEventListener('click', () => {
+    document.getElementById('ai-prompts-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setAiPromptsMenuOpen(!aiPromptsMenuOpen);
+    });
+
+    document.getElementById('ai-prompts-scroll')?.addEventListener('scroll', syncAiPromptsScrollHints, { passive: true });
+
+    panel.querySelectorAll('.ai-prompt-menu-item').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (aiLoading) return;
+        setAiPromptsMenuOpen(false);
+        submitAiQuery(btn.dataset.prompt);
+      });
+    });
+
+    const form = document.getElementById('ai-panel-form');
+    const input = document.getElementById('ai-panel-input');
+    const aiClearBtn = document.getElementById('ai-input-clear');
+    const aiPanelSendBtn = document.getElementById('ai-panel-send');
+    if (form && input) {
+      const syncAiClear = () => {
+        if (aiClearBtn) aiClearBtn.classList.toggle('hidden', !input.value);
+        if (aiPanelSendBtn) aiPanelSendBtn.classList.toggle('has-text', input.value.trim().length > 0);
+      };
+      syncAiClear();
+      input.addEventListener('input', syncAiClear);
+      if (aiClearBtn) {
+        aiClearBtn.addEventListener('click', () => {
+          input.value = '';
+          syncAiClear();
+          input.focus();
+        });
+      }
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const q = input.value.trim();
+        if (!q || aiLoading) return;
         input.value = '';
         syncAiClear();
-        input.focus();
+        submitAiQuery(q);
       });
     }
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const q = input.value.trim();
-      if (!q || aiLoading) return;
-      input.value = '';
-      syncAiClear();
-      submitAiQuery(q);
-    });
+  } else {
+    existingScroll.innerHTML = feedHtml;
+    const input = document.getElementById('ai-panel-input');
+    const aiPanelSendBtn = document.getElementById('ai-panel-send');
+    if (input) input.disabled = aiLoading;
+    if (aiPanelSendBtn) aiPanelSendBtn.disabled = aiLoading;
   }
 
-  panel.querySelectorAll('.ai-prompt-menu-item, .ai-followup-btn, .ai-starter-btn').forEach(btn => {
+  const scrollContainer = document.getElementById('ai-chat-scroll');
+  const feedScope = scrollContainer || panel;
+
+  feedScope.querySelectorAll('.ai-followup-btn, .ai-starter-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (aiLoading) return;
-      aiPromptsMenuOpen = false;
+      setAiPromptsMenuOpen(false);
       submitAiQuery(btn.dataset.prompt);
     });
   });
@@ -2822,10 +2982,10 @@ function renderAiPanel() {
     return [];
   };
 
-  panel.querySelectorAll('[data-toggle-msg-highlight]').forEach(btn => {
+  feedScope.querySelectorAll('[data-toggle-msg-highlight]').forEach(btn => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      aiPromptsMenuOpen = false;
+      setAiPromptsMenuOpen(false);
       const idx = Number(btn.getAttribute('data-toggle-msg-highlight'));
       if (!Number.isInteger(idx) || idx < 0) return;
       const msg = aiMessages[idx];
@@ -2852,11 +3012,11 @@ function renderAiPanel() {
     });
   });
 
-  panel.querySelectorAll('[data-toggle-msg-3d]').forEach(btn => {
+  feedScope.querySelectorAll('[data-toggle-msg-3d]').forEach(btn => {
     btn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      aiPromptsMenuOpen = false;
+      setAiPromptsMenuOpen(false);
       const idx = Number(btn.getAttribute('data-toggle-msg-3d'));
       if (!Number.isInteger(idx) || idx < 0) return;
       const msg = aiMessages[idx];
@@ -2900,7 +3060,7 @@ function renderAiPanel() {
     });
   });
 
-  panel.querySelectorAll('[data-free-floor]').forEach(btn => {
+  feedScope.querySelectorAll('[data-free-floor]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const f = btn.dataset.freeFloor;
@@ -2912,7 +3072,7 @@ function renderAiPanel() {
     });
   });
 
-  panel.querySelectorAll('[data-free-room-id]').forEach(el => {
+  feedScope.querySelectorAll('[data-free-room-id]').forEach(el => {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       const roomId = el.dataset.freeRoomId;
@@ -2923,7 +3083,7 @@ function renderAiPanel() {
     });
   });
 
-  panel.querySelectorAll('.ai-room-btn, .ai-sched-room-btn, .ai-card-schedule .wt-room-link').forEach(btn => {
+  feedScope.querySelectorAll('.ai-room-btn, .ai-sched-room-btn, .ai-card-schedule .wt-room-link').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const roomId = btn.dataset.roomId;
@@ -2939,7 +3099,7 @@ function renderAiPanel() {
   });
 
   // Make inline group/lecturer links inside AI schedule table navigate cleanly without overlap
-  panel.querySelectorAll('.ai-card-schedule .entity-inline-link').forEach(el => {
+  feedScope.querySelectorAll('.ai-card-schedule .entity-inline-link').forEach(el => {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       const type = el.dataset.entityType;
@@ -2951,7 +3111,7 @@ function renderAiPanel() {
     });
   });
 
-  panel.querySelectorAll('.ai-room-row').forEach(card => {
+  feedScope.querySelectorAll('.ai-room-row').forEach(card => {
     card.addEventListener('click', (e) => {
       if (e.target.closest('.ai-room-btn')) return;
       const roomId = card.dataset.roomId;
@@ -2962,7 +3122,7 @@ function renderAiPanel() {
     });
   });
 
-  panel.querySelectorAll('[data-ai-action]').forEach(btn => {
+  feedScope.querySelectorAll('[data-ai-action]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const act = btn.dataset.aiAction;
@@ -2994,7 +3154,6 @@ function renderAiPanel() {
     });
   });
 
-  const scrollContainer = document.getElementById('ai-chat-scroll');
   if (scrollContainer) {
     if (aiPendingScrollToBottom) {
       scrollContainer.scrollTop = scrollContainer.scrollHeight;
@@ -3011,6 +3170,7 @@ function renderAiPanel() {
     }
   }
 
+  syncAiPromptsScrollHints();
   syncModeUI();
 }
 
@@ -3142,7 +3302,7 @@ async function applyAiMapAction(data) {
 }
 
 async function submitAiQuery(query) {
-  aiPromptsMenuOpen = false;
+  setAiPromptsMenuOpen(false);
   const searchInput = document.getElementById('search-input');
   if (searchInput) {
     searchInput.value = '';
@@ -3601,8 +3761,6 @@ function setupUserProfileAndTheme() {
   const suggestions = document.getElementById('user-target-suggestions');
   const openSchedBtn = document.getElementById('user-open-schedule-btn');
   const botLink = document.getElementById('user-tg-deeplink');
-  const codeInput = document.getElementById('user-tg-code-input');
-  const codeSubmit = document.getElementById('user-tg-code-submit');
   const feedbackEl = document.getElementById('user-tg-feedback');
   const notifyCheck = document.getElementById('user-notif-checkbox');
   const logoutBtn = document.getElementById('user-logout-btn');
@@ -3956,50 +4114,6 @@ function setupUserProfileAndTheme() {
       applyNetworkMode(nextMode, { notify: true });
     });
   });
-
-  if (codeSubmit && codeInput) {
-    codeSubmit.addEventListener('click', async () => {
-      const raw = codeInput.value.trim();
-      if (!raw) return;
-      const isCode = /^\d{6}$/.test(raw);
-      try {
-        const res = await fetch('/api/user/auth-telegram', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: isCode ? 'code' : 'quick',
-            code: isCode ? raw : undefined,
-            identifier: !isCode ? raw : undefined,
-            role: userProfile.role,
-            targetName: userProfile.targetName,
-            theme: userProfile.theme
-          })
-        });
-        const data = await res.json();
-        const srvUser = data.user || data.profile;
-        if (!res.ok || !data.ok || !srvUser) {
-          if (feedbackEl) {
-            feedbackEl.textContent = data.error || 'Не удалось привязать Telegram';
-            feedbackEl.classList.add('error');
-            feedbackEl.classList.remove('hidden');
-          }
-          showToast(data.error || 'Не удалось привязать Telegram');
-          return;
-        }
-        currentUserId = srvUser.id;
-        try { localStorage.setItem('rsreu_user_id', currentUserId); } catch (e) {}
-        mergeServerUserIntoProfile(srvUser);
-        userProfile.telegramLinked = true;
-        codeInput.value = '';
-        if (feedbackEl) feedbackEl.classList.add('hidden');
-        updateUserMenuUI();
-        renderLocalMarkers();
-        showToast('Telegram успешно подключён!');
-      } catch (e) {
-        showToast('Ошибка соединения с сервером');
-      }
-    });
-  }
 
   if (notifyCheck) {
     notifyCheck.addEventListener('change', () => {
@@ -11071,8 +11185,7 @@ function setupHotkeys() {
         return;
       }
       if (aiPromptsMenuOpen) {
-        aiPromptsMenuOpen = false;
-        if (panelMode === 'ai') renderAiPanel();
+        setAiPromptsMenuOpen(false);
         return;
       }
       if (document.getElementById('panel').classList.contains('open')) {
@@ -13588,9 +13701,8 @@ function setupCampusChat() {
       if (dd) dd.classList.add('hidden');
       if (tr) tr.classList.remove('open');
     }
-    if (aiPromptsMenuOpen && !e.target.closest('#ai-prompts-popover, #ai-prompts-btn, #ai-prompts-header-btn')) {
-      aiPromptsMenuOpen = false;
-      if (panelMode === 'ai') renderAiPanel();
+    if (aiPromptsMenuOpen && !e.target.closest('#ai-prompts-curtain, #ai-prompts-btn')) {
+      setAiPromptsMenuOpen(false);
     }
   });
 

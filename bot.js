@@ -261,14 +261,68 @@ function paceTelegramSend(priority = 'interactive') {
   });
 }
 
+let internalApi = null;
+function setBotInternalApi(api) {
+  internalApi = api && typeof api === 'object' ? api : null;
+}
+
+const TELEGRAM_API_TIMEOUT_MS = 9000;
+
+async function withPromiseTimeout(promiseFactory, timeoutMs = TELEGRAM_API_TIMEOUT_MS, label = 'telegram api') {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
+  try {
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        if (controller) {
+          try { controller.abort(); } catch (e) {}
+        }
+        const err = new Error(`${label} timeout after ${timeoutMs}ms`);
+        err.code = 'ETIMEDOUT';
+        reject(err);
+      }, timeoutMs);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+    });
+    return await Promise.race([
+      Promise.resolve().then(() => promiseFactory(controller ? controller.signal : undefined)),
+      timeoutPromise
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function callTelegramApiSafe(telegram, method, params, timeoutMs = TELEGRAM_API_TIMEOUT_MS) {
+  return withPromiseTimeout(
+    (signal) => (signal ? telegram.callApi(method, params, { signal }) : telegram.callApi(method, params)),
+    timeoutMs,
+    method
+  );
+}
+
 // Короткоживущий in-memory кэш для мгновенного отклика при большом потоке пользователей
 let freeRoomsCache = { data: null, status: 200, expiresAt: 0, inflight: null };
-const FREE_ROOMS_CACHE_TTL_MS = 12 * 1000;
+const FREE_ROOMS_CACHE_TTL_MS = 10 * 1000;
 
 async function fetchFreeRoomsCached() {
   const now = Date.now();
   if (freeRoomsCache.data && now < freeRoomsCache.expiresAt) {
     return { status: freeRoomsCache.status, data: freeRoomsCache.data };
+  }
+  if (internalApi && typeof internalApi.getFreeRoomsSnapshot === 'function') {
+    try {
+      const snap = await Promise.resolve(internalApi.getFreeRoomsSnapshot());
+      if (snap && snap.ready && snap.payload) {
+        freeRoomsCache = {
+          data: snap.payload,
+          status: 200,
+          expiresAt: Date.now() + FREE_ROOMS_CACHE_TTL_MS,
+          inflight: null
+        };
+        return { status: 200, data: snap.payload };
+      }
+      return { status: 503, data: null };
+    } catch (e) {}
   }
   if (freeRoomsCache.inflight) {
     return freeRoomsCache.inflight;
@@ -307,17 +361,31 @@ async function fetchEntityScheduleCached(type, name) {
   if (hit && now < hit.expiresAt) {
     return hit.data;
   }
-  const res = await fetch(`${API_BASE}/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}`, {
-    signal: AbortSignal.timeout(10000)
-  });
-  if (!res.ok) return null;
-  const data = await res.json();
+  let data = null;
+  if (internalApi && typeof internalApi.getEntitySchedule === 'function') {
+    data = await internalApi.getEntitySchedule(type, name);
+  } else {
+    const res = await fetch(`${API_BASE}/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&lite=1`, {
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!res.ok) return null;
+    data = await res.json();
+  }
+  if (!data) return null;
   if (entityScheduleMemCache.size > 200) {
     const oldestKey = entityScheduleMemCache.keys().next().value;
     if (oldestKey) entityScheduleMemCache.delete(oldestKey);
   }
-  entityScheduleMemCache.set(key, { data, expiresAt: now + ENTITY_SCHEDULE_CACHE_TTL_MS });
+  entityScheduleMemCache.set(key, { data, expiresAt: Date.now() + ENTITY_SCHEDULE_CACHE_TTL_MS });
   return data;
+}
+
+function shouldSyncTelegramUserPatch(existingUser, from) {
+  if (!from || !from.id) return false;
+  if (!existingUser) return true;
+  const nextFirst = from.first_name || '';
+  const nextUsername = from.username || '';
+  return (existingUser.firstName || '') !== nextFirst || (existingUser.username || '') !== nextUsername;
 }
 
 function getTelegramErrorDescription(err) {
@@ -368,6 +436,7 @@ function sanitizeTelegramRichHtml(richHtml) {
     .replace(/<th\s+align="left">/gi, '<th>')
     .replace(/<td\s+align="left">/gi, '<td>')
     .replace(/<footer>\s*<\/footer>/g, '')
+    .replace(/<aside>\s*(?:<br>\s*)*<\/aside>/g, '')
     .replace(/<p>\s*(?:<br>\s*)*<\/p>/g, '');
 }
 
@@ -452,7 +521,7 @@ async function sendRichOrFallback(ctxOrTelegram, chatId, payload = {}) {
     };
     const attemptRich = async (params) => {
       await paceTelegramSend(priority);
-      return await telegram.callApi('sendRichMessage', params);
+      return await callTelegramApiSafe(telegram, 'sendRichMessage', params);
     };
 
     try {
@@ -519,11 +588,15 @@ async function sendRichOrFallback(ctxOrTelegram, chatId, payload = {}) {
   if (fallbackHtml) {
     try {
       await paceTelegramSend(priority);
-      return await telegram.sendMessage(chatId, fallbackHtml, {
-        ...(fallbackMarkup || {}),
-        parse_mode: 'HTML',
-        disable_web_page_preview: true
-      });
+      return await withPromiseTimeout(
+        () => telegram.sendMessage(chatId, fallbackHtml, {
+          ...(fallbackMarkup || {}),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true
+        }),
+        TELEGRAM_API_TIMEOUT_MS,
+        'sendMessage'
+      );
     } catch (htmlErr) {
       const retryAfter = getRetryAfterSeconds(htmlErr);
       if (retryAfter) {
@@ -533,11 +606,15 @@ async function sendRichOrFallback(ctxOrTelegram, chatId, payload = {}) {
       if (fallbackMarkup && fallbackMarkup.reply_markup && hasStyledButtonsInReplyMarkup(fallbackMarkup.reply_markup)) {
         try {
           await paceTelegramSend(priority);
-          return await telegram.sendMessage(chatId, fallbackHtml, {
-            ...safeFallbackMarkup,
-            parse_mode: 'HTML',
-            disable_web_page_preview: true
-          });
+          return await withPromiseTimeout(
+            () => telegram.sendMessage(chatId, fallbackHtml, {
+              ...safeFallbackMarkup,
+              parse_mode: 'HTML',
+              disable_web_page_preview: true
+            }),
+            TELEGRAM_API_TIMEOUT_MS,
+            'sendMessage'
+          );
         } catch (htmlRetryErr) {
           console.warn('[bot/rich] Повтор sendMessage HTML без style не удался:', getTelegramErrorDescription(htmlRetryErr));
         }
@@ -549,11 +626,19 @@ async function sendRichOrFallback(ctxOrTelegram, chatId, payload = {}) {
   const fallbackPlain = String(plain || fallbackHtml.replace(/<[^>]+>/g, '') || 'Готово').slice(0, 4090);
   try {
     await paceTelegramSend(priority);
-    return await telegram.sendMessage(chatId, fallbackPlain, safeFallbackMarkup);
+    return await withPromiseTimeout(
+      () => telegram.sendMessage(chatId, fallbackPlain, safeFallbackMarkup),
+      TELEGRAM_API_TIMEOUT_MS,
+      'sendMessage'
+    );
   } catch (plainErr) {
     console.warn('[bot/rich] Финальный plain fallback без клавиатуры:', getTelegramErrorDescription(plainErr));
     await paceTelegramSend(priority);
-    return await telegram.sendMessage(chatId, fallbackPlain);
+    return await withPromiseTimeout(
+      () => telegram.sendMessage(chatId, fallbackPlain),
+      TELEGRAM_API_TIMEOUT_MS,
+      'sendMessage'
+    );
   }
 }
 
@@ -592,7 +677,7 @@ async function editRichOrFallback(ctxOrTelegram, chatId, messageId, payload = {}
   if (effectiveRichHtml && effectiveRichHtml.length <= 32700) {
     try {
       await paceTelegramSend('interactive');
-      return await telegram.callApi('editMessageText', {
+      return await callTelegramApiSafe(telegram, 'editMessageText', {
         chat_id: chatId,
         message_id: messageId,
         rich_message: { html: effectiveRichHtml },
@@ -604,7 +689,7 @@ async function editRichOrFallback(ctxOrTelegram, chatId, messageId, payload = {}
       if (hasStyledButtonsInReplyMarkup(inlineReplyMarkup) && !/method.*not found|unknown method/i.test(errDesc)) {
         try {
           await paceTelegramSend('interactive');
-          return await telegram.callApi('editMessageText', {
+          return await callTelegramApiSafe(telegram, 'editMessageText', {
             chat_id: chatId,
             message_id: messageId,
             rich_message: { html: effectiveRichHtml },
@@ -620,33 +705,45 @@ async function editRichOrFallback(ctxOrTelegram, chatId, messageId, payload = {}
 
   try {
     await paceTelegramSend('interactive');
-    return await telegram.editMessageText(chatId, messageId, null, html || plain, {
-      ...(inlineReplyMarkup ? { reply_markup: inlineReplyMarkup } : {}),
-      parse_mode: 'HTML',
-      disable_web_page_preview: true
-    });
+    return await withPromiseTimeout(
+      () => telegram.editMessageText(chatId, messageId, null, html || plain, {
+        ...(inlineReplyMarkup ? { reply_markup: inlineReplyMarkup } : {}),
+        parse_mode: 'HTML',
+        disable_web_page_preview: true
+      }),
+      TELEGRAM_API_TIMEOUT_MS,
+      'editMessageText'
+    );
   } catch (htmlErr) {
     const htmlErrDesc = getTelegramErrorDescription(htmlErr);
     if (/message is not modified/i.test(htmlErrDesc)) return null;
     if (hasStyledButtonsInReplyMarkup(inlineReplyMarkup)) {
       try {
         await paceTelegramSend('interactive');
-        return await telegram.editMessageText(chatId, messageId, null, html || plain, {
-          ...(cleanReplyMarkup ? { reply_markup: cleanReplyMarkup } : {}),
-          parse_mode: 'HTML',
-          disable_web_page_preview: true
-        });
+        return await withPromiseTimeout(
+          () => telegram.editMessageText(chatId, messageId, null, html || plain, {
+            ...(cleanReplyMarkup ? { reply_markup: cleanReplyMarkup } : {}),
+            parse_mode: 'HTML',
+            disable_web_page_preview: true
+          }),
+          TELEGRAM_API_TIMEOUT_MS,
+          'editMessageText'
+        );
       } catch (e2) {
         if (/message is not modified/i.test(getTelegramErrorDescription(e2))) return null;
       }
     }
     await paceTelegramSend('interactive');
-    return await telegram.editMessageText(
-      chatId,
-      messageId,
-      null,
-      plain || String(html || '').replace(/<[^>]+>/g, ''),
-      cleanReplyMarkup ? { reply_markup: cleanReplyMarkup } : undefined
+    return await withPromiseTimeout(
+      () => telegram.editMessageText(
+        chatId,
+        messageId,
+        null,
+        plain || String(html || '').replace(/<[^>]+>/g, ''),
+        cleanReplyMarkup ? { reply_markup: cleanReplyMarkup } : undefined
+      ),
+      TELEGRAM_API_TIMEOUT_MS,
+      'editMessageText'
     ).catch(() => null);
   }
 }
@@ -657,13 +754,13 @@ async function sendRichThinkingDraft(ctx, label = 'ИИ\'шка проверяе
     const telegram = getTelegramCaller(ctx);
     if (!telegram) return;
     const draftId = Math.floor(1 + Math.random() * 2000000000);
-    await telegram.callApi('sendRichMessageDraft', {
+    await callTelegramApiSafe(telegram, 'sendRichMessageDraft', {
       chat_id: ctx.chat.id,
       draft_id: draftId,
       rich_message: {
         html: `<tg-thinking>${escTgHtml(label)}</tg-thinking>`
       }
-    });
+    }, 3500);
   } catch (e) {}
 }
 
@@ -1498,6 +1595,10 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
     inlineButtons.push({ text: '🗺 Открыть на карте', type: 'webapp', value: targetUrl, style: 'primary' });
   }
 
+  if (inlineButtons.length === 0 && data.needsLogin && chatType === 'private') {
+    inlineButtons.push({ text: '👤 Выбрать группу / профиль', type: 'callback', value: 'my_profile', style: 'primary' });
+  }
+
   const replyKb = getMainReplyKeyboard(chatType);
   const markup = inlineButtons.length > 0
     ? buildTelegramMarkupFromTemplateButtons(inlineButtons, replyKb, { chatType, buttonsPerRow: 1 })
@@ -1512,17 +1613,132 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
   };
 }
 
+// ==================== КРАТКОСРОЧНАЯ ПАМЯТЬ ДИАЛОГА ИИ'ШКИ В TELEGRAM ====================
+
+const TELEGRAM_AI_CONTEXT_TTL_MS = 10 * 60 * 1000; // 10 минут
+const TELEGRAM_AI_MAX_HISTORY = 10; // до 5 пар «вопрос + ответ» (включая >= 3 последних сообщений)
+const TELEGRAM_AI_MAX_SESSIONS = 2000;
+const telegramAiSessions = new Map();
+
+function getTelegramAiSessionKey(chatId, userId) {
+  const c = chatId != null ? String(chatId) : '';
+  const u = userId != null ? String(userId) : '';
+  return u ? `${c}:${u}` : c;
+}
+
+function getTelegramAiHistory(chatId, userId, nowMs = Date.now()) {
+  const key = getTelegramAiSessionKey(chatId, userId);
+  if (!key) return [];
+  const entry = telegramAiSessions.get(key);
+  if (!entry) return [];
+  if (nowMs - entry.updatedAt > TELEGRAM_AI_CONTEXT_TTL_MS) {
+    telegramAiSessions.delete(key);
+    return [];
+  }
+  return Array.isArray(entry.turns) ? entry.turns.slice(-TELEGRAM_AI_MAX_HISTORY) : [];
+}
+
+function appendTelegramAiTurn(chatId, userId, { query = '', data = null } = {}, nowMs = Date.now()) {
+  const key = getTelegramAiSessionKey(chatId, userId);
+  if (!key) return [];
+  const cleanQuery = String(query || '').trim();
+  if (!cleanQuery) return getTelegramAiHistory(chatId, userId, nowMs);
+
+  const prev = getTelegramAiHistory(chatId, userId, nowMs);
+  const nextTurns = prev.slice();
+  nextTurns.push({
+    role: 'user',
+    text: cleanQuery.slice(0, 500),
+    roomIds: [],
+    entitySchedule: null
+  });
+
+  if (data && typeof data === 'object') {
+    const replyText = String(data.reply_text || data.reply || data.answer || '').trim();
+    const roomIds = Array.isArray(data.roomIds) ? data.roomIds.filter(Boolean).slice(0, 6) : [];
+    const entitySchedule = (data.entitySchedule && data.entitySchedule.type && data.entitySchedule.name)
+      ? { type: String(data.entitySchedule.type), name: String(data.entitySchedule.name) }
+      : null;
+    if (replyText || roomIds.length > 0 || entitySchedule) {
+      nextTurns.push({
+        role: 'assistant',
+        text: replyText.slice(0, 600) || 'Готово!',
+        roomIds,
+        entitySchedule
+      });
+    }
+  }
+
+  const trimmed = nextTurns.slice(-TELEGRAM_AI_MAX_HISTORY);
+  // Refresh LRU insertion order
+  if (telegramAiSessions.has(key)) {
+    telegramAiSessions.delete(key);
+  } else if (telegramAiSessions.size >= TELEGRAM_AI_MAX_SESSIONS) {
+    const oldestKey = telegramAiSessions.keys().next().value;
+    if (oldestKey) telegramAiSessions.delete(oldestKey);
+  }
+  telegramAiSessions.set(key, {
+    turns: trimmed,
+    updatedAt: nowMs
+  });
+  return trimmed;
+}
+
+function clearTelegramAiHistory(chatId, userId) {
+  const key = getTelegramAiSessionKey(chatId, userId);
+  if (key) telegramAiSessions.delete(key);
+}
+
+function buildTelegramAiPayload({ text, chatId, from, storedUser, history = [] } = {}) {
+  const tgId = from?.id;
+  const resolvedUserId = (storedUser && storedUser.id)
+    ? String(storedUser.id)
+    : (tgId ? `tg_${tgId}` : '');
+  const u = storedUser || null;
+  return {
+    query: String(text || '').trim(),
+    userId: resolvedUserId,
+    currentBuilding: 'C',
+    currentFloor: 1,
+    clientProfile: u ? {
+      firstName: u.firstName || from?.first_name || '',
+      username: u.username || from?.username || '',
+      role: u.role || 'student',
+      targetName: u.targetName || '',
+      telegramLinked: true
+    } : {
+      firstName: from?.first_name || '',
+      username: from?.username || '',
+      role: 'student',
+      targetName: '',
+      telegramLinked: Boolean(tgId)
+    },
+    gps: {
+      active: false,
+      building: 'C',
+      floor: 1,
+      x: null,
+      y: null,
+      nearestRoomId: null
+    },
+    history: Array.isArray(history) ? history : getTelegramAiHistory(chatId, tgId)
+  };
+}
+
 // ==================== РЕГИСТРАЦИЯ ОБРАБОТЧИКОВ TELEGRAF ====================
 
 if (bot) {
   bot.use((ctx, next) => {
     if (ctx.from && ctx.from.id) {
       try {
-        userStore.upsertUser(`tg_${ctx.from.id}`, {
-          telegramId: ctx.from.id,
-          firstName: ctx.from.first_name || '',
-          username: ctx.from.username || ''
-        });
+        const existing = userStore.getUserByTelegramId(ctx.from.id);
+        if (shouldSyncTelegramUserPatch(existing, ctx.from)) {
+          userStore.upsertUser(`tg_${ctx.from.id}`, {
+            telegramId: ctx.from.id,
+            firstName: ctx.from.first_name || '',
+            username: ctx.from.username || ''
+          });
+        }
       } catch (e) {}
     }
     return next();
@@ -1559,16 +1775,10 @@ if (bot) {
       }
     }
 
-    const code = userStore.createAuthCodeForTelegramUser({
-      telegramId: ctx.from.id,
-      firstName: ctx.from.first_name || '',
-      username: ctx.from.username || ''
-    });
-
     await replyWithRenderedTemplate(
       ctx,
       'start_welcome',
-      { name, username, code },
+      { name, username },
       replyKb
     );
 
@@ -1577,32 +1787,10 @@ if (bot) {
       'start_menu_prompt',
       { name, username },
       Markup.inlineKeyboard([
-        [Markup.button.callback('🔑 Получить код входа для сайта', 'login_code')],
         [Markup.button.callback('👤 Моё расписание и уведомления', 'my_profile')],
         [Markup.button.callback('🟢 Свободные аудитории', 'free_now')]
       ])
     );
-  });
-
-  bot.command('login', (ctx) => {
-    const name = ctx.from.first_name || 'друг';
-    const code = userStore.createAuthCodeForTelegramUser({
-      telegramId: ctx.from.id,
-      firstName: ctx.from.first_name || '',
-      username: ctx.from.username || ''
-    });
-    return replyWithRenderedTemplate(ctx, 'login_command', { name, code }, getMainReplyKeyboard(ctx.chat?.type || 'private'));
-  });
-
-  bot.action('login_code', async (ctx) => {
-    await ctx.answerCbQuery().catch(() => {});
-    const name = ctx.from.first_name || 'друг';
-    const code = userStore.createAuthCodeForTelegramUser({
-      telegramId: ctx.from.id,
-      firstName: ctx.from.first_name || '',
-      username: ctx.from.username || ''
-    });
-    return replyWithRenderedTemplate(ctx, 'login_callback', { name, code });
   });
 
   async function replyWithProfile(ctx, { editExisting = false } = {}) {
@@ -1717,14 +1905,24 @@ if (bot) {
     const name = ctx.from?.first_name || 'друг';
     const chatType = ctx.chat?.type || 'private';
     let targetMsgId = editMessageId;
+    let settled = false;
+    let loadingPromise = null;
+
+    const dataPromise = fetchFreeRoomsCached().finally(() => {
+      settled = true;
+    });
 
     if (!targetMsgId) {
-      const loading = await replyWithRenderedTemplate(ctx, 'free_loading', { name });
-      targetMsgId = loading?.message_id || null;
+      await Promise.race([dataPromise.catch(() => null), sleepMs(180)]);
+      if (!settled) {
+        loadingPromise = replyWithRenderedTemplate(ctx, 'free_loading', { name }).catch(() => null);
+        const loading = await loadingPromise;
+        targetMsgId = loading?.message_id || null;
+      }
     }
 
     try {
-      const { status, data } = await fetchFreeRoomsCached();
+      const { status, data } = await dataPromise;
       if (status === 503 || !data) {
         if (targetMsgId) {
           await editMessageWithRenderedTemplate(ctx, ctx.chat.id, targetMsgId, 'free_warming', { name });
@@ -1798,37 +1996,48 @@ if (bot) {
   bot.on('text', async (ctx) => {
     const text = (ctx.message?.text || '').trim();
     if (!text || text.startsWith('/')) return;
-    try {
+    let thinkingTimer = setTimeout(() => {
       ctx.sendChatAction('typing').catch(() => {});
       sendRichThinkingDraft(ctx).catch(() => {});
+    }, 350);
+    if (thinkingTimer && typeof thinkingTimer.unref === 'function') thinkingTimer.unref();
+
+    try {
       const u = ctx.from?.id ? userStore.getUserByTelegramId(ctx.from.id) : null;
-      const res = await fetch(`${API_BASE}/api/ai-assistant`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(22000),
-        body: JSON.stringify({
-          query: text,
-          userId: ctx.from?.id ? `tg_${ctx.from.id}` : '',
-          currentBuilding: 'C',
-          currentFloor: 1,
-          clientProfile: u ? {
-            firstName: u.firstName || ctx.from?.first_name || '',
-            username: u.username || ctx.from?.username || '',
-            role: u.role || 'student',
-            targetName: u.targetName || '',
-            telegramLinked: true
-          } : {
-            firstName: ctx.from?.first_name || '',
-            username: ctx.from?.username || '',
-            telegramLinked: Boolean(ctx.from?.id)
-          }
-        })
+      const history = getTelegramAiHistory(ctx.chat?.id, ctx.from?.id);
+      const aiPayload = buildTelegramAiPayload({
+        text,
+        chatId: ctx.chat?.id,
+        from: ctx.from,
+        storedUser: u,
+        history
       });
-      if (!res.ok) {
-        console.warn('[bot/ai] /api/ai-assistant HTTP', res.status);
-        return;
+
+      let data = null;
+      if (internalApi && typeof internalApi.queryAiAssistant === 'function') {
+        data = await internalApi.queryAiAssistant(aiPayload);
+      } else {
+        const res = await fetch(`${API_BASE}/api/ai-assistant`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(22000),
+          body: JSON.stringify(aiPayload)
+        });
+        if (!res.ok) {
+          console.warn('[bot/ai] /api/ai-assistant HTTP', res.status);
+          return;
+        }
+        data = await res.json();
       }
-      const data = await res.json();
+      if (thinkingTimer) {
+        clearTimeout(thinkingTimer);
+        thinkingTimer = null;
+      }
+
+      if (data) {
+        appendTelegramAiTurn(ctx.chat?.id, ctx.from?.id, { query: text, data });
+      }
+
       const chatType = ctx.chat?.type || 'private';
       const formatted = formatAiPayloadForTelegram(data, { chatType });
       if (formatted.richHtml || formatted.html) {
@@ -1843,6 +2052,11 @@ if (bot) {
       }
     } catch (e) {
       console.warn('[bot/ai] Ошибка обработки сообщения:', e?.message || e);
+    } finally {
+      if (thinkingTimer) {
+        clearTimeout(thinkingTimer);
+        thinkingTimer = null;
+      }
     }
   });
 
@@ -1940,11 +2154,17 @@ async function checkUpcomingLessonNotifications() {
   isSendingNotificationBatch = true;
   try {
     await userStore.init().catch(() => {});
-    const res = await fetch(`${API_BASE}/api/internal/upcoming-notifications?markSent=0`, {
-      signal: AbortSignal.timeout(12000)
-    });
-    if (!res.ok) return;
-    const data = await res.json();
+    let data = null;
+    if (internalApi && typeof internalApi.getUpcomingNotifications === 'function') {
+      data = await internalApi.getUpcomingNotifications({ markSent: false });
+    } else {
+      const res = await fetch(`${API_BASE}/api/internal/upcoming-notifications?markSent=0`, {
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!res.ok) return;
+      data = await res.json();
+    }
+    if (!data) return;
 
     // 1. Уведомления за 15 минут до начала пары (через Rich Messages)
     if (Array.isArray(data.notifications) && data.notifications.length > 0 && userStore.isBotTemplateEnabled('lesson_reminder')) {
@@ -2051,70 +2271,173 @@ let botLaunched = false;
 let botMetadataInitialized = false;
 let botShutdownHookRegistered = false;
 let notifyTimer = null;
+let pollStopRequested = false;
+let activePollAbort = null;
+let pollOffset = 0;
 
-function startBot(retryCount = 0) {
+async function runConcurrentPollingLoop() {
+  const conflictDelays = [1000, 1500, 2500, 4000, 5000, 6000];
+  let conflictAttempt = 0;
+  let errorAttempt = 0;
+
+  while (!pollStopRequested) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    activePollAbort = controller;
+    let timer = null;
+    try {
+      const pollTimeoutSec = 20;
+      const hardWaitMs = (pollTimeoutSec + 6) * 1000;
+      const updates = await Promise.race([
+        bot.telegram.callApi(
+          'getUpdates',
+          {
+            offset: pollOffset,
+            limit: 100,
+            timeout: pollTimeoutSec,
+            allowed_updates: ['message', 'callback_query']
+          },
+          controller ? { signal: controller.signal } : undefined
+        ),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            if (controller) {
+              try { controller.abort(); } catch (e) {}
+            }
+            const err = new Error('getUpdates timeout');
+            err.code = 'ETIMEDOUT';
+            reject(err);
+          }, hardWaitMs);
+          if (timer && typeof timer.unref === 'function') timer.unref();
+        })
+      ]);
+
+      conflictAttempt = 0;
+      errorAttempt = 0;
+
+      if (Array.isArray(updates) && updates.length > 0) {
+        for (const update of updates) {
+          if (update && typeof update.update_id === 'number' && update.update_id >= pollOffset) {
+            pollOffset = update.update_id + 1;
+          }
+          // Не блокируем цикл polling обработкой тяжёлых апдейтов — каждый обрабатывается параллельно
+          Promise.resolve(bot.handleUpdate(update)).catch((err) => {
+            console.error('[bot/update]', err?.message || err);
+          });
+        }
+      }
+    } catch (err) {
+      if (pollStopRequested) break;
+      const msg = String(err?.response?.description || err?.description || err?.message || err || '');
+      const statusCode = Number(err?.response?.error_code || err?.code || 0);
+
+      if (statusCode === 409 || msg.includes('409')) {
+        const delayMs = conflictDelays[Math.min(conflictAttempt, conflictDelays.length - 1)];
+        if (conflictAttempt === 0 || conflictAttempt % 5 === 0) {
+          console.warn(`[bot/poll] 409 Conflict (старый инстанс завершает polling), повтор через ${delayMs}мс`);
+        }
+        conflictAttempt++;
+        await sleepMs(delayMs);
+        continue;
+      }
+
+      const retryAfter = getRetryAfterSeconds(err);
+      if (retryAfter > 0) {
+        await sleepMs((retryAfter + 1) * 1000);
+        continue;
+      }
+
+      const waitMs = Math.min(5000, 400 * Math.pow(1.6, Math.min(errorAttempt, 5)));
+      if (errorAttempt === 0 || errorAttempt % 6 === 0) {
+        console.warn('[bot/poll] Ошибка getUpdates:', msg);
+      }
+      errorAttempt++;
+      await sleepMs(waitMs);
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (activePollAbort === controller) activePollAbort = null;
+    }
+  }
+}
+
+function stopBot(reason = 'shutdown') {
+  pollStopRequested = true;
+  botLaunched = false;
+  if (activePollAbort) {
+    try { activePollAbort.abort(); } catch (e) {}
+    activePollAbort = null;
+  }
+  if (notifyTimer) {
+    clearInterval(notifyTimer);
+    notifyTimer = null;
+  }
+  console.log(`[bot] Остановка (${reason})`);
+}
+
+async function startBot() {
   if (!bot || botLaunched) return;
   botLaunched = true;
+  pollStopRequested = false;
 
   userStore.init().catch(() => {});
 
+  // Гарантируем, что bot.botInfo сразу заполнен, чтобы handleUpdate никогда не ждал getMe()
+  if (!bot.botInfo) {
+    bot.botInfo = {
+      id: Number(String(BOT_TOKEN).split(':')[0]) || 0,
+      is_bot: true,
+      first_name: 'RadikMap',
+      username: cachedBotUsername
+    };
+  }
+
   if (!botMetadataInitialized) {
     botMetadataInitialized = true;
-    bot.telegram.getMe()
+    withPromiseTimeout(() => bot.telegram.getMe(), 5000, 'getMe')
       .then((me) => {
         if (me && me.username) {
           cachedBotUsername = me.username;
+          bot.botInfo = me;
         }
       })
       .catch(() => {});
 
-    bot.telegram.setMyCommands([
+    withPromiseTimeout(() => bot.telegram.deleteWebhook({ drop_pending_updates: false }), 5000, 'deleteWebhook')
+      .catch(() => {});
+
+    withPromiseTimeout(() => bot.telegram.setMyCommands([
       { command: 'start', description: 'Главное меню' },
-      { command: 'login', description: 'Код входа на сайте' },
       { command: 'my', description: 'Мой профиль и уведомления' },
       { command: 'map', description: 'Интерактивная карта' },
       { command: 'schedule', description: 'Расписание занятий' },
       { command: 'free', description: 'Свободные аудитории' },
       { command: 'help', description: 'Помощь и команды' }
-    ]).catch(err => {
+    ]), 6000, 'setMyCommands').catch(err => {
       console.warn('[bot] Не удалось установить команды бота:', err.message);
     });
 
-    bot.telegram.setChatMenuButton({
+    withPromiseTimeout(() => bot.telegram.setChatMenuButton({
       menuButton: { type: 'commands' }
-    }).catch(() => {});
+    }), 6000, 'setChatMenuButton').catch(() => {});
   }
 
   if (!notifyTimer) {
-    setTimeout(checkUpcomingLessonNotifications, 4000);
+    const firstT = setTimeout(checkUpcomingLessonNotifications, 4000);
+    if (firstT && typeof firstT.unref === 'function') firstT.unref();
     notifyTimer = setInterval(checkUpcomingLessonNotifications, 20 * 1000);
+    if (notifyTimer && typeof notifyTimer.unref === 'function') notifyTimer.unref();
   }
 
   if (!botShutdownHookRegistered) {
     botShutdownHookRegistered = true;
-    process.once('SIGINT', () => { try { bot.stop('SIGINT'); } catch (e) {} });
-    process.once('SIGTERM', () => { try { bot.stop('SIGTERM'); } catch (e) {} });
+    process.once('SIGINT', () => stopBot('SIGINT'));
+    process.once('SIGTERM', () => stopBot('SIGTERM'));
   }
 
-  bot.launch({ dropPendingUpdates: false })
-    .then(() => {
-      console.log(`[bot] Telegram-бот @${cachedBotUsername} запущен`);
-    })
-    .catch((err) => {
-      botLaunched = false;
-      const msg = String(err?.message || err || '');
-      if (msg.includes('409')) {
-        try { bot.stop('409_conflict'); } catch (e) {}
-        const retryDelays = [4000, 7000, 10000, 14000];
-        if (retryCount < retryDelays.length) {
-          setTimeout(() => startBot(retryCount + 1), retryDelays[retryCount]);
-          return;
-        }
-        console.log('[bot] Polling уже активен в другом экземпляре — локальный сервер работает в режиме отправки уведомлений.');
-        return;
-      }
-      console.error('❌ Ошибка запуска Telegram-бота:', msg);
-    });
+  console.log(`[bot] Telegram-бот @${cachedBotUsername} запущен (concurrent polling)`);
+  runConcurrentPollingLoop().catch((err) => {
+    botLaunched = false;
+    console.error('❌ Ошибка цикла polling Telegram-бота:', err?.message || err);
+  });
 }
 
 if (require.main === module) {
@@ -2124,6 +2447,11 @@ if (require.main === module) {
 module.exports = {
   bot,
   startBot,
+  stopBot,
+  setBotInternalApi,
+  shouldSyncTelegramUserPatch,
+  fetchFreeRoomsCached,
+  fetchEntityScheduleCached,
   getBotUsername,
   getWebAppUrl,
   getScheduleWebAppUrl,
@@ -2135,6 +2463,10 @@ module.exports = {
   buildFreeRoomsViewPayload,
   groupDayLessonsByTimeSlot,
   formatAiPayloadForTelegram,
+  getTelegramAiHistory,
+  appendTelegramAiTurn,
+  clearTelegramAiHistory,
+  buildTelegramAiPayload,
   sendRichOrFallback,
   editRichOrFallback,
   buildLessonReminderVariables,

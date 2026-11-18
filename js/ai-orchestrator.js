@@ -187,6 +187,7 @@ function createAiOrchestrator(deps) {
     findMatchingLecturers,
     findMatchingGroups,
     fetchCompleteEntitySchedule,
+    getCachedEntityScheduleFast,
     resolveLecturerMeta,
     buildGroupCheatSheet,
     userStore,
@@ -196,8 +197,31 @@ function createAiOrchestrator(deps) {
   } = deps;
 
   const aiResponseCache = new Map();
+  let roomNodeIdCache = new Map();
+  let shortestPathCache = new Map();
+  let cachedGraphRef = null;
   let svgCentroidsCache = null;
   let geminiQuotaCooldownUntil = 0;
+
+  function syncGraphRefCache(graph) {
+    if (graph !== cachedGraphRef) {
+      cachedGraphRef = graph;
+      roomNodeIdCache.clear();
+      shortestPathCache.clear();
+    }
+  }
+
+  async function fetchScheduleFastOrLive(type, entityObj, dateParam = '') {
+    if (typeof getCachedEntityScheduleFast === 'function') {
+      const fast = getCachedEntityScheduleFast(type, entityObj, dateParam, {
+        lite: true,
+        allowStale: false,
+        allowLocalFallback: false
+      });
+      if (fast) return fast;
+    }
+    return fetchCompleteEntitySchedule(type, entityObj, dateParam, { lite: true });
+  }
 
   function ensureSvgCentroids() {
     if (!svgCentroidsCache) {
@@ -208,6 +232,9 @@ function createAiOrchestrator(deps) {
 
   function invalidateGraphCaches() {
     svgCentroidsCache = null;
+    cachedGraphRef = null;
+    roomNodeIdCache.clear();
+    shortestPathCache.clear();
     aiResponseCache.clear();
   }
 
@@ -228,17 +255,25 @@ function createAiOrchestrator(deps) {
 
   function resolveRoomNodeId(roomId) {
     const graph = getCampusGraph();
+    syncGraphRefCache(graph);
     const roomsMeta = getRoomsMeta() || {};
     if (!graph || !graph.nodes || !roomId) return null;
+    if (roomNodeIdCache.has(roomId)) return roomNodeIdCache.get(roomId);
 
-    if (graph.nodes[roomId]) return roomId;
+    const remember = (val) => {
+      if (roomNodeIdCache.size > 2000) roomNodeIdCache.clear();
+      roomNodeIdCache.set(roomId, val);
+      return val;
+    };
+
+    if (graph.nodes[roomId]) return remember(roomId);
 
     for (const [nid, n] of Object.entries(graph.nodes)) {
-      if (n && n.roomId === roomId) return nid;
+      if (n && n.roomId === roomId) return remember(nid);
     }
 
     const meta = roomsMeta[roomId];
-    if (!meta) return null;
+    if (!meta) return remember(null);
     const centroids = ensureSvgCentroids();
     const c = centroids[roomId];
     const targetBld = String(meta.building || 'C');
@@ -247,7 +282,7 @@ function createAiOrchestrator(deps) {
     const floorNodes = Object.entries(graph.nodes).filter(([, n]) =>
       n && String(n.building || 'C') === targetBld && Number(n.floor) === targetFloor && n.type !== 'outdoor'
     );
-    if (floorNodes.length === 0) return null;
+    if (floorNodes.length === 0) return remember(null);
 
     if (c) {
       let bestId = null;
@@ -260,15 +295,16 @@ function createAiOrchestrator(deps) {
           bestId = nid;
         }
       }
-      if (bestId) return bestId;
+      if (bestId) return remember(bestId);
     }
 
     const nonStair = floorNodes.find(([, n]) => n.type !== 'stairs');
-    return nonStair ? nonStair[0] : floorNodes[0][0];
+    return remember(nonStair ? nonStair[0] : floorNodes[0][0]);
   }
 
   function computeShortestPathBetweenNodes(fromNodeId, toNodeId) {
     const graph = getCampusGraph();
+    syncGraphRefCache(graph);
     if (!graph || !fromNodeId || !toNodeId) return null;
     if (fromNodeId === toNodeId) {
       return {
@@ -279,10 +315,18 @@ function createAiOrchestrator(deps) {
         floorChanges: 0
       };
     }
+    const cacheKey = `${fromNodeId}->${toNodeId}`;
+    if (shortestPathCache.has(cacheKey)) {
+      return shortestPathCache.get(cacheKey);
+    }
     const pathNodes = dijkstra(graph, fromNodeId, toNodeId);
-    if (!pathNodes || pathNodes.length === 0) return null;
+    if (!pathNodes || pathNodes.length === 0) {
+      if (shortestPathCache.size > 1500) shortestPathCache.clear();
+      shortestPathCache.set(cacheKey, null);
+      return null;
+    }
     const metrics = computeRouteMetrics(graph, pathNodes);
-    return {
+    const res = {
       nodePath: pathNodes,
       meters: metrics.meters,
       seconds: metrics.seconds,
@@ -290,6 +334,9 @@ function createAiOrchestrator(deps) {
       minutesText: metrics.minutesText,
       floorChanges: metrics.floorChanges
     };
+    if (shortestPathCache.size > 1500) shortestPathCache.clear();
+    shortestPathCache.set(cacheKey, res);
+    return res;
   }
 
   function parseLessonTimeBounds(timeStr) {
@@ -675,14 +722,49 @@ function createAiOrchestrator(deps) {
     let currentLesson = null;
     let nextLessonToday = null;
     let userTodaySchedule = null;
+    let resolvedEntityObj = null;
+    let personalScheduleLoadAttempted = false;
+
+    const applyPersonalSchedule = (sched) => {
+      if (!sched || !Array.isArray(sched.days)) return;
+      const todayDay = sched.days.find(d =>
+        d.date === clock.todayISO || String(d.dayName || '').toLowerCase() === clock.todayDayName.toLowerCase()
+      );
+      if (todayDay && Array.isArray(todayDay.lessons)) {
+        userTodaySchedule = todayDay;
+        currentLesson = null;
+        nextLessonToday = null;
+        for (const l of todayDay.lessons) {
+          const b = parseLessonTimeBounds(l.time);
+          if (!b) continue;
+          if (clock.nowMin >= b.startMin && clock.nowMin <= b.endMin) {
+            currentLesson = { ...l, bounds: b };
+          } else if (b.startMin > clock.nowMin && !nextLessonToday) {
+            nextLessonToday = { ...l, bounds: b };
+          }
+        }
+        // If currently on break just after a class (< 45 min ago), treat just-ended class room as fallback origin
+        if (!currentLesson) {
+          const recentEnded = [...todayDay.lessons]
+            .map(l => ({ l, b: parseLessonTimeBounds(l.time) }))
+            .filter(x => x.b && clock.nowMin >= x.b.endMin && (clock.nowMin - x.b.endMin) <= 45)
+            .sort((a, b) => b.b.endMin - a.b.endMin)[0];
+          if (recentEnded) {
+            currentLesson = { ...recentEnded.l, bounds: recentEnded.b, justEnded: true };
+          }
+        }
+      }
+    };
+
+    const entityType = role === 'lecturer' ? 'lecturer' : 'group';
 
     if (targetName && getCacheStatus().ready) {
       const entityMatches = role === 'lecturer'
         ? findMatchingLecturers(targetName)
         : [resolveGroupEntityByName(targetName)].filter(Boolean);
       if (entityMatches.length > 0) {
-        const entityObj = entityMatches[0];
-        facultyCode = entityObj.facultyCode || entityObj.faculty || '';
+        resolvedEntityObj = entityMatches[0];
+        facultyCode = resolvedEntityObj.facultyCode || resolvedEntityObj.faculty || '';
         const facUpper = String(facultyCode).toUpperCase();
         deaneryId = FACULTY_TO_DEANERY[facUpper] || '';
         const roomsMeta = getRoomsMeta() || {};
@@ -690,34 +772,20 @@ function createAiOrchestrator(deps) {
           deaneryName = roomsMeta[deaneryId].name;
         }
 
-        try {
-          const sched = await fetchCompleteEntitySchedule(role, entityObj, '');
-          if (sched && Array.isArray(sched.days)) {
-            const todayDay = sched.days.find(d => d.date === clock.todayISO || String(d.dayName || '').toLowerCase() === clock.todayDayName.toLowerCase());
-            if (todayDay && Array.isArray(todayDay.lessons)) {
-              userTodaySchedule = todayDay;
-              for (const l of todayDay.lessons) {
-                const b = parseLessonTimeBounds(l.time);
-                if (!b) continue;
-                if (clock.nowMin >= b.startMin && clock.nowMin <= b.endMin) {
-                  currentLesson = { ...l, bounds: b };
-                } else if (b.startMin > clock.nowMin && !nextLessonToday) {
-                  nextLessonToday = { ...l, bounds: b };
-                }
-              }
-              // If currently on break just after a class (< 35 min ago), treat just-ended class room as fallback origin if currentLesson absent
-              if (!currentLesson) {
-                const recentEnded = [...todayDay.lessons]
-                  .map(l => ({ l, b: parseLessonTimeBounds(l.time) }))
-                  .filter(x => x.b && clock.nowMin >= x.b.endMin && (clock.nowMin - x.b.endMin) <= 45)
-                  .sort((a, b) => b.b.endMin - a.b.endMin)[0];
-                if (recentEnded) {
-                  currentLesson = { ...recentEnded.l, bounds: recentEnded.b, justEnded: true };
-                }
-              }
+        // 0ms synchronous cache lookup first — eliminates blocking HTTP waits on fast queries
+        if (typeof getCachedEntityScheduleFast === 'function') {
+          try {
+            const syncSched = getCachedEntityScheduleFast(entityType, resolvedEntityObj, '', {
+              lite: true,
+              allowStale: true,
+              allowLocalFallback: true
+            });
+            if (syncSched) {
+              applyPersonalSchedule(syncSched);
+              personalScheduleLoadAttempted = true;
             }
-          }
-        } catch (e) {}
+          } catch (e) {}
+        }
       }
     }
 
@@ -737,7 +805,7 @@ function createAiOrchestrator(deps) {
       userTodaySchedule
     };
 
-    const origin = resolveOriginPoint(userContext, gps);
+    let origin = resolveOriginPoint(userContext, gps);
     const tone = detectUserTone(query);
 
     const recentTurns = history.slice(-8).map(item => ({
@@ -760,7 +828,7 @@ function createAiOrchestrator(deps) {
       ? `${role === 'lecturer' ? 'Преп.' : 'Группа'} ${targetName}`
       : (telegramLinked ? (firstName || 'Авторизован') : 'Гость');
 
-    return {
+    const ctxObj = {
       query,
       currentBuilding,
       currentFloor,
@@ -787,8 +855,33 @@ function createAiOrchestrator(deps) {
         currentLessonRoomId: userContext.currentLessonRoomId || null,
         academicParity: parity.type,
         timeStr
+      },
+      async ensureUserTodayScheduleLoaded() {
+        if (personalScheduleLoadAttempted || userContext.userTodaySchedule || !resolvedEntityObj) return;
+        personalScheduleLoadAttempted = true;
+        try {
+          const sched = await fetchCompleteEntitySchedule(entityType, resolvedEntityObj, '', { lite: true });
+          applyPersonalSchedule(sched);
+          userContext.currentLesson = currentLesson;
+          userContext.currentLessonRoomId = currentLesson && currentLesson.roomId ? currentLesson.roomId : null;
+          userContext.nextLessonToday = nextLessonToday;
+          userContext.userTodaySchedule = userTodaySchedule;
+          origin = resolveOriginPoint(userContext, gps);
+          ctxObj.origin = origin;
+          ctxObj.contextMeta.originSummary = origin.shortLabel;
+          ctxObj.contextMeta.originKind = origin.kind;
+          ctxObj.contextMeta.currentLessonRoomId = userContext.currentLessonRoomId;
+        } catch (e) {}
       }
     };
+
+    // Only await live personal schedule upfront if sync cache missed AND the query itself depends on personal today's lessons/origin
+    const needsPersonalTodayNow = /(?:успе[юе]\S*\s+.*(?:поесть|покушать|похавать|перекус|в\s+столов|в\s+буфет)|хватит\s+ли\s+времени|где\s+(?:ближайш\S*\s+(?:буфет|столов|туалет|wc|медпункт)|моя\s+пара)|куда\s+мне\s+идти|маршрут\s+до)/i.test(query);
+    if (!personalScheduleLoadAttempted && resolvedEntityObj && needsPersonalTodayNow) {
+      await ctxObj.ensureUserTodayScheduleLoaded();
+    }
+
+    return ctxObj;
   }
 
   // ==================== DETERMINISTIC TOOL SUITE ====================
@@ -832,7 +925,7 @@ function createAiOrchestrator(deps) {
         }
 
         const dateParam = pickWeekDateParam(weekPreference || 'current');
-        const sched = await fetchCompleteEntitySchedule(resolvedType, targetObj, dateParam);
+        const sched = await fetchScheduleFastOrLive(resolvedType, targetObj, dateParam);
         if (!sched) {
           return { found: false, reason: 'Расписание временно недоступно.' };
         }
@@ -1122,25 +1215,6 @@ function createAiOrchestrator(deps) {
           candidateIds = searchRoomsInMeta(roomsMeta, cat, 8).map(r => r.id);
         }
 
-        const filteredIds = flFilter !== null
-          ? candidateIds.filter(id => Number(roomsMeta[id]?.floor) === flFilter)
-          : candidateIds;
-
-        const useIds = filteredIds.length > 0 ? filteredIds : candidateIds;
-
-        const ranked = useIds.map(id => {
-          const node = resolveRoomNodeId(id);
-          const metrics = (originNode && node) ? computeShortestPathBetweenNodes(originNode, node) : null;
-          const card = enrichRoomCard(id);
-          return {
-            id,
-            card,
-            meters: metrics ? metrics.meters : 9999,
-            minutesText: metrics ? metrics.minutesText : null,
-            floorDiff: Math.abs((roomsMeta[id]?.floor ?? 1) - ctx.origin.floor)
-          };
-        }).filter(x => x.card).sort((a, b) => a.meters - b.meters || a.floorDiff - b.floorDiff);
-
         const allRanked = candidateIds.map(id => {
           const node = resolveRoomNodeId(id);
           const metrics = (originNode && node) ? computeShortestPathBetweenNodes(originNode, node) : null;
@@ -1153,6 +1227,12 @@ function createAiOrchestrator(deps) {
             floorDiff: Math.abs((roomsMeta[id]?.floor ?? 1) - ctx.origin.floor)
           };
         }).filter(x => x.card).sort((a, b) => a.meters - b.meters || a.floorDiff - b.floorDiff);
+
+        const filteredRanked = flFilter !== null
+          ? allRanked.filter(x => Number(x.card.floor) === flFilter)
+          : allRanked;
+
+        const ranked = filteredRanked.length > 0 ? filteredRanked : allRanked;
 
         const capLimit = (cat === 'dekanat' && ranked.length > 1) || highlightAll ? 10 : 5;
         const top = ranked.slice(0, capLimit);
@@ -1444,7 +1524,7 @@ function createAiOrchestrator(deps) {
           return { found: false, reason: `Преподаватель «${lecturerQuery}» не найден в индексе.` };
         }
         const lec = matches[0];
-        const sched = await fetchCompleteEntitySchedule('lecturer', lec, '');
+        const sched = await fetchScheduleFastOrLive('lecturer', lec, '');
         const lMeta = resolveLecturerMeta(lec.name) || {};
         const deptName = sched?.department || lMeta.department || lec.department || '';
 
@@ -1628,9 +1708,10 @@ function createAiOrchestrator(deps) {
           return { found: false, reason: `Не найдено расписание для ${ctx.user.targetName}.` };
         }
 
+        const myEntityType = ctx.user.role === 'lecturer' ? 'lecturer' : 'group';
         const [mySched, peerSched] = await Promise.all([
-          fetchCompleteEntitySchedule(ctx.user.role, myMatches[0], ''),
-          fetchCompleteEntitySchedule(peerType, peerObj, '')
+          fetchScheduleFastOrLive(myEntityType, myMatches[0], ''),
+          fetchScheduleFastOrLive(peerType, peerObj, '')
         ]);
         const daysRes = computeCommonWindowsFromDays(mySched?.days || [], peerSched?.days || [], RGRTU_BELL_SLOTS, dayFilter || null);
         const card = {
@@ -2066,7 +2147,7 @@ function createAiOrchestrator(deps) {
             weekPreference: weekPref
           });
           if (schedRes.found) {
-            const count = schedRes.days.reduce((a, d) => a + d.lessons.length, 0);
+            const count = schedRes.days.reduce((a, d) => a + (d.pairsCount ?? d.lessons.length), 0);
             const periodNote = schedRes.sliceLabel || dayFilter;
             const eLabel = ctx.user.role === 'lecturer' ? schedRes.fullName : `Группа ${schedRes.name}`;
             return finalizePayload(ctx, collector, {
@@ -2081,26 +2162,52 @@ function createAiOrchestrator(deps) {
       }
     }
 
+    // 6.5 Quick direct entity lookup ("расписание 546", "пары Устюкова на завтра") and clear single-intent campus fast-paths
+    const hasGeminiKey = Boolean((process.env.GEMINI_API_KEY || '').trim()) && Date.now() >= geminiQuotaCooldownUntil;
+    const hasMultiClauseConnector = /(?:\s+и\s+(?:где|что|каки|успе|кто|когда|покажи|выдели|расскажи|ещ[её])|\s+а\s+(?:также|ещ[её]))/i.test(q);
+    const isComplexConversational = q.length > 105
+      || (ctx.tone === 'rude' && hasGeminiKey)
+      || (hasMultiClauseConnector && hasGeminiKey);
+
+    if (!isComplexConversational) {
+      const quickIntent = await resolveDeterministicCampusIntent(ctx, collector, tools, {
+        allowUnknownRefusal: false,
+        skipSmallTalk: true,
+        modelUsed: 'local-fast-path',
+        fastPathOnly: true
+      });
+      if (quickIntent) return quickIntent;
+    }
+
     return null;
   }
 
   /**
-   * Complete deterministic fallback used when GEMINI_API_KEY is absent or Gemini errors/times out.
+   * Shared deterministic intent resolver: used in low-latency fast-path (strict unambiguous intents)
+   * and as full offline/timeout fallback (including anti-hallucination refusal).
    */
-  async function runDeterministicFallback(ctx, collector, tools) {
+  async function resolveDeterministicCampusIntent(ctx, collector, tools, options = {}) {
+    const {
+      allowUnknownRefusal = true,
+      skipSmallTalk = false,
+      modelUsed = 'local-deterministic',
+      fastPathOnly = false
+    } = options;
     const qRaw = ctx.query;
     const q = qRaw.toLowerCase().replace(/ё/g, 'е').trim();
     const roomsMeta = getRoomsMeta() || {};
     const tonePrefix = ctx.tone === 'rude' ? 'Ладно, без лишней драмы — вот точный ответ: ' : '';
 
-    // 0. Greetings & small talk fallback
-    const smallTalk = matchGreetingOrSmallTalk(q, qRaw, ctx, roomsMeta);
-    if (smallTalk) {
-      return finalizePayload(ctx, collector, {
-        replyText: smallTalk.replyText,
-        followUpChips: smallTalk.followUpChips,
-        modelUsed: 'local-deterministic'
-      });
+    if (!skipSmallTalk) {
+      // 0. Greetings & small talk fallback
+      const smallTalk = matchGreetingOrSmallTalk(q, qRaw, ctx, roomsMeta);
+      if (smallTalk) {
+        return finalizePayload(ctx, collector, {
+          replyText: smallTalk.replyText,
+          followUpChips: smallTalk.followUpChips,
+          modelUsed
+        });
+      }
     }
 
     // 1. Personal profile check when user asks about "my classes / my deanery" as Guest
@@ -2110,15 +2217,18 @@ function createAiOrchestrator(deps) {
       return finalizePayload(ctx, collector, {
         replyText: `${tonePrefix}Я пока вас не узнаю — вы не вошли через Telegram и не указали свою группу в профиле. Авторизуйтесь в один клик, чтобы я видел ваше расписание и деканат.`,
         followUpChips: ['Какие аудитории сейчас свободны?', 'Где ближайшая столовая?'],
-        modelUsed: 'local-deterministic'
+        modelUsed
       });
     }
 
     // 2. Smart Scenario: Check meal time
     if (/(?:успе[юе]\S*\s+(?:ли\s+)?(?:я\s+|мне\s+)?(?:сбегать\s+|сходить\s+)?(?:поесть|покушать|похавать|перекус|в\s+столов|в\s+буфет)|хватит\s+ли\s+времени\s+(?:поесть|перекус|на\s+столов|в\s+буфет))/i.test(q)) {
+      if (typeof ctx.ensureUserTodayScheduleLoaded === 'function') {
+        await ctx.ensureUserTodayScheduleLoaded();
+      }
       const meal = await tools.check_meal_time();
       if (meal.found === false) {
-        return finalizePayload(ctx, collector, { replyText: meal.reason, modelUsed: 'local-deterministic' });
+        return finalizePayload(ctx, collector, { replyText: meal.reason, modelUsed });
       }
       let timeNote = '';
       if (meal.hasMoreClassesToday === false) {
@@ -2131,7 +2241,7 @@ function createAiOrchestrator(deps) {
       return finalizePayload(ctx, collector, {
         replyText: `${tonePrefix}${timeNote}`,
         followUpChips: ['Где ближайший туалет?', 'Какие аудитории сейчас свободны?'],
-        modelUsed: 'local-deterministic'
+        modelUsed
       });
     }
 
@@ -2143,7 +2253,7 @@ function createAiOrchestrator(deps) {
       const res = await tools.find_common_windows({ peerName: peerQuery, dayFilter: dayFilter || '' });
       if (res.needsProfile) {
         collector.needsLogin = true;
-        return finalizePayload(ctx, collector, { replyText: `${tonePrefix}Я пока вас не узнаю. Войдите через Telegram или выберите группу в профиле, чтобы сравнить окна.`, modelUsed: 'local-deterministic' });
+        return finalizePayload(ctx, collector, { replyText: `${tonePrefix}Я пока вас не узнаю. Войдите через Telegram или выберите группу в профиле, чтобы сравнить окна.`, modelUsed });
       }
       if (res.found) {
         const count = (res.days || []).reduce((s, d) => s + (d.commonSlots ? d.commonSlots.length : 0), 0);
@@ -2152,7 +2262,7 @@ function createAiOrchestrator(deps) {
             ? `${tonePrefix}Нашёл ${count} общих свободных слотов между ${res.myName} и ${res.peerName} на этой неделе:`
             : `${tonePrefix}Совпадающих окон между парой и парой у ${res.myName} и ${res.peerName} не нашлось — посмотри время после окончания занятий.`,
           followUpChips: [`Где аудитории с розетками?`, 'Успею ли поесть?'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
     }
@@ -2168,7 +2278,7 @@ function createAiOrchestrator(deps) {
         return finalizePayload(ctx, collector, {
           replyText: `${tonePrefix}Сейчас на карте нет одобренных модератором меток розеток и Wi-Fi, поэтому не могу подтвердить их наличие в конкретных аудиториях. Посмотрите свободные аудитории прямо сейчас или добавьте метку после входа через Telegram.`,
           followUpChips: ['Какие аудитории сейчас свободны?', 'Где сейчас можно посидеть?'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
       return finalizePayload(ctx, collector, {
@@ -2176,7 +2286,7 @@ function createAiOrchestrator(deps) {
           ? `${tonePrefix}Подобрал свободные аудитории рядом с одобренными метками розеток и Wi-Fi:`
           : `${tonePrefix}Рядом с одобренными метками розеток и Wi-Fi на этом фильтре сейчас нет свободных аудиторий.`,
         followUpChips: ['Какие аудитории сейчас свободны?', 'Где ближайший кофе/буфет?'],
-        modelUsed: 'local-deterministic'
+        modelUsed
       });
     }
 
@@ -2188,7 +2298,7 @@ function createAiOrchestrator(deps) {
           ? `${tonePrefix}Для учёбы или работы за ноутбуком сейчас свободно аудиторий: ${freeRes.totalFree}. Включил подсветку свободных помещений на карте (наличие розеток уточняйте по меткам на карте).`
           : `${tonePrefix}Кэш аудиторий ещё прогревается (${freeRes.progress}). Повторите запрос через пару секунд.`,
         followUpChips: ['Свободные на 3 этаже', 'Где аудитории с розетками и Wi-Fi?'],
-        modelUsed: 'local-deterministic'
+        modelUsed
       });
     }
 
@@ -2202,7 +2312,7 @@ function createAiOrchestrator(deps) {
         return finalizePayload(ctx, collector, {
           replyText: `${tonePrefix}Вот краткая справка по RadikMap. Полный список возможностей доступен по кнопке ниже:`,
           followUpChips: ['Как работает 2.5D маршрут?', 'Как включить GPS?'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
     }
@@ -2216,7 +2326,7 @@ function createAiOrchestrator(deps) {
         return finalizePayload(ctx, collector, {
           replyText: `${tonePrefix}Подсветил ректорские помещения (ректор и проректоры) по всему корпусу (${hl.totalFound} шт., сейчас открыт ${hl.highlightedFloor} эт. — можно переключать этажи или включить 2.5D).`,
           followUpChips: ['Выдели деканаты', 'Выдели кафедры'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
     }
@@ -2226,7 +2336,7 @@ function createAiOrchestrator(deps) {
         return finalizePayload(ctx, collector, {
           replyText: `${tonePrefix}Подсветил технические и служебные помещения по всему корпусу (всего ${hl.totalFound} шт., на ${hl.highlightedFloor} эт. — ${hl.highlightedCount}). Можно переключать этажи или открыть 2.5D.`,
           followUpChips: ['Выдели кафедры', 'Туалеты на этом этаже'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
     }
@@ -2246,7 +2356,7 @@ function createAiOrchestrator(deps) {
         return finalizePayload(ctx, collector, {
           replyText: `${tonePrefix}Подсветил по всему корпусу: ${hl.label} (всего ${hl.totalFound} шт., на ${hl.highlightedFloor} эт. — ${hl.highlightedCount}). Переключайте этажи или откройте 2.5D-режим.`,
           followUpChips: ['Выдели деканаты', 'Выдели ректорские помещения'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
     }
@@ -2291,7 +2401,7 @@ function createAiOrchestrator(deps) {
               : (rule.category === 'wc' && poiRes.needsGenderClarification
                   ? ['Мужские туалеты', 'Женские туалеты', 'Где ближайшая столовая?']
                   : ['Где ближайшая столовая?', 'Какие аудитории сейчас свободны?']),
-            modelUsed: 'local-deterministic'
+            modelUsed
           });
         }
       }
@@ -2315,7 +2425,7 @@ function createAiOrchestrator(deps) {
           return finalizePayload(ctx, collector, {
             replyText: `${tonePrefix}${res.fullName}: ${stText}${nextHint}${deptHint}`,
             followUpChips: [`Расписание ${lec.name} на завтра`, `Кафедра ${res.department || lec.name}`],
-            modelUsed: 'local-deterministic'
+            modelUsed
           });
         }
       }
@@ -2327,7 +2437,7 @@ function createAiOrchestrator(deps) {
     const dayFilter = detectDayFilterInQuery(q) || '';
     const weekPref = detectWeekPreferenceInQuery(q);
 
-    if (matchedLecs.length > 0) {
+    if (matchedLecs.length > 0 && (!fastPathOnly || matchedLecs.length === 1 || /(?:расписан|пары|занят|у\s+|в\s+|на\s+|завтра|сегодня|послезавтра|вчера)/i.test(q))) {
       const schedRes = await tools.get_schedule({ entityType: 'lecturer', entityName: matchedLecs[0].name, dayFilter, weekPreference: weekPref });
       if (schedRes.found) {
         const countTotal = schedRes.days.reduce((a, d) => a + (d.pairsCount ?? d.lessons.length), 0);
@@ -2337,14 +2447,14 @@ function createAiOrchestrator(deps) {
             ? `${tonePrefix}${schedRes.fullName} (${schedRes.weekLabel}): нашёл ${countTotal} ${countTotal === 1 ? 'пару' : (countTotal < 5 ? 'пары' : 'пар')}${periodNote ? ` (${periodNote})` : ''}.`
             : `${tonePrefix}У ${schedRes.fullName} ${periodNote ? `в выбранные дни (${periodNote})` : 'на выбранной неделе'} пар по расписанию нет.`,
           followUpChips: [`Где сейчас ${matchedLecs[0].name}?`, 'Расписание звонков'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
     }
 
     if (matchedGrps.length > 0 || (isPersonalAsk && ctx.user.targetName)) {
       const targetName = matchedGrps.length > 0 ? matchedGrps[0].name : ctx.user.targetName;
-      const eType = matchedGrps.length > 0 ? 'group' : ctx.user.role;
+      const eType = matchedGrps.length > 0 ? 'group' : (ctx.user.role === 'lecturer' ? 'lecturer' : 'group');
       const schedRes = await tools.get_schedule({ entityType: eType, entityName: targetName, dayFilter, weekPreference: weekPref });
       if (schedRes.found) {
         const count = schedRes.days.reduce((a, d) => a + (d.pairsCount ?? d.lessons.length), 0);
@@ -2354,31 +2464,66 @@ function createAiOrchestrator(deps) {
             ? `${tonePrefix}${eType === 'lecturer' ? schedRes.fullName : `Группа ${schedRes.name}`} (${schedRes.weekLabel}): ${count} ${count === 1 ? 'пара' : (count < 5 ? 'пары' : 'пар')}${periodNote ? ` (${periodNote})` : ''}.`
             : `${tonePrefix}У ${eType === 'lecturer' ? schedRes.fullName : `группы ${schedRes.name}`} ${periodNote ? `в выбранные дни (${periodNote})` : 'на выбранной неделе'} пар нет.`,
           followUpChips: ['Успею ли поесть?', 'Где ближайший буфет?'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
     }
 
-    // Follow-up on previous entity ("а в четверг?", "а во вторник-четверг?", "а послезавтра?", "а вчера?") — strictly for day follow-ups or explicit pronouns
-    const isEntityFollowUp = ctx.lastEntitySchedule && (
+    // Follow-up on previous entity ("а в четверг?", "а во вторник-четверг?", "а послезавтра?", "а вчера?", "а на следующей неделе?")
+    const followEntity = ctx.lastEntitySchedule || (ctx.user.targetName
+      ? { type: ctx.user.role === 'lecturer' ? 'lecturer' : 'group', name: ctx.user.targetName }
+      : null);
+    const blocksFollowUpToOtherIntent = /(?:свободн|пуст|посидет|ауд|каб|этаж|маршрут|от\s+.+\s+до|туд[ау]|там\b|в\s+ней)/i.test(q);
+    const isEntityFollowUp = followEntity && !blocksFollowUpToOtherIntent && (
       /^(?:а\s+(?:в|во|на|со?|через)\s+|а\s+позавчера|а\s+вчера|а\s+завтра|а\s+сегодня|а\s+послезавтра)/i.test(q)
-      || (Boolean(dayFilter) && q.length <= 36)
+      || ((Boolean(dayFilter) || weekPref !== 'current') && q.length <= 40)
       || /(?:у\s+него|у\s+нее|у\s+них|его\s+расписание|ее\s+расписание|всю\s+неделю)/i.test(q)
     );
     if (isEntityFollowUp) {
       const schedRes = await tools.get_schedule({
-        entityType: ctx.lastEntitySchedule.type,
-        entityName: ctx.lastEntitySchedule.name,
+        entityType: followEntity.type,
+        entityName: followEntity.name,
         dayFilter,
         weekPreference: weekPref
       });
       if (schedRes.found) {
+        const count = schedRes.days.reduce((a, d) => a + (d.pairsCount ?? d.lessons.length), 0);
         const periodNote = schedRes.sliceLabel || dayFilter;
+        const eLabel = followEntity.type === 'lecturer' ? schedRes.fullName : `Группа ${schedRes.name}`;
         return finalizePayload(ctx, collector, {
-          replyText: `${tonePrefix}Вот расписание для ${schedRes.fullName}${periodNote ? ` (${periodNote})` : ''}:`,
-          followUpChips: ['Открыть всю неделю', 'Где сейчас преподаватель?'],
-          modelUsed: 'local-deterministic'
+          replyText: count > 0
+            ? `${tonePrefix}${eLabel} (${schedRes.weekLabel}): ${count} ${count === 1 ? 'пара' : (count < 5 ? 'пары' : 'пар')}${periodNote ? ` (${periodNote})` : ''}.`
+            : `${tonePrefix}У ${followEntity.type === 'lecturer' ? schedRes.fullName : `группы ${schedRes.name}`} ${periodNote ? `в выбранные дни (${periodNote})` : 'на выбранной неделе'} пар нет.`,
+          followUpChips: followEntity.type === 'lecturer'
+            ? ['Открыть всю неделю', `Где сейчас ${followEntity.name}?`]
+            : ['Успею ли поесть?', 'Где ближайший буфет?'],
+          modelUsed
         });
+      }
+    }
+
+    // Room anaphora follow-up ("маршрут туда", "какие там пары?", "она свободна?")
+    if (ctx.lastRoomIds && ctx.lastRoomIds.length > 0 && /(?:туд[ау]|там\b|в\s+ней|в\s+этой\s+ауд|она\s+свободн|какие\s+там\s+пар)/i.test(q)) {
+      const targetRoomId = ctx.lastRoomIds[0];
+      if (/(?:маршрут|дойти|добрать|как\s+пройти|туд[ау])/i.test(q) && !/пар/i.test(q)) {
+        const rRes = await tools.calculate_campus_route({ toQuery: targetRoomId });
+        if (rRes.found) {
+          return finalizePayload(ctx, collector, {
+            replyText: `${tonePrefix}Маршрут до «${rRes.toRoom.name}» готов (${rRes.meters ? `~${rRes.meters} м, ${rRes.minutesText}` : 'построен'}). Нажмите кнопку маршрута ниже:`,
+            followUpChips: ['Какие там пары сегодня?', 'Где ближайший туалет?'],
+            modelUsed
+          });
+        }
+      } else {
+        const roomCheck = await tools.check_room_status({ roomQuery: targetRoomId, dayFilter });
+        if (roomCheck.found && roomCheck.room) {
+          const r = roomCheck.room;
+          return finalizePayload(ctx, collector, {
+            replyText: `${tonePrefix}${r.name} находится на ${r.floor} этаже${r.statusText ? `. ${r.statusText}` : '.'}`,
+            followUpChips: [`Маршрут до ${r.shortName || r.name}`, 'Где ближайшая столовая?'],
+            modelUsed
+          });
+        }
       }
     }
 
@@ -2396,7 +2541,7 @@ function createAiOrchestrator(deps) {
           ? `${tonePrefix}Сейчас свободно учебных аудиторий: ${freeRes.totalFree}. Включил подсветку на карте и фильтр по этажам.`
           : `${tonePrefix}Кэш аудиторий ещё прогревается (${freeRes.progress}). Повторите запрос через пару секунд.`,
         followUpChips: ['Свободные на 3 этаже', 'Аудитории с розетками'],
-        modelUsed: 'local-deterministic'
+        modelUsed
       });
     }
 
@@ -2408,27 +2553,30 @@ function createAiOrchestrator(deps) {
         return finalizePayload(ctx, collector, {
           replyText: `${tonePrefix}Маршрут до «${rRes.toRoom.name}» готов (${rRes.meters ? `~${rRes.meters} м, ${rRes.minutesText}` : 'построен'}). Нажмите кнопку маршрута ниже:`,
           followUpChips: ['Какие пары в этой аудитории?', 'Где ближайший туалет?'],
-          modelUsed: 'local-deterministic'
+          modelUsed
         });
       }
     }
 
     // 12. Room status / ambiguity (50 <-> 050)
-    const roomCheck = await tools.check_room_status({ roomQuery: qRaw, dayFilter });
-    if (roomCheck.found) {
-      if (roomCheck.ambiguous) {
+    const looksLikeRoomQuery = !fastPathOnly || /(?:ауд|каб|\d{2,4}[а-яa-z]?|актов|читальн|клоповник)/i.test(q);
+    if (looksLikeRoomQuery) {
+      const roomCheck = await tools.check_room_status({ roomQuery: qRaw, dayFilter });
+      if (roomCheck.found && (!fastPathOnly || !roomCheck.ambiguous || /\d/.test(q))) {
+        if (roomCheck.ambiguous) {
+          return finalizePayload(ctx, collector, {
+            replyText: `${tonePrefix}По запросу нашлось несколько аудиторий — уточните, какая именно вам нужна:`,
+            followUpChips: roomCheck.candidates.slice(0, 3).map(c => `Аудитория ${c.shortName || c.name}`),
+            modelUsed
+          });
+        }
+        const r = roomCheck.room;
         return finalizePayload(ctx, collector, {
-          replyText: `${tonePrefix}По запросу нашлось несколько аудиторий — уточните, какая именно вам нужна:`,
-          followUpChips: roomCheck.candidates.slice(0, 3).map(c => `Аудитория ${c.shortName || c.name}`),
-          modelUsed: 'local-deterministic'
+          replyText: `${tonePrefix}${r.name} находится на ${r.floor} этаже${r.statusText ? `. ${r.statusText}` : '.'}`,
+          followUpChips: [`Маршрут до ${r.shortName || r.name}`, `Пары в ${r.shortName || r.name} сегодня`],
+          modelUsed
         });
       }
-      const r = roomCheck.room;
-      return finalizePayload(ctx, collector, {
-        replyText: `${tonePrefix}${r.name} находится на ${r.floor} этаже${r.statusText ? `. ${r.statusText}` : '.'}`,
-        followUpChips: [`Маршрут до ${r.shortName || r.name}`, `Пары в ${r.shortName || r.name} сегодня`],
-        modelUsed: 'local-deterministic'
-      });
     }
 
     // 13. Subject rooms (MAX 3!)
@@ -2439,15 +2587,31 @@ function createAiOrchestrator(deps) {
       return finalizePayload(ctx, collector, {
         replyText: `${tonePrefix}Дисциплина «${subjRes.subjects[0]}» проходит в ${subjRes.rooms.length} ${subjRes.rooms.length === 1 ? 'аудитории' : 'аудиториях'}${subjRes.lecturers.length ? ` (${subjRes.lecturers.slice(0, 2).join(', ')})` : ''}.`,
         followUpChips: ['Какие аудитории сейчас свободны?', 'Где ближайшая столовая?'],
-        modelUsed: 'local-deterministic'
+        modelUsed
       });
+    }
+
+    if (!allowUnknownRefusal) {
+      return null;
     }
 
     // 14. Anti-hallucination honest refusal
     return finalizePayload(ctx, collector, {
       replyText: `${tonePrefix}У меня нет актуальной информации об этом в базе кампуса и справочнике. Спроси про расписание группы или преподавателя, номер аудитории, столовую, туалеты или как пользоваться сайтом.`,
       followUpChips: ['Какие аудитории сейчас свободны?', 'Как пользоваться сайтом?', 'Расписание звонков'],
-      modelUsed: 'local-deterministic'
+      modelUsed
+    });
+  }
+
+  /**
+   * Complete deterministic fallback used when GEMINI_API_KEY is absent or Gemini errors/times out.
+   */
+  async function runDeterministicFallback(ctx, collector, tools) {
+    return resolveDeterministicCampusIntent(ctx, collector, tools, {
+      allowUnknownRefusal: true,
+      skipSmallTalk: false,
+      modelUsed: 'local-deterministic',
+      fastPathOnly: false
     });
   }
 
@@ -2609,6 +2773,12 @@ function createAiOrchestrator(deps) {
       ? ctx.user.userTodaySchedule.lessons.map(l => `${l.time} ${l.subject} (${l.roomShort || '?'})`).join('; ')
       : 'пар не найдено или гость';
 
+    const kb = userStore.getKnowledgeBase() || {};
+    const customFacts = Array.isArray(kb.customFacts) ? kb.customFacts : [];
+    const factsSummary = customFacts.length > 0
+      ? customFacts.slice(0, 8).map(f => `${f.title || 'Факт'}: ${String(f.text || '').replace(/\s+/g, ' ').slice(0, 120)}`).join(' | ')
+      : '';
+
     const sysCtx = [
       `[SYSTEM_CONTEXT]`,
       `- Дата и время (МСК): ${ctx.clock.todayISO} (${ctx.clock.todayDayName}), ${ctx.clock.timeStr}`,
@@ -2620,6 +2790,8 @@ function createAiOrchestrator(deps) {
       `- Открытый этаж на карте: ${ctx.currentFloor} эт. (корпус ${ctx.currentBuilding})`,
       `- Тональность собеседника: ${ctx.tone}`,
       ctx.lastEntitySchedule ? `- Предыдущая сущность в диалоге: ${ctx.lastEntitySchedule.type} = ${ctx.lastEntitySchedule.name}` : '',
+      (ctx.lastRoomIds && ctx.lastRoomIds.length > 0) ? `- Недавние аудитории в диалоге: ${ctx.lastRoomIds.slice(0, 4).join(', ')}` : '',
+      factsSummary ? `- База знаний кампуса: ${factsSummary}` : '',
       `[/SYSTEM_CONTEXT]`
     ].filter(Boolean).join('\n');
 
@@ -2641,9 +2813,35 @@ ${toneInstruction}
 10. Главный ответ (reply_text) пиши сжато: 1–3 коротких предложения, без текстовых таблиц — карточки интерфейс отрисует сам!`;
   }
 
+  function buildContextualFollowUps(collector) {
+    if (collector.mealCard) {
+      return ['Где ближайший туалет?', 'Какие аудитории сейчас свободны?'];
+    }
+    if (collector.openFreePanel || collector.freeWidget) {
+      return ['Свободные на 3 этаже', 'Аудитории с розетками'];
+    }
+    if (collector.mapHighlightCategory) {
+      return ['Выдели деканаты', 'Где ближайшая столовая?'];
+    }
+    if (collector.entitySchedule && collector.entitySchedule.type === 'lecturer') {
+      return [`Где сейчас ${collector.entitySchedule.name}?`, 'Расписание звонков'];
+    }
+    if (collector.scheduleCards.length > 0) {
+      return ['Успею ли поесть?', 'Где ближайший буфет?'];
+    }
+    if (collector.guideCards.length > 0) {
+      return ['Как работает 2.5D маршрут?', 'Какие аудитории сейчас свободны?'];
+    }
+    return ['Какие аудитории сейчас свободны?', 'Где ближайшая столовая?'];
+  }
+
   async function processWithGemini(ctx, collector, tools) {
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) return null;
+
+    if (typeof ctx.ensureUserTodayScheduleLoaded === 'function') {
+      await ctx.ensureUserTodayScheduleLoaded();
+    }
 
     const { ai, Type, ThinkingLevel } = await getGenAiSdk(apiKey);
     const functionDeclarations = buildGeminiFunctionDeclarations(Type);
@@ -2742,26 +2940,24 @@ ${toneInstruction}
       collector.needsLogin = true;
     }
 
-    // Final Structured JSON Output pass (only reply_text + follow_up_chips + card/action refinement)
-    // Keeping schemas clean and verified from toolContext prevents hallucinated roomIds!
-    const formatPrompt = `Сформулируй финальный JSON-ответ пользователю на запрос "${ctx.query}".
-Черновик ответа ассистента: "${draftText || 'Держи актуальные данные по твоему запросу.'}"
+    // Skip redundant 3rd LLM JSON formatting round-trip whenever draftText is already formed
+    let parsedJson = {};
+    const remainingForFormat = deadline - Date.now();
+    if (!draftText && remainingForFormat >= 3500) {
+      const formatPrompt = `Сформулируй финальный JSON-ответ пользователю на запрос "${ctx.query}".
 Собранные данные инструментов: ${JSON.stringify({
-      schedulesCount: collector.scheduleCards.length,
-      roomsCount: collector.roomIds.size,
-      ambiguous: Boolean(collector.ambiguousCandidates),
-      mealCard: collector.mealCard || null,
-      openFreePanel: collector.openFreePanel,
-      needsLogin: collector.needsLogin,
-      guideFound: collector.guideCards.length > 0
-    })}
+        schedulesCount: collector.scheduleCards.length,
+        roomsCount: collector.roomIds.size,
+        ambiguous: Boolean(collector.ambiguousCandidates),
+        mealCard: collector.mealCard || null,
+        openFreePanel: collector.openFreePanel,
+        needsLogin: collector.needsLogin,
+        guideFound: collector.guideCards.length > 0
+      })}
 Правила:
 - reply_text: 1–3 живых коротких предложения на русском языке в нужном тоне (${ctx.tone}). Не дублируй таблицы расписания текстом — карточки уже прикреплены. Если mealCard.hasMoreClassesToday === false, чётко напиши, что пары на сегодня уже закончились и спешить к перемене не нужно.
 - follow_up_chips: ровно 2–3 коротких вопроса-продолжения (до 5 слов каждый) по теме диалога.`;
 
-    let parsedJson = {};
-    const remainingForFormat = deadline - Date.now();
-    if (!draftText || remainingForFormat >= 3500) {
       try {
         const structuredResp = await generateWithRetry({
           model: AI_MODEL_NAME,
@@ -2801,11 +2997,7 @@ ${toneInstruction}
       collector.roomListTitle = parsedJson.room_list_title;
     }
 
-    const fallbackFollowUps = collector.mealCard
-      ? ['Где ближайший туалет?', 'Какие аудитории сейчас свободны?']
-      : (collector.scheduleCards.length > 0
-          ? ['Успею ли поесть?', 'Где ближайший буфет?']
-          : ['Какие аудитории сейчас свободны?', 'Где ближайшая столовая?']);
+    const fallbackFollowUps = buildContextualFollowUps(collector);
 
     return finalizePayload(ctx, collector, {
       replyText: parsedJson.reply_text || draftText || 'Готово!',
@@ -2830,6 +3022,7 @@ ${toneInstruction}
       `u:${ctx.user.targetName || 'guest'}`,
       `o:${ctx.origin.kind}:${ctx.origin.roomId}`,
       `e:${ctx.lastEntitySchedule ? `${ctx.lastEntitySchedule.type}:${ctx.lastEntitySchedule.name}` : ''}`,
+      `r:${(ctx.lastRoomIds || []).slice(0, 3).join(',')}`,
       `m:${approvedMarkersCount}:${kbFactsCount}`,
       `t:${timeBucket}`
     ].join('|');
@@ -2860,6 +3053,13 @@ ${toneInstruction}
     // 1. Instant <5ms Fast-Path for trivial queries (greetings, bell schedule, week parity)
     const fastResult = await tryFastPath(ctx, collector, tools);
     if (fastResult) {
+      if (ctx.query && !collector.openFreePanel) {
+        if (aiResponseCache.size >= AI_CACHE_MAX_SIZE) {
+          const oldest = aiResponseCache.keys().next().value;
+          if (oldest) aiResponseCache.delete(oldest);
+        }
+        aiResponseCache.set(cacheKey, fastResult);
+      }
       return fastResult;
     }
 
@@ -2920,6 +3120,7 @@ ${toneInstruction}
   return {
     processAiQuery,
     invalidateGraphCaches,
+    ensureSvgCentroids,
     resolveRoomNodeId,
     buildAiSystemContext,
     detectDaySliceInQuery,

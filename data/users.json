@@ -1,5 +1,5 @@
 {
-  "templateSchemaVersion": 3,
+  "templateSchemaVersion": 5,
   "users": {
     "web_rspu2t1k0mvzddsxq": {
       "id": "web_rspu2t1k0mvzddsxq",
@@ -29,15 +29,15 @@
       "notificationsEnabled": true,
       "theme": "light",
       "createdAt": 1793634767503,
-      "updatedAt": 1794950287758,
+      "updatedAt": 1795002336336,
       "lastNotifiedSlot": "2026-11-17|815",
       "favorites": [
         "group:546"
       ],
       "recentViews": {
         "group:546": {
-          "count": 120,
-          "lastViewedAt": 1794944117795
+          "count": 121,
+          "lastViewedAt": 1795001627314
         },
         "group:546М": {
           "count": 21,
@@ -617,7 +617,6 @@
       "notifiedSlots": []
     }
   },
-  "authCodes": {},
   "authSessions": {},
   "botConfig": {
     "webappUrl": "https://radikmap.ai.studio/",

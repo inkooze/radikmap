@@ -110,6 +110,9 @@ let raspDirectoryMeta = {
 let lecturersReportList = [];
 let scheduleCache = {};
 let entityScheduleCache = {};
+let entityCacheKeysByPrefix = new Map(); // `${type}:${entityName}` -> Set<fullCacheKey>
+const entityScheduleInflight = new Map();
+let freeNowSnapshotCache = new Map(); // buildingKey -> { data, expiresAt }
 let cacheStatus = { ready: false, warming: false, progress: '0/0', lastUpdate: null };
 let universitySyncStatus = { running: false, done: 0, total: 0, lastCompletedAt: null };
 let scheduleIndex = {
@@ -264,28 +267,75 @@ function sanitizeEntityCacheRoomShorts(cacheObj) {
   }
 }
 
+function getEntityCachePrefixFromKey(cacheKey) {
+  const s = String(cacheKey || '');
+  const lastColon = s.lastIndexOf(':');
+  return lastColon > 0 ? s.slice(0, lastColon + 1) : '';
+}
+
+function indexEntityScheduleCacheKey(cacheKey) {
+  const prefix = getEntityCachePrefixFromKey(cacheKey);
+  if (!prefix) return;
+  let set = entityCacheKeysByPrefix.get(prefix);
+  if (!set) {
+    set = new Set();
+    entityCacheKeysByPrefix.set(prefix, set);
+  }
+  set.add(cacheKey);
+}
+
+function rebuildEntityCacheIndex() {
+  entityCacheKeysByPrefix = new Map();
+  for (const k of Object.keys(entityScheduleCache || {})) {
+    indexEntityScheduleCacheKey(k);
+  }
+}
+
+function setEntityScheduleCacheEntry(cacheKey, entry) {
+  if (!cacheKey || !entry) return;
+  entityScheduleCache[cacheKey] = entry;
+  indexEntityScheduleCacheKey(cacheKey);
+}
+
 function loadEntityCacheFromDisk() {
   try {
     if (fs.existsSync(ENTITY_CACHE_FILE)) {
       entityScheduleCache = JSON.parse(fs.readFileSync(ENTITY_CACHE_FILE, 'utf8'));
       sanitizeEntityCacheRoomShorts(entityScheduleCache);
+      rebuildEntityCacheIndex();
     }
   } catch (e) {
     entityScheduleCache = {};
+    entityCacheKeysByPrefix = new Map();
   }
 }
 
 let _entityCacheTimer = null;
+let _entityCacheWriting = false;
+let _entityCacheDirty = false;
 function saveEntityCacheToDisk() {
-  if (_entityCacheTimer) clearTimeout(_entityCacheTimer);
+  _entityCacheDirty = true;
+  if (_entityCacheTimer) return;
   _entityCacheTimer = setTimeout(async () => {
     _entityCacheTimer = null;
+    if (_entityCacheWriting || !_entityCacheDirty) return;
+    _entityCacheWriting = true;
     try {
-      const tmp = `${ENTITY_CACHE_FILE}.tmp`;
-      await fs.promises.writeFile(tmp, JSON.stringify(entityScheduleCache), 'utf8');
-      await fs.promises.rename(tmp, ENTITY_CACHE_FILE);
-    } catch (e) {}
-  }, 400);
+      while (_entityCacheDirty) {
+        _entityCacheDirty = false;
+        const serialized = JSON.stringify(entityScheduleCache);
+        const tmp = `${ENTITY_CACHE_FILE}.tmp`;
+        await fs.promises.writeFile(tmp, serialized, 'utf8');
+        await fs.promises.rename(tmp, ENTITY_CACHE_FILE);
+      }
+    } catch (e) {
+    } finally {
+      _entityCacheWriting = false;
+    }
+  }, 5000);
+  if (_entityCacheTimer && typeof _entityCacheTimer.unref === 'function') {
+    _entityCacheTimer.unref();
+  }
 }
 
 function getCurrentMoscowMondayISO() {
@@ -648,6 +698,7 @@ function rebuildScheduleIndex() {
     .map(([date, dayName]) => ({ date, dayName }));
 
   scheduleIndex = { lecturers, groups, orderedDates, departmentRoomsIndex };
+  freeNowSnapshotCache.clear();
   console.log(`[index] Проиндексировано преподавателей: ${lecturers.size}, групп: ${groups.size}`);
 }
 
@@ -785,12 +836,21 @@ function buildDefaultDaysFromEntityObj(entityObj) {
 function getAllCachedDaysForGroup(groupName, fallbackDays = [], entityObj = null) {
   const prefix = `group:${groupName}:`;
   const combinedDays = [];
-  const seenCacheKeys = new Set();
+  const indexedKeys = entityCacheKeysByPrefix.get(prefix);
 
-  for (const [k, v] of Object.entries(entityScheduleCache)) {
-    if (k.startsWith(prefix) && v && Array.isArray(v.days)) {
-      seenCacheKeys.add(k);
-      combinedDays.push(...v.days);
+  if (indexedKeys && indexedKeys.size > 0) {
+    for (const k of indexedKeys) {
+      const v = entityScheduleCache[k];
+      if (v && Array.isArray(v.days)) {
+        combinedDays.push(...v.days);
+      }
+    }
+  } else {
+    for (const [k, v] of Object.entries(entityScheduleCache)) {
+      if (k.startsWith(prefix) && v && Array.isArray(v.days)) {
+        indexEntityScheduleCacheKey(k);
+        combinedDays.push(...v.days);
+      }
     }
   }
   if (Array.isArray(fallbackDays) && fallbackDays.length > 0) {
@@ -854,13 +914,14 @@ function buildEntityScheduleResponse(entityType, entityObj, customDays = null, w
     || availableWeeks[0]
     || null;
 
-  const cheatSheetDays = entityType === 'group'
+  const skipCheatSheet = Boolean(weekData && weekData.skipCheatSheet);
+  const cheatSheetDays = (!skipCheatSheet && entityType === 'group')
     ? (Array.isArray(weekData.cheatSheetDays) && weekData.cheatSheetDays.length > 0
         ? weekData.cheatSheetDays
         : getAllCachedDaysForGroup(entityObj.name, days, entityObj))
     : [];
 
-  const cheatSheet = entityType === 'group'
+  const cheatSheet = (!skipCheatSheet && entityType === 'group')
     ? buildGroupCheatSheet(cheatSheetDays, resolveLecturerMeta)
     : undefined;
 
@@ -942,12 +1003,12 @@ async function ensureAllSemesterWeeksCache(type, entityObj, availableWeeks) {
           classroomToRoomMap
         });
         if (!parsed.empty && Array.isArray(parsed.days) && parsed.days.length > 0) {
-          entityScheduleCache[`${type}:${entityObj.name}:${wVal}`] = {
+          setEntityScheduleCacheEntry(`${type}:${entityObj.name}:${wVal}`, {
             days: parsed.days,
             availableWeeks: parsed.availableWeeks,
             selectedWeek: parsed.selectedWeek,
             fetchedAt: Date.now()
-          };
+          });
           didUpdate = true;
         }
       } catch (e) {
@@ -996,20 +1057,66 @@ async function fetchEntitySemesterBundle(type, entityObj) {
 
 function findAnyCachedDaysForEntity(type, entityName, preferredWeekOrDate = '') {
   const prefix = `${type}:${entityName}:`;
+  const indexedKeys = entityCacheKeysByPrefix.get(prefix);
+
   if (preferredWeekOrDate) {
     const direct = entityScheduleCache[`${prefix}${preferredWeekOrDate}`];
     if (direct && Array.isArray(direct.days) && direct.days.length > 0) return direct;
-    for (const [k, v] of Object.entries(entityScheduleCache)) {
-      if (k.startsWith(prefix) && v && Array.isArray(v.days) && v.days.some(d => d && d.date === preferredWeekOrDate)) {
-        return v;
+    if (indexedKeys) {
+      for (const k of indexedKeys) {
+        const v = entityScheduleCache[k];
+        if (v && Array.isArray(v.days) && v.days.some(d => d && d.date === preferredWeekOrDate)) {
+          return v;
+        }
       }
     }
   }
   const { todayISO } = getMoscowClockNow();
-  for (const [k, v] of Object.entries(entityScheduleCache)) {
-    if (k.startsWith(prefix) && v && Array.isArray(v.days) && v.days.some(d => d && d.date === todayISO)) {
-      return v;
+  if (indexedKeys) {
+    for (const k of indexedKeys) {
+      const v = entityScheduleCache[k];
+      if (v && Array.isArray(v.days) && v.days.some(d => d && d.date === todayISO)) {
+        return v;
+      }
     }
+  }
+  return null;
+}
+
+/**
+ * Synchronous O(1) cache lookup returning built entity schedule immediately if cached (or locally indexed).
+ */
+function getCachedEntityScheduleFast(type, entityObj, dateParam = '', options = {}) {
+  if (!entityObj) return null;
+  const lite = Boolean(options && options.lite);
+  const allowStale = Boolean(options && options.allowStale);
+  const allowLocalFallback = Boolean(options && options.allowLocalFallback);
+  const defaultWeek = getDefaultWeekValue();
+  const effectiveDate = String(dateParam || '').trim() || defaultWeek;
+  const isCurrentWeek = !effectiveDate || !defaultWeek || effectiveDate === defaultWeek;
+  const cacheKey = `${type}:${entityObj.name}:${effectiveDate || 'current'}`;
+  const currentWeekCacheKey = `${type}:${entityObj.name}:${defaultWeek || 'current'}`;
+  const currentWeekCachedDays = entityScheduleCache[currentWeekCacheKey]?.days || null;
+
+  const cached = entityScheduleCache[cacheKey] || findAnyCachedDaysForEntity(type, entityObj.name, effectiveDate);
+  if (cached && Array.isArray(cached.days) && cached.days.length > 0) {
+    const isFresh = (Date.now() - (cached.fetchedAt || 0)) < ENTITY_CACHE_TTL_MS;
+    if (isFresh || allowStale) {
+      return buildEntityScheduleResponse(type, entityObj, cached.days, {
+        availableWeeks: cached.availableWeeks,
+        selectedWeek: cached.selectedWeek,
+        isCurrentWeek,
+        currentWeekDays: isCurrentWeek ? cached.days : currentWeekCachedDays,
+        skipCheatSheet: lite,
+        cheatSheetDays: (!lite && type === 'group') ? getAllCachedDaysForGroup(entityObj.name, cached.days, entityObj) : undefined
+      });
+    }
+  }
+  if (allowLocalFallback && Array.isArray(entityObj.lessons) && entityObj.lessons.length > 0) {
+    return buildEntityScheduleResponse(type, entityObj, null, {
+      isCurrentWeek,
+      skipCheatSheet: lite
+    });
   }
   return null;
 }
@@ -1018,8 +1125,9 @@ function findAnyCachedDaysForEntity(type, entityName, preferredWeekOrDate = '') 
  * Fetches complete group or lecturer schedule directly from rasp.rsreu.ru (supporting week date parameter)
  * and falls back cleanly to cached entity days or local scheduleIndex when offline.
  */
-async function fetchCompleteEntitySchedule(type, entityObj, dateParam = '') {
+async function fetchCompleteEntitySchedule(type, entityObj, dateParam = '', options = {}) {
   if (!entityObj) return null;
+  const lite = Boolean(options && options.lite);
   const defaultWeek = getDefaultWeekValue();
   const effectiveDate = String(dateParam || '').trim() || defaultWeek;
   const isCurrentWeek = !effectiveDate || !defaultWeek || effectiveDate === defaultWeek;
@@ -1029,98 +1137,119 @@ async function fetchCompleteEntitySchedule(type, entityObj, dateParam = '') {
 
   const cached = entityScheduleCache[cacheKey] || findAnyCachedDaysForEntity(type, entityObj.name, effectiveDate);
   if (cached && (Date.now() - (cached.fetchedAt || 0) < ENTITY_CACHE_TTL_MS) && Array.isArray(cached.days) && cached.days.length > 0) {
-    ensureAllSemesterWeeksCache(type, entityObj, cached.availableWeeks || getFormattedAvailableWeeks()).catch(() => {});
+    if (!lite) {
+      ensureAllSemesterWeeksCache(type, entityObj, cached.availableWeeks || getFormattedAvailableWeeks()).catch(() => {});
+    }
     return buildEntityScheduleResponse(type, entityObj, cached.days, {
       availableWeeks: cached.availableWeeks,
       selectedWeek: cached.selectedWeek,
       isCurrentWeek,
       currentWeekDays: isCurrentWeek ? cached.days : currentWeekCachedDays,
-      cheatSheetDays: type === 'group' ? getAllCachedDaysForGroup(entityObj.name, cached.days, entityObj) : undefined
+      skipCheatSheet: lite,
+      cheatSheetDays: (!lite && type === 'group') ? getAllCachedDaysForGroup(entityObj.name, cached.days, entityObj) : undefined
     });
   }
 
-  let raspUrl = null;
-  if (type === 'group') {
-    const groupRaspId = resolveGroupRaspId(entityObj.name);
-    if (groupRaspId) {
-      const dateQuery = effectiveDate ? `&date=${encodeURIComponent(effectiveDate)}` : '';
-      raspUrl = `https://rasp.rsreu.ru/schedule-frame/group?group=${encodeURIComponent(groupRaspId)}${dateQuery}`;
-    }
-  } else if (type === 'lecturer') {
-    const lMeta = resolveLecturerMeta(entityObj.name);
-    if (lMeta.raspId) {
-      const dateQuery = effectiveDate ? `&date=${encodeURIComponent(effectiveDate)}` : '';
-      raspUrl = `https://rasp.rsreu.ru/schedule-frame/lecturer?lecturer=${encodeURIComponent(lMeta.raspId)}${dateQuery}`;
-    }
-  } else if (type === 'classroom') {
-    if (entityObj.building && entityObj.classroom) {
-      const dateQuery = effectiveDate ? `&date=${encodeURIComponent(effectiveDate)}` : '';
-      raspUrl = `https://rasp.rsreu.ru/schedule-frame/classroom?building=${encodeURIComponent(entityObj.building)}&classroom=${encodeURIComponent(entityObj.classroom)}${dateQuery}`;
-    }
+  const inflightKey = `${cacheKey}:${lite ? 'lite' : 'full'}`;
+  if (entityScheduleInflight.has(inflightKey)) {
+    return entityScheduleInflight.get(inflightKey);
   }
 
-  if (raspUrl) {
-    try {
-      const resp = await fetch(raspUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; RSREUMap/1.4)',
-          'Accept': 'text/html,application/xhtml+xml',
-          'Accept-Language': 'ru-RU,ru;q=0.9'
-        },
-        signal: AbortSignal.timeout(7500)
-      });
-      if (resp.ok) {
-        const html = await resp.text();
-        const parsed = parseRaspSchedulePageHtml(html, {
-          entityType: type,
-          entityName: entityObj.name,
-          classroomToRoomMap
-        });
-        if (parsed.availableWeeks && parsed.availableWeeks.length > 0) {
-          raspDirectoryMeta.availableWeeks = parsed.availableWeeks.map(w => ({
-            value: w.value,
-            label: w.rawLabel || w.label,
-            isDefault: Boolean(w.isCurrent)
-          }));
-        }
-        if (!parsed.empty && Array.isArray(parsed.days) && parsed.days.length > 0) {
-          entityScheduleCache[cacheKey] = {
-            days: parsed.days,
-            availableWeeks: parsed.availableWeeks,
-            selectedWeek: parsed.selectedWeek,
-            fetchedAt: Date.now()
-          };
-          saveEntityCacheToDisk();
-          ensureAllSemesterWeeksCache(type, entityObj, parsed.availableWeeks || getFormattedAvailableWeeks()).catch(() => {});
-          return buildEntityScheduleResponse(type, entityObj, parsed.days, {
-            availableWeeks: parsed.availableWeeks,
-            selectedWeek: parsed.selectedWeek,
-            isCurrentWeek,
-            currentWeekDays: isCurrentWeek ? parsed.days : currentWeekCachedDays,
-            cheatSheetDays: type === 'group' ? getAllCachedDaysForGroup(entityObj.name, parsed.days, entityObj) : undefined
-          });
-        }
+  const runFetch = (async () => {
+    let raspUrl = null;
+    if (type === 'group') {
+      const groupRaspId = resolveGroupRaspId(entityObj.name);
+      if (groupRaspId) {
+        const dateQuery = effectiveDate ? `&date=${encodeURIComponent(effectiveDate)}` : '';
+        raspUrl = `https://rasp.rsreu.ru/schedule-frame/group?group=${encodeURIComponent(groupRaspId)}${dateQuery}`;
       }
-    } catch (e) {
-      // Fall back to stale entityScheduleCache or local scheduleIndex
+    } else if (type === 'lecturer') {
+      const lMeta = resolveLecturerMeta(entityObj.name);
+      if (lMeta.raspId) {
+        const dateQuery = effectiveDate ? `&date=${encodeURIComponent(effectiveDate)}` : '';
+        raspUrl = `https://rasp.rsreu.ru/schedule-frame/lecturer?lecturer=${encodeURIComponent(lMeta.raspId)}${dateQuery}`;
+      }
+    } else if (type === 'classroom') {
+      if (entityObj.building && entityObj.classroom) {
+        const dateQuery = effectiveDate ? `&date=${encodeURIComponent(effectiveDate)}` : '';
+        raspUrl = `https://rasp.rsreu.ru/schedule-frame/classroom?building=${encodeURIComponent(entityObj.building)}&classroom=${encodeURIComponent(entityObj.classroom)}${dateQuery}`;
+      }
     }
+
+    if (raspUrl) {
+      try {
+        const resp = await fetch(raspUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; RSREUMap/1.4)',
+            'Accept': 'text/html,application/xhtml+xml',
+            'Accept-Language': 'ru-RU,ru;q=0.9'
+          },
+          signal: AbortSignal.timeout(7000)
+        });
+        if (resp.ok) {
+          const html = await resp.text();
+          const parsed = parseRaspSchedulePageHtml(html, {
+            entityType: type,
+            entityName: entityObj.name,
+            classroomToRoomMap
+          });
+          if (parsed.availableWeeks && parsed.availableWeeks.length > 0) {
+            raspDirectoryMeta.availableWeeks = parsed.availableWeeks.map(w => ({
+              value: w.value,
+              label: w.rawLabel || w.label,
+              isDefault: Boolean(w.isCurrent)
+            }));
+          }
+          if (!parsed.empty && Array.isArray(parsed.days) && parsed.days.length > 0) {
+            setEntityScheduleCacheEntry(cacheKey, {
+              days: parsed.days,
+              availableWeeks: parsed.availableWeeks,
+              selectedWeek: parsed.selectedWeek,
+              fetchedAt: Date.now()
+            });
+            saveEntityCacheToDisk();
+            if (!lite) {
+              ensureAllSemesterWeeksCache(type, entityObj, parsed.availableWeeks || getFormattedAvailableWeeks()).catch(() => {});
+            }
+            return buildEntityScheduleResponse(type, entityObj, parsed.days, {
+              availableWeeks: parsed.availableWeeks,
+              selectedWeek: parsed.selectedWeek,
+              isCurrentWeek,
+              currentWeekDays: isCurrentWeek ? parsed.days : currentWeekCachedDays,
+              skipCheatSheet: lite,
+              cheatSheetDays: (!lite && type === 'group') ? getAllCachedDaysForGroup(entityObj.name, parsed.days, entityObj) : undefined
+            });
+          }
+        }
+      } catch (e) {
+        // Fall back to stale entityScheduleCache or local scheduleIndex
+      }
+    }
+
+    const availableWeeks = getFormattedAvailableWeeks();
+    const selectedWeek = availableWeeks.find(w => w.value === effectiveDate)
+      || availableWeeks.find(w => w.isDefault)
+      || availableWeeks[0]
+      || null;
+
+    const fallbackCachedDays = (cached && Array.isArray(cached.days) && cached.days.length > 0) ? cached.days : null;
+
+    return buildEntityScheduleResponse(type, entityObj, fallbackCachedDays, {
+      availableWeeks: (cached && cached.availableWeeks) || availableWeeks,
+      selectedWeek: (cached && cached.selectedWeek) || selectedWeek,
+      isCurrentWeek,
+      currentWeekDays: fallbackCachedDays || currentWeekCachedDays,
+      skipCheatSheet: lite,
+      cheatSheetDays: (!lite && type === 'group') ? getAllCachedDaysForGroup(entityObj.name, fallbackCachedDays || [], entityObj) : undefined
+    });
+  })();
+
+  entityScheduleInflight.set(inflightKey, runFetch);
+  try {
+    return await runFetch;
+  } finally {
+    entityScheduleInflight.delete(inflightKey);
   }
-
-  const availableWeeks = getFormattedAvailableWeeks();
-  const selectedWeek = availableWeeks.find(w => w.value === effectiveDate)
-    || availableWeeks.find(w => w.isDefault)
-    || availableWeeks[0]
-    || null;
-
-  const fallbackCachedDays = (cached && Array.isArray(cached.days) && cached.days.length > 0) ? cached.days : null;
-
-  return buildEntityScheduleResponse(type, entityObj, fallbackCachedDays, {
-    availableWeeks: (cached && cached.availableWeeks) || availableWeeks,
-    selectedWeek: (cached && cached.selectedWeek) || selectedWeek,
-    isCurrentWeek,
-    currentWeekDays: fallbackCachedDays || currentWeekCachedDays,
-    cheatSheetDays: type === 'group' ? getAllCachedDaysForGroup(entityObj.name, fallbackCachedDays || [], entityObj) : undefined
-  });
 }
 
 function findMatchingLecturers(query) {
@@ -1421,13 +1550,13 @@ function seedEntityCacheFromRoomCache() {
     if (!shortName) continue;
     const k = `classroom:${shortName}:${defaultWeek}`;
     if (!entityScheduleCache[k] && (entry.days.length > 0 || entry.empty)) {
-      entityScheduleCache[k] = {
+      setEntityScheduleCacheEntry(k, {
         days: entry.days,
         empty: Boolean(entry.empty),
         availableWeeks: weeks,
         selectedWeek: selWeek,
         fetchedAt: entry.fetchedAt || Date.now()
-      };
+      });
       added++;
     }
   }
@@ -1566,13 +1695,13 @@ async function warmUpAllUniversitySchedules() {
               entityName: task.name,
               classroomToRoomMap
             });
-            entityScheduleCache[task.cacheKey] = {
+            setEntityScheduleCacheEntry(task.cacheKey, {
               days: Array.isArray(parsed.days) ? parsed.days : [],
               empty: Boolean(parsed.empty),
               availableWeeks: parsed.availableWeeks,
               selectedWeek: parsed.selectedWeek,
               fetchedAt: Date.now()
-            };
+            });
             updatesSinceSave++;
           }
         } catch (e) {
@@ -1582,12 +1711,12 @@ async function warmUpAllUniversitySchedules() {
         }
       }));
 
-      if (updatesSinceSave >= 40) {
+      if (updatesSinceSave >= 250) {
         updatesSinceSave = 0;
         saveEntityCacheToDisk();
       }
       if (i + BATCH_SIZE < tasks.length) {
-        await new Promise(r => setTimeout(r, 120));
+        await new Promise(r => setTimeout(r, 150));
       }
     }
 
@@ -1796,6 +1925,7 @@ const aiOrchestrator = createAiOrchestrator({
   findMatchingLecturers,
   findMatchingGroups,
   fetchCompleteEntitySchedule,
+  getCachedEntityScheduleFast,
   resolveLecturerMeta,
   buildGroupCheatSheet,
   userStore,
@@ -1909,14 +2039,6 @@ const server = http.createServer(async (req, res) => {
         }))
         .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
 
-      const authCodesList = Object.entries(userStore.data.authCodes || {}).map(([code, info]) => ({
-        code,
-        telegramId: info.telegramId || null,
-        firstName: info.firstName || '',
-        username: info.username || '',
-        expiresAt: info.expiresAt || 0
-      }));
-
       const authSessionsList = Object.entries(userStore.data.authSessions || {}).map(([token, info]) => ({
         token,
         status: info.status || 'pending',
@@ -1932,7 +2054,6 @@ const server = http.createServer(async (req, res) => {
       sendJsonCompressed(req, res, 200, {
         ok: true,
         users: usersList,
-        authCodes: authCodesList,
         authSessions: authSessionsList,
         botTemplates: userStore.getBotTemplatesCatalog(),
         botConfig: userStore.getBotConfig(),
@@ -2169,30 +2290,6 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = JSON.parse((await readBody(req)) || '{}');
         const action = String(body.action || '').trim();
-        if (action === 'create-code') {
-          const telegramId = Number(body.telegramId);
-          if (!telegramId) throw new Error('Укажите числовой Telegram ID');
-          const code = userStore.createAuthCodeForTelegramUser({
-            telegramId,
-            firstName: body.firstName || '',
-            username: body.username || ''
-          });
-          await userStore.pushToCloud([`tg_${telegramId}`]).catch(() => {});
-          sendJsonCompressed(req, res, 200, { ok: true, code });
-          return;
-        }
-        if (action === 'delete-code') {
-          userStore.deleteAuthCode(body.code);
-          await userStore.pushToCloud([]).catch(() => {});
-          sendJsonCompressed(req, res, 200, { ok: true });
-          return;
-        }
-        if (action === 'clear-codes') {
-          userStore.clearAuthCodes();
-          await userStore.pushToCloud([]).catch(() => {});
-          sendJsonCompressed(req, res, 200, { ok: true });
-          return;
-        }
         if (action === 'delete-session') {
           userStore.deleteAuthSession(body.token);
           await userStore.pushToCloud([]).catch(() => {});
@@ -2969,20 +3066,10 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // --- API: полное расписание группы, преподавателя или аудитории (с поддержкой выбора недели date) ---
-  if (url.pathname === '/api/entity-schedule') {
-    const type = url.searchParams.get('type'); // 'lecturer' | 'group' | 'classroom'
-    const name = (url.searchParams.get('name') || '').trim();
-    const dateParam = (url.searchParams.get('date') || '').trim();
-    const isBundle = url.searchParams.get('bundle') === '1' || url.searchParams.get('all') === '1';
-    if (!type || !name) {
-      sendJsonCompressed(req, res, 400, { error: 'Missing type or name' });
-      return;
-    }
-
-    let entityObj = null;
+  function resolveEntityForApi(type, name) {
+    if (!type || !name) return null;
     if (type === 'lecturer') {
-      entityObj = scheduleIndex.lecturers.get(name);
+      let entityObj = scheduleIndex.lecturers.get(name);
       if (!entityObj) {
         const found = findMatchingLecturers(name);
         if (found.length) entityObj = found[0];
@@ -3001,8 +3088,10 @@ const server = http.createServer(async (req, res) => {
           };
         }
       }
-    } else if (type === 'group') {
-      entityObj = scheduleIndex.groups.get(name);
+      return entityObj;
+    }
+    if (type === 'group') {
+      let entityObj = scheduleIndex.groups.get(name);
       if (!entityObj) {
         for (const [k, v] of scheduleIndex.groups.entries()) {
           if (k.toLowerCase() === name.toLowerCase()) { entityObj = v; break; }
@@ -3018,7 +3107,9 @@ const server = http.createServer(async (req, res) => {
           lessons: []
         };
       }
-    } else if (type === 'classroom') {
+      return entityObj;
+    }
+    if (type === 'classroom') {
       const cleanTarget = name.replace(/^(?:ауд\.?|аудитория)\s*/i, '').trim().toLowerCase();
       const targetWithoutBld = cleanTarget.replace(/\s*\([cbflсвфл]\)\s*$/i, '').replace(/\s+[cbflсвфл]$/i, '').trim();
       const bldHintMatch = cleanTarget.match(/(?:\(([cbflсвфл])\)|\s+([cbflсвфл]))$/i);
@@ -3067,7 +3158,7 @@ const server = http.createServer(async (req, res) => {
             }
           }
         }
-        entityObj = {
+        return {
           roomId: matchedRoomId,
           name: shortName,
           shortName,
@@ -3079,7 +3170,8 @@ const server = http.createServer(async (req, res) => {
           rooms: new Set([matchedRoomId]),
           lessons: fallbackLessons
         };
-      } else if (raspDirectoryMeta && raspDirectoryMeta.classroomById) {
+      }
+      if (raspDirectoryMeta && raspDirectoryMeta.classroomById) {
         for (const [cid, cInfo] of Object.entries(raspDirectoryMeta.classroomById)) {
           if (!cInfo) continue;
           const bCode = String(cInfo.building || 'C').toUpperCase();
@@ -3089,7 +3181,7 @@ const server = http.createServer(async (req, res) => {
           if (String(cid) === cleanTarget || shortLower === cleanTarget || shortLower === targetWithoutBld) {
             const bName = cInfo.buildingName || BUILDING_NAMES_BY_CODE[bCode] || 'Корпус ' + bCode;
             const displayName = bCode !== 'C' ? `${shortBase} (${bCode})` : shortBase;
-            entityObj = {
+            return {
               roomId: null,
               name: displayName,
               shortName: shortBase,
@@ -3101,12 +3193,26 @@ const server = http.createServer(async (req, res) => {
               rooms: new Set(),
               lessons: []
             };
-            break;
           }
         }
       }
     }
+    return null;
+  }
 
+  // --- API: полное расписание группы, преподавателя или аудитории (с поддержкой выбора недели date) ---
+  if (url.pathname === '/api/entity-schedule') {
+    const type = url.searchParams.get('type'); // 'lecturer' | 'group' | 'classroom'
+    const name = (url.searchParams.get('name') || '').trim();
+    const dateParam = (url.searchParams.get('date') || '').trim();
+    const isBundle = url.searchParams.get('bundle') === '1' || url.searchParams.get('all') === '1';
+    const lite = url.searchParams.get('lite') === '1';
+    if (!type || !name) {
+      sendJsonCompressed(req, res, 400, { error: 'Missing type or name' });
+      return;
+    }
+
+    const entityObj = resolveEntityForApi(type, name);
     if (!entityObj) {
       sendJsonCompressed(req, res, 404, { error: 'Расписание не найдено' });
       return;
@@ -3118,7 +3224,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const payload = await fetchCompleteEntitySchedule(type, entityObj, dateParam);
+    const payload = await fetchCompleteEntitySchedule(type, entityObj, dateParam, { lite });
     sendJsonCompressed(req, res, 200, payload);
     return;
   }
@@ -3157,42 +3263,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/free-now') {
-    if (!cacheStatus.ready) {
-      sendJsonCompressed(req, res, 503, { status: 'warming', progress: cacheStatus.progress });
+    const buildingFilter = url.searchParams.get('building');
+    const snap = computeFreeNowPayload(buildingFilter);
+    if (snap.status !== 200) {
+      sendJsonCompressed(req, res, 503, snap.data);
       return;
     }
-    const buildingFilter = url.searchParams.get('building');
-    const free = [];
-    const busy = [];
-    for (const [id, meta] of Object.entries(roomsMeta)) {
-      if (buildingFilter && meta.building !== buildingFilter) continue;
-      if (!meta.classroom) continue;
-      const st = computeFreeStatus(id);
-      if (st) {
-        free.push({
-          id, name: meta.name, building: meta.building, floor: meta.floor,
-          untilText: st.untilText,
-          noSchedule: !!st.noSchedule
-        });
-      } else {
-        const bs = computeBusyStatus(id);
-        if (bs) {
-          busy.push({
-            id, name: meta.name, building: meta.building, floor: meta.floor,
-            subject: bs.subject,
-            untilText: bs.untilText
-          });
-        }
-      }
-    }
-    sendJsonCompressed(req, res, 200, {
-      status: 'ok',
-      updatedAt: cacheStatus.lastUpdate,
-      total: free.length,
-      busyTotal: busy.length,
-      free,
-      busy
-    });
+    sendJsonCompressed(req, res, 200, snap.data);
     return;
   }
 
@@ -3366,16 +3443,6 @@ const server = http.createServer(async (req, res) => {
           }
         }
         sendJsonCompressed(req, res, 200, { ok: true, ...result });
-        return;
-      }
-
-      if (mode === 'code') {
-        const user = userStore.consumeAuthCode(body.code, mergePrefs);
-        if (!user) {
-          sendJsonCompressed(req, res, 401, { ok: false, error: 'Неверный или истёкший код. Отправьте /login боту в Telegram.' });
-          return;
-        }
-        sendJsonCompressed(req, res, 200, { ok: true, user });
         return;
       }
 
@@ -3812,116 +3879,10 @@ const server = http.createServer(async (req, res) => {
 
   // --- API: Проверка приближающихся пар и вечерней сводки на завтра для рассылки уведомлений в Telegram ---
   if (url.pathname === '/api/internal/upcoming-notifications' && req.method === 'GET') {
-    await userStore.init().catch(() => {});
-    const {
-      todayISO,
-      todayDayName,
-      nowMin,
-      tomorrowISO,
-      tomorrowDayName,
-      tomorrowDateLabel,
-      tomorrowMondayISO
-    } = getMoscowClockNow();
     const markSentImmediately = url.searchParams.get('markSent') !== '0';
     const forceNextDay = url.searchParams.get('includeNextDay') === '1';
-    const isEveningWindow = forceNextDay || (nowMin >= 18 * 60 && nowMin <= 23 * 60 + 30);
-
-    const lessonReminderEnabled = userStore.isBotTemplateEnabled('lesson_reminder');
-    const nextDayReminderEnabled = userStore.isBotTemplateEnabled('next_day_reminder');
-
-    const candidates = userStore.getUsersForNotifications();
-    const notifications = [];
-    const nextDayNotifications = [];
-
-    for (const u of candidates) {
-      const resolved = resolveNotificationEntityForUser(u);
-      if (!resolved) continue;
-      const { entityType, entityObj } = resolved;
-
-      // Приоритетно берём локально кэшированную неделю с нужным todayISO, чтобы утренние пары никогда не ждали внешнего запроса
-      const cachedToday = findAnyCachedDaysForEntity(entityType, entityObj.name, todayISO);
-      let daysForToday = (cachedToday && Array.isArray(cachedToday.days) && cachedToday.days.length > 0)
-        ? cachedToday.days
-        : null;
-
-      if (daysForToday) {
-        if (Date.now() - (cachedToday.fetchedAt || 0) >= ENTITY_CACHE_TTL_MS) {
-          fetchCompleteEntitySchedule(entityType, entityObj, todayISO).catch(() => {});
-        }
-      } else {
-        const sched = await fetchCompleteEntitySchedule(entityType, entityObj).catch(() => null);
-        if (sched && Array.isArray(sched.days)) {
-          daysForToday = sched.days;
-        }
-      }
-
-      if (!Array.isArray(daysForToday) || daysForToday.length === 0) continue;
-
-      if (lessonReminderEnabled) {
-        const upcomingItems = findUpcomingLessonRemindersForUser({
-          user: u,
-          days: daysForToday,
-          todayISO,
-          todayDayName,
-          nowMin
-        });
-
-        for (const item of upcomingItems) {
-          if (markSentImmediately) {
-            userStore.upsertUser(u.id, { lastNotifiedSlot: item.slotKey });
-          }
-          notifications.push({
-            userId: u.id,
-            telegramId: u.telegramId,
-            role: u.role,
-            targetName: u.targetName,
-            slotKey: item.slotKey,
-            minutesLeft: item.minutesLeft,
-            lesson: item.lesson
-          });
-        }
-      }
-
-      if (nextDayReminderEnabled && isEveningWindow && tomorrowISO && tomorrowDayName !== 'Воскресенье') {
-        const cachedTomorrow = findAnyCachedDaysForEntity(entityType, entityObj.name, tomorrowISO);
-        let tomorrowDaysSource = (cachedTomorrow && Array.isArray(cachedTomorrow.days) && cachedTomorrow.days.length > 0)
-          ? cachedTomorrow.days
-          : daysForToday;
-
-        if (!tomorrowDaysSource.some(d => d && d.date === tomorrowISO) && tomorrowMondayISO) {
-          const nextWeekSched = await fetchCompleteEntitySchedule(entityType, entityObj, tomorrowMondayISO).catch(() => null);
-          if (nextWeekSched && Array.isArray(nextWeekSched.days) && nextWeekSched.days.length > 0) {
-            tomorrowDaysSource = nextWeekSched.days;
-          }
-        }
-
-        const nextDayItem = findNextDayScheduleReminderForUser({
-          user: u,
-          days: tomorrowDaysSource,
-          tomorrowISO,
-          tomorrowDayName
-        });
-
-        if (nextDayItem) {
-          if (markSentImmediately) {
-            userStore.upsertUser(u.id, { lastNotifiedSlot: nextDayItem.slotKey });
-          }
-          nextDayNotifications.push({
-            userId: u.id,
-            telegramId: u.telegramId,
-            role: u.role,
-            targetName: u.targetName,
-            slotKey: nextDayItem.slotKey,
-            date: nextDayItem.date,
-            dateLabel: nextDayItem.dateLabel || tomorrowDateLabel || nextDayItem.date,
-            dayName: nextDayItem.dayName || tomorrowDayName,
-            lessons: nextDayItem.lessons
-          });
-        }
-      }
-    }
-
-    sendJsonCompressed(req, res, 200, { notifications, nextDayNotifications });
+    const result = await computeUpcomingNotificationsPayload({ markSentImmediately, forceNextDay });
+    sendJsonCompressed(req, res, 200, result);
     return;
   }
 
@@ -4056,32 +4017,252 @@ if (CAMPUS_CHAT_ENABLED) {
   if (chatHeartbeat && typeof chatHeartbeat.unref === 'function') chatHeartbeat.unref();
 }
 
+function resolveEntityByTypeAndName(type, name) {
+  if (!type || !name) return null;
+  if (type === 'lecturer') {
+    let entityObj = scheduleIndex.lecturers.get(name);
+    if (!entityObj) {
+      const found = findMatchingLecturers(name);
+      if (found.length) entityObj = found[0];
+    }
+    if (!entityObj) {
+      const metaInfo = resolveLecturerMeta(name);
+      if (metaInfo && metaInfo.raspId) {
+        entityObj = {
+          name,
+          shortName: name,
+          fullName: metaInfo.fullName || name,
+          regalia: metaInfo.regalia || '',
+          department: metaInfo.department || '',
+          rooms: new Set(),
+          lessons: []
+        };
+      }
+    }
+    return entityObj;
+  }
+  if (type === 'group') {
+    let entityObj = scheduleIndex.groups.get(name);
+    if (!entityObj) {
+      for (const [k, v] of scheduleIndex.groups.entries()) {
+        if (k.toLowerCase() === name.toLowerCase()) { entityObj = v; break; }
+      }
+    }
+    if (!entityObj && resolveGroupRaspId(name)) {
+      const norm = name.toUpperCase().replace(/Ё/g, 'Е');
+      entityObj = {
+        name: norm,
+        facultyCode: resolveGroupFacultyCode(norm),
+        faculty: resolveGroupFaculty(norm),
+        rooms: new Set(),
+        lessons: []
+      };
+    }
+    return entityObj;
+  }
+  return null;
+}
+
+function computeFreeNowPayload(buildingFilter = null) {
+  if (!cacheStatus.ready) {
+    return { status: 503, data: { status: 'warming', progress: cacheStatus.progress } };
+  }
+  const bKey = String(buildingFilter || '__all__');
+  const now = Date.now();
+  const cached = freeNowSnapshotCache.get(bKey);
+  if (cached && now < cached.expiresAt) {
+    return { status: 200, data: cached.data };
+  }
+  const free = [];
+  const busy = [];
+  for (const [id, meta] of Object.entries(roomsMeta)) {
+    if (buildingFilter && meta.building !== buildingFilter) continue;
+    if (!meta.classroom) continue;
+    const st = computeFreeStatus(id);
+    if (st) {
+      free.push({
+        id, name: meta.name, building: meta.building, floor: meta.floor,
+        untilText: st.untilText,
+        noSchedule: !!st.noSchedule
+      });
+    } else {
+      const bs = computeBusyStatus(id);
+      if (bs) {
+        busy.push({
+          id, name: meta.name, building: meta.building, floor: meta.floor,
+          subject: bs.subject,
+          untilText: bs.untilText
+        });
+      }
+    }
+  }
+  const data = {
+    status: 'ok',
+    updatedAt: cacheStatus.lastUpdate,
+    total: free.length,
+    busyTotal: busy.length,
+    free,
+    busy
+  };
+  freeNowSnapshotCache.set(bKey, { data, expiresAt: now + 10000 });
+  return { status: 200, data };
+}
+
+async function computeUpcomingNotificationsPayload({ markSentImmediately = true, forceNextDay = false } = {}) {
+  await userStore.init().catch(() => {});
+  const {
+    todayISO,
+    todayDayName,
+    nowMin,
+    tomorrowISO,
+    tomorrowDayName,
+    tomorrowDateLabel,
+    tomorrowMondayISO
+  } = getMoscowClockNow();
+  const isEveningWindow = forceNextDay || (nowMin >= 18 * 60 && nowMin <= 23 * 60 + 30);
+
+  const lessonReminderEnabled = userStore.isBotTemplateEnabled('lesson_reminder');
+  const nextDayReminderEnabled = userStore.isBotTemplateEnabled('next_day_reminder');
+
+  const candidates = userStore.getUsersForNotifications();
+  const notifications = [];
+  const nextDayNotifications = [];
+
+  for (const u of candidates) {
+    const resolved = resolveNotificationEntityForUser(u);
+    if (!resolved) continue;
+    const { entityType, entityObj } = resolved;
+
+    const cachedToday = findAnyCachedDaysForEntity(entityType, entityObj.name, todayISO);
+    let daysForToday = (cachedToday && Array.isArray(cachedToday.days) && cachedToday.days.length > 0)
+      ? cachedToday.days
+      : null;
+
+    if (daysForToday) {
+      if (Date.now() - (cachedToday.fetchedAt || 0) >= ENTITY_CACHE_TTL_MS) {
+        fetchCompleteEntitySchedule(entityType, entityObj, todayISO, { lite: true }).catch(() => {});
+      }
+    } else {
+      const sched = await fetchCompleteEntitySchedule(entityType, entityObj, '', { lite: true }).catch(() => null);
+      if (sched && Array.isArray(sched.days)) {
+        daysForToday = sched.days;
+      }
+    }
+
+    if (!Array.isArray(daysForToday) || daysForToday.length === 0) continue;
+
+    if (lessonReminderEnabled) {
+      const upcomingItems = findUpcomingLessonRemindersForUser({
+        user: u,
+        days: daysForToday,
+        todayISO,
+        todayDayName,
+        nowMin
+      });
+
+      for (const item of upcomingItems) {
+        if (markSentImmediately) {
+          userStore.upsertUser(u.id, { lastNotifiedSlot: item.slotKey });
+        }
+        notifications.push({
+          userId: u.id,
+          telegramId: u.telegramId,
+          role: u.role,
+          targetName: u.targetName,
+          slotKey: item.slotKey,
+          minutesLeft: item.minutesLeft,
+          lesson: item.lesson
+        });
+      }
+    }
+
+    if (nextDayReminderEnabled && isEveningWindow && tomorrowISO && tomorrowDayName !== 'Воскресенье') {
+      const cachedTomorrow = findAnyCachedDaysForEntity(entityType, entityObj.name, tomorrowISO);
+      let tomorrowDaysSource = (cachedTomorrow && Array.isArray(cachedTomorrow.days) && cachedTomorrow.days.length > 0)
+        ? cachedTomorrow.days
+        : daysForToday;
+
+      if (!tomorrowDaysSource.some(d => d && d.date === tomorrowISO) && tomorrowMondayISO) {
+        const nextWeekSched = await fetchCompleteEntitySchedule(entityType, entityObj, tomorrowMondayISO, { lite: true }).catch(() => null);
+        if (nextWeekSched && Array.isArray(nextWeekSched.days) && nextWeekSched.days.length > 0) {
+          tomorrowDaysSource = nextWeekSched.days;
+        }
+      }
+
+      const nextDayItem = findNextDayScheduleReminderForUser({
+        user: u,
+        days: tomorrowDaysSource,
+        tomorrowISO,
+        tomorrowDayName
+      });
+
+      if (nextDayItem) {
+        if (markSentImmediately) {
+          userStore.upsertUser(u.id, { lastNotifiedSlot: nextDayItem.slotKey });
+        }
+        nextDayNotifications.push({
+          userId: u.id,
+          telegramId: u.telegramId,
+          role: u.role,
+          targetName: u.targetName,
+          slotKey: nextDayItem.slotKey,
+          date: nextDayItem.date,
+          dateLabel: nextDayItem.dateLabel || tomorrowDateLabel || nextDayItem.date,
+          dayName: nextDayItem.dayName || tomorrowDayName,
+          lessons: nextDayItem.lessons
+        });
+      }
+    }
+  }
+
+  return { notifications, nextDayNotifications };
+}
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[server] RadikMap запущен на порту ${PORT}`);
 
-  setTimeout(() => {
+  // Быстрая загрузка кэшей и немедленный запуск Telegram-бота через прямой in-process мост
+  setImmediate(() => {
     loadEntityCacheFromDisk();
     loadCacheFromDisk();
-    if (cacheStatus.ready && cacheStatus.lastUpdate && Date.now() - cacheStatus.lastUpdate < REFRESH_INTERVAL_MS) {
-      seedEntityCacheFromRoomCache();
-      setTimeout(() => warmUpSubscribedUsersSchedules().catch(() => {}), 1500);
-      setTimeout(() => warmUpAllUniversitySchedules().catch(() => {}), 4500);
-    } else {
-      setTimeout(() => warmUpSubscribedUsersSchedules().catch(() => {}), 1500);
-      setTimeout(() => warmUpCache(), 5000);
-    }
-    setInterval(() => { warmUpCache(); }, REFRESH_INTERVAL_MS);
-    setInterval(() => { warmUpSubscribedUsersSchedules().catch(() => {}); }, 20 * 60 * 1000);
 
     userStore.init().catch(e => {
       console.warn('[users/db] Ошибка инициализации облачной базы:', e.message);
     });
 
     try {
-      const { startBot } = require('./bot.js');
-      startBot();
+      const botMod = require('./bot.js');
+      if (typeof botMod.setBotInternalApi === 'function') {
+        botMod.setBotInternalApi({
+          getFreeRoomsSnapshot: () => computeFreeNowPayload(null),
+          getEntitySchedule: async (type, name) => {
+            const entityObj = resolveEntityByTypeAndName(type, name);
+            if (!entityObj) return null;
+            return fetchCompleteEntitySchedule(type, entityObj, '', { lite: true });
+          },
+          queryAiAssistant: async (payload) => processAiAssistantQuery(payload),
+          getUpcomingNotifications: async ({ markSent = false } = {}) =>
+            computeUpcomingNotificationsPayload({ markSentImmediately: markSent, forceNextDay: false })
+        });
+      }
+      botMod.startBot();
     } catch (e) {
       console.error('[bot] Ошибка инициализации:', e.message);
     }
-  }, 100);
+
+    if (cacheStatus.ready && cacheStatus.lastUpdate && Date.now() - cacheStatus.lastUpdate < REFRESH_INTERVAL_MS) {
+      seedEntityCacheFromRoomCache();
+      setTimeout(() => warmUpSubscribedUsersSchedules().catch(() => {}), 6000);
+      setTimeout(() => warmUpAllUniversitySchedules().catch(() => {}), 20000);
+    } else {
+      setTimeout(() => warmUpSubscribedUsersSchedules().catch(() => {}), 6000);
+      setTimeout(() => warmUpCache(), 12000);
+    }
+    const centroidsTimer = setTimeout(() => {
+      try { aiOrchestrator.ensureSvgCentroids(); } catch (e) {}
+    }, 2500);
+    if (centroidsTimer && typeof centroidsTimer.unref === 'function') centroidsTimer.unref();
+    setInterval(() => { warmUpCache(); }, REFRESH_INTERVAL_MS);
+    setInterval(() => { warmUpSubscribedUsersSchedules().catch(() => {}); }, 20 * 60 * 1000);
+  });
 });

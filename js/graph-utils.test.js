@@ -148,20 +148,25 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
     }
   });
 
-  it('UserStore persists student/lecturer profile, theme, notifications, and 6-digit Telegram auth codes', () => {
+  it('UserStore persists student/lecturer profile, theme, notifications, and one-click Telegram browser auth sessions', () => {
     const os = require('node:os');
     const { UserStore } = require('./user-store.js');
     const tmpFile = path.join(os.tmpdir(), `radikmap-users-test-${Date.now()}.json`);
     try {
       const store = new UserStore(tmpFile);
-      const code = store.createAuthCodeForTelegramUser({
+      const token = store.createBrowserAuthSession();
+      assert.ok(typeof token === 'string' && token.length >= 16);
+
+      const completed = store.completeBrowserAuthSession(token, {
         telegramId: 777888999,
         firstName: 'Иван',
         username: 'ivan_rgrtu'
       });
-      assert.match(code, /^\d{6}$/);
+      assert.equal(completed, true);
 
-      const authed = store.consumeAuthCode(code, {
+      const sessionRes = store.checkBrowserAuthSession(token);
+      assert.equal(sessionRes.status, 'verified');
+      const authed = store.upsertUser(sessionRes.user.id, {
         role: 'student',
         targetName: '546М',
         theme: 'dark'
@@ -183,21 +188,22 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
 
       // Проверка конструктора шаблонов сообщений бота и Markdown-рендерера
       const catalog = store.getBotTemplatesCatalog();
-      assert.ok(catalog.length >= 16);
-      store.saveBotTemplate('login_command', 'Привет, *{{name}}* (@{{username}})!\nКод: `{{code}}`\n||секрет||');
-      const rendered = store.renderBotMessage('login_command', {
+      assert.ok(catalog.length >= 14);
+      assert.ok(!catalog.some(t => t.id === 'login_command' || t.id === 'login_callback'));
+      store.saveBotTemplate('start_welcome', 'Привет, *{{name}}* (@{{username}})!\n>>> Выносная цитата\n||секрет||');
+      const rendered = store.renderBotMessage('start_welcome', {
         name: 'Иван <1>',
-        username: 'ivan_rgrtu_test',
-        code: '123456'
+        username: 'ivan_rgrtu_test'
       });
       assert.ok(rendered.html.includes('<b>Иван &lt;1&gt;</b>'));
       assert.ok(rendered.html.includes('@ivan_rgrtu_test'));
-      assert.ok(rendered.html.includes('<code>123456</code>'));
+      assert.ok(rendered.richHtml.includes('<aside>Выносная цитата</aside>'));
       assert.ok(rendered.html.includes('<tg-spoiler>секрет</tg-spoiler>'));
 
-      store.resetBotTemplate('login_command');
-      const afterReset = store.getBotTemplatesCatalog().find(t => t.id === 'login_command');
+      store.resetBotTemplate('start_welcome');
+      const afterReset = store.getBotTemplatesCatalog().find(t => t.id === 'start_welcome');
       assert.equal(afterReset.isModified, false);
+      assert.ok(!afterReset.defaultText.includes('{{code}}'));
 
       // Проверка чистых переменных в шаблонах напоминания о паре (без скобок, без \n и без зашитых префиксов)
       const reminderTpl = store.getBotTemplatesCatalog().find(t => t.id === 'lesson_reminder');
@@ -789,7 +795,13 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
         '1. Шаг первый',
         ':::',
         '',
+        '> Обычная цитата',
         '>>> Цитата по центру',
+        '',
+        ':::pullquote',
+        'Первая строка выносной цитаты',
+        'Вторая строка выносной цитаты',
+        ':::',
         '',
         '[--Подпись в футере--]'
       ].join('\n');
@@ -807,7 +819,8 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
       assert.ok(richOut.includes('<input type="checkbox" checked>Выполнено'));
       assert.ok(richOut.includes('<input type="checkbox">Ожидает'));
       assert.ok(richOut.includes('<ol><li>Шаг первый</li></ol>'));
-      assert.ok(richOut.includes('<aside>Цитата по центру</aside>'));
+      assert.ok(richOut.includes('<blockquote>Обычная цитата</blockquote><aside>Цитата по центру</aside>'));
+      assert.ok(richOut.includes('<aside>Первая строка выносной цитаты<br>Вторая строка выносной цитаты</aside>'));
       assert.ok(richOut.includes('<footer>Подпись в футере</footer>'));
       assert.ok(!/&(laquo|raquo|bull|mdash);/.test(richOut), 'Must not emit forbidden named HTML entities for Rich HTML');
 
@@ -990,10 +1003,10 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
 
       const startRendered = userStore.renderBotMessage('start_welcome', {
         name: 'Роман',
-        code: '482910',
         webappUrl: 'https://radikmap.ai.studio/',
         scheduleUrl: 'https://radikmap.ai.studio/?view=schedule'
       });
+      assert.ok(!startRendered.richHtml.includes('Код быстрого входа'));
       await sendRichOrFallback(mockTelegram, 12345, {
         richHtml: startRendered.richHtml,
         html: startRendered.html,
@@ -1149,10 +1162,325 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
       });
       assert.ok(poslezavtraRes.ui_cards.some(c => c.type === 'schedule_day'), 'Query "какие пары послезавтра" must return schedule_day card');
       assert.ok(poslezavtraRes.reply_text.includes('Пятница') || poslezavtraRes.ui_cards[0].subtitle.includes('Пятница'));
+
+      // 30. Zero-latency optimizations: UserStore zero-write upsertUser, bot.js internalApi + shouldSyncTelegramUserPatch, and <5ms sync AI fast-path
+      const createdU = userStore.upsertUser('tg_777001', {
+        telegramId: 777001,
+        firstName: 'Роман',
+        username: 'roman_dev'
+      });
+      const initialUpdatedAt = createdU.updatedAt;
+      const prevSaveCalls = { count: 0 };
+      const origSave = userStore.save.bind(userStore);
+      userStore.save = () => { prevSaveCalls.count++; return origSave(); };
+      try {
+        const unchangedU = userStore.upsertUser('tg_777001', {
+          telegramId: 777001,
+          firstName: 'Роман',
+          username: 'roman_dev'
+        });
+        assert.equal(prevSaveCalls.count, 0, 'Unchanged upsertUser must NOT trigger save()');
+        assert.equal(unchangedU.updatedAt, initialUpdatedAt, 'Unchanged upsertUser must preserve updatedAt');
+
+        userStore.upsertUser('tg_777001', { firstName: 'Роман Сергеевич' });
+        assert.equal(prevSaveCalls.count, 1, 'Changed firstName must trigger save()');
+      } finally {
+        userStore.save = origSave;
+      }
+
+      assert.equal(botMod.shouldSyncTelegramUserPatch({ firstName: 'Роман', username: 'roman_dev' }, { id: 1, first_name: 'Роман', username: 'roman_dev' }), false);
+      assert.equal(botMod.shouldSyncTelegramUserPatch({ firstName: 'Роман', username: 'roman_dev' }, { id: 1, first_name: 'Иван', username: 'roman_dev' }), true);
+      assert.equal(botMod.shouldSyncTelegramUserPatch(null, { id: 1, first_name: 'Роман' }), true);
+
+      // bot.js internalApi avoids HTTP loopback for free rooms & entity schedule
+      let internalFreeCalled = 0;
+      let internalSchedCalled = 0;
+      botMod.setBotInternalApi({
+        getFreeRoomsSnapshot: () => {
+          internalFreeCalled++;
+          return { ready: true, payload: { free: [{ name: '337', building: 'C', floor: 3, untilText: 'до конца дня' }] } };
+        },
+        getEntitySchedule: async (t, n) => {
+          internalSchedCalled++;
+          return { name: n, fullName: `Группа ${n}`, days: [] };
+        }
+      });
+      const internalFreeRes = await botMod.fetchFreeRoomsCached();
+      assert.equal(internalFreeRes.status, 200);
+      assert.equal(internalFreeRes.data.free[0].name, '337');
+      assert.equal(internalFreeCalled, 1);
+      const internalSchedRes = await botMod.fetchEntityScheduleCached('group', '546-test-fast');
+      assert.equal(internalSchedRes.name, '546-test-fast');
+      assert.equal(internalSchedCalled, 1);
+      botMod.setBotInternalApi(null);
+
+      // AI orchestrator resolves common single-intent campus queries via local-fast-path even when GEMINI_API_KEY is set, and uses 0ms sync cache
+      let asyncFetchCalled = 0;
+      const syncFirstOrch = createAiOrchestrator({
+        rootDir: path.join(__dirname, '..'),
+        getRoomsMeta: () => roomsMeta,
+        getCampusGraph: () => campusGraph,
+        getScheduleCache: () => sampleScheduleCache,
+        getCacheStatus: () => ({ ready: true, progress: 100 }),
+        getScheduleIndex: () => ({ departmentRoomsIndex: {} }),
+        getMoscowClockNow: () => ({ nowMin: 10 * 60 + 5, timeStr: '10:05', todayDayName: 'Среда', todayISO: '2026-11-04' }),
+        getAcademicWeekParity: () => ({ weekNumber: 10, type: 'знаменатель' }),
+        computeFreeStatus: () => ({ untilText: 'до 15:10', noSchedule: false }),
+        computeBusyStatus: () => null,
+        findMatchingLecturers: (q) => /устюк/i.test(q) ? [{ name: 'Устюков Д.И.', department: 'ВМ' }] : [],
+        findMatchingGroups: (q) => /\b445\b/.test(q) ? [{ name: '445', faculty: 'ФВТ' }] : [],
+        getCachedEntityScheduleFast: (type, obj) => {
+          if (type === 'group' && obj.name === '445') {
+            return {
+              name: '445',
+              fullName: 'Группа 445',
+              faculty: 'ФВТ',
+              selectedWeek: { label: 'знаменатель' },
+              days: [{ dayName: 'Среда', lessons: [{ time: '08:10–09:45', subject: 'Математика', type: 'Лек.', roomId: 'C_auditori_110', roomShort: '110' }] }]
+            };
+          }
+          return null;
+        },
+        fetchCompleteEntitySchedule: async () => {
+          asyncFetchCalled++;
+          return {
+            name: 'Устюков Д.И.',
+            fullName: 'Устюков Дмитрий Игоревич',
+            days: [{ dayName: 'Среда', lessons: [{ time: '09:55–11:30', subject: 'Математика', roomId: 'C_auditori_114', roomShort: '114' }] }]
+          };
+        },
+        resolveLecturerMeta: () => ({ department: 'ВМ' }),
+        buildGroupCheatSheet: () => null,
+        userStore,
+        getRoomScheduleShortName: (m) => m.shortName || m.classroom || m.name,
+        getFormattedAvailableWeeks: () => [],
+        RGRTU_BELL_SLOTS: bellSlots
+      });
+
+      process.env.GEMINI_API_KEY = 'fake-key-for-fastpath-test';
+      const syncFastRes = await syncFirstOrch.processAiQuery({
+        query: 'Где ближайший туалет?',
+        userId: 'u-fvt',
+        clientProfile: { role: 'student', targetName: '445', telegramLinked: true }
+      });
+      assert.equal(syncFastRes.modelUsed, 'local-fast-path');
+      assert.equal(asyncFetchCalled, 0, 'Sync cached schedule + POI fast-path must NOT invoke async fetch or Gemini');
+      assert.ok(syncFastRes.roomIds.length > 0);
     } finally {
       if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
       else process.env.GEMINI_API_KEY = prevKey;
       if (fs.existsSync(tmpUsers)) fs.unlinkSync(tmpUsers);
+    }
+
+    // 31. Telegram short-term AI conversation memory (10 min TTL, >= 3 exchanges), identical payload builder & multi-turn orchestrator follow-ups
+    const botMod = require('../bot');
+    const chatA = 9001001;
+    const userA = 7001001;
+    botMod.clearTelegramAiHistory(chatA, userA);
+
+    const tStart = 1_700_000_000_000;
+    botMod.appendTelegramAiTurn(chatA, userA, {
+      query: 'привет',
+      data: { reply_text: 'Привет! Чем помочь?' }
+    }, tStart);
+    botMod.appendTelegramAiTurn(chatA, userA, {
+      query: 'какие пары завтра у Иванова',
+      data: {
+        reply_text: 'Иванов И.И.: нашёл 1 пару.',
+        entitySchedule: { type: 'lecturer', name: 'Иванов И.И.' },
+        roomIds: ['C_auditori_109']
+      }
+    }, tStart + 10_000);
+    botMod.appendTelegramAiTurn(chatA, userA, {
+      query: 'а послезавтра?',
+      data: {
+        reply_text: 'Иванов И.И.: 2 пары.',
+        entitySchedule: { type: 'lecturer', name: 'Иванов И.И.' },
+        roomIds: ['C_auditori_109']
+      }
+    }, tStart + 20_000);
+
+    const hAlive = botMod.getTelegramAiHistory(chatA, userA, tStart + 5 * 60 * 1000);
+    assert.equal(hAlive.length, 6, 'Keeps 3 recent user+assistant exchanges within 10 minutes');
+    assert.deepEqual(hAlive[3].entitySchedule, { type: 'lecturer', name: 'Иванов И.И.' });
+    assert.deepEqual(hAlive[3].roomIds, ['C_auditori_109']);
+
+    const payloadParity = botMod.buildTelegramAiPayload({
+      text: 'а в пятницу?',
+      chatId: chatA,
+      from: { id: userA, first_name: 'Роман', username: 'rom' },
+      storedUser: { id: 'web_u_1', role: 'student', targetName: '445', firstName: 'Роман', username: 'rom' },
+      history: hAlive
+    });
+    assert.equal(payloadParity.userId, 'web_u_1');
+    assert.equal(payloadParity.clientProfile.targetName, '445');
+    assert.equal(payloadParity.clientProfile.telegramLinked, true);
+    assert.equal(payloadParity.gps.building, 'C');
+    assert.equal(payloadParity.history.length, 6);
+
+    const hExpired = botMod.getTelegramAiHistory(chatA, userA, tStart + 20_000 + 10 * 60 * 1000 + 1);
+    assert.equal(hExpired.length, 0, 'Clears session history cleanly after 10-minute idle TTL');
+    botMod.clearTelegramAiHistory(chatA, userA);
+
+    // Multi-turn follow-up + subgroup pairsCount verification inside orchestrator
+    const tmpUsers2 = path.join(os.tmpdir(), `radikmap-ai-parity-${Date.now()}.json`);
+    const userStore2 = new UserStore(tmpUsers2);
+    await userStore2.init();
+    userStore2.upsertUser('web_u_1', {
+      role: 'student',
+      targetName: '546',
+      firstName: 'Роман',
+      telegramId: userA
+    });
+    const moscowNow2 = (() => {
+      const shifted = new Date(Date.now() + 3 * 3600 * 1000);
+      const dayIdx = (shifted.getUTCDay() + 6) % 7;
+      const daysList = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+      return {
+        todayName: daysList[dayIdx],
+        tomorrowName: daysList[(dayIdx + 1) % 7],
+        dayAfterName: daysList[(dayIdx + 2) % 7]
+      };
+    })();
+    const mockWeeks = [
+      { value: 'w1', label: '16.11.2026 - знаменатель', rawLabel: '16.11.2026 - знаменатель', isDefault: true },
+      { value: 'w2', label: '23.11.2026 - числитель', rawLabel: '23.11.2026 - числитель', isDefault: false }
+    ];
+    const mockSchedules2 = {
+      'group:546:': {
+        entityType: 'group',
+        name: '546',
+        fullName: '546',
+        selectedWeek: mockWeeks[0],
+        days: [
+          {
+            dayName: moscowNow2.tomorrowName,
+            date: '2026-11-19',
+            lessons: [
+              { time: '08:10-09:45', subject: 'ИМО', type: 'Лаб.', subgroup: 'п.г. 1', lecturer: 'Скворцов С.В.', roomId: 'C_auditori_109', roomShort: '109' },
+              { time: '08:10-09:45', subject: 'ИМО', type: 'Лаб.', subgroup: 'п.г. 2', lecturer: 'Анисимов К.В.', roomId: 'C_auditori_109', roomShort: '109' }
+            ]
+          },
+          {
+            dayName: moscowNow2.dayAfterName,
+            date: '2026-11-20',
+            lessons: [
+              { time: '09:55-11:30', subject: 'Вышмат', type: 'Лек.', roomId: 'C_auditori_109', roomShort: '109' }
+            ]
+          }
+        ]
+      },
+      'lecturer:Скворцов С.В.:': {
+        entityType: 'lecturer',
+        name: 'Скворцов С.В.',
+        fullName: 'проф. Скворцов С.В.',
+        selectedWeek: mockWeeks[0],
+        days: [
+          {
+            dayName: moscowNow2.tomorrowName,
+            date: '2026-11-19',
+            lessons: [{ time: '08:10-09:45', subject: 'ИМО', group: '546', roomId: 'C_auditori_109', roomShort: '109' }]
+          },
+          {
+            dayName: moscowNow2.dayAfterName,
+            date: '2026-11-20',
+            lessons: [{ time: '11:40-13:15', subject: 'ИМО', group: '546', roomId: 'C_auditori_109', roomShort: '109' }]
+          }
+        ]
+      },
+      'lecturer:Скворцов С.В.:w2': {
+        entityType: 'lecturer',
+        name: 'Скворцов С.В.',
+        fullName: 'проф. Скворцов С.В.',
+        selectedWeek: mockWeeks[1],
+        days: [
+          {
+            dayName: 'Понедельник',
+            date: '2026-11-23',
+            lessons: [{ time: '09:55-11:30', subject: 'Алгоритмы', group: '546', roomId: 'C_auditori_109', roomShort: '109' }]
+          }
+        ]
+      }
+    };
+    const parityOrch = createAiOrchestrator({
+      rootDir: path.join(__dirname, '..'),
+      getRoomsMeta: () => ({
+        C_auditori_109: { name: 'Ауд. 109', shortName: '109', floor: 1, building: 'C', classroom: true },
+        C_entrance_main: { name: 'Главный вход', shortName: 'Вход', floor: 1, building: 'C', type: 'entrance' }
+      }),
+      getCampusGraph: () => ({
+        nodes: {
+          n1: { id: 'n1', floor: 1, building: 'C', x: 100, y: 100, roomId: 'C_entrance_main' },
+          n2: { id: 'n2', floor: 1, building: 'C', x: 150, y: 100, roomId: 'C_auditori_109' }
+        },
+        edges: [{ from: 'n1', to: 'n2', weight: 50 }]
+      }),
+      getScheduleCache: () => ({}),
+      getScheduleIndex: () => ({
+        groups: new Map([['546', { name: '546', facultyCode: 'ФВТ', url: 'g546' }]]),
+        lecturers: new Map([['СКВОРЦОВ С.В.', { name: 'Скворцов С.В.', department: 'ЭВМ', url: 'l1' }]]),
+        departmentRoomsIndex: {}
+      }),
+      getCacheStatus: () => ({ ready: true, progress: '100%' }),
+      getMoscowClockNow: () => ({ nowMin: 10 * 60 + 5, timeStr: '10:05', todayDayName: moscowNow2.todayName, todayISO: '2026-11-18' }),
+      getAcademicWeekParity: () => ({ weekNumber: 12, type: 'знаменатель' }),
+      computeFreeStatus: () => ({ untilText: 'до конца дня' }),
+      computeBusyStatus: () => null,
+      findMatchingGroups: (q) => /546/.test(q) ? [{ name: '546', facultyCode: 'ФВТ', url: 'g546' }] : [],
+      findMatchingLecturers: (q) => /скворцов/i.test(q) ? [{ name: 'Скворцов С.В.', department: 'ЭВМ', url: 'l1' }] : [],
+      resolveLecturerMeta: () => ({ department: 'ЭВМ' }),
+      getCachedEntityScheduleFast: (t, obj, dateParam) => mockSchedules2[`${t}:${obj.name}:${dateParam || ''}`] || (dateParam === 'w1' ? mockSchedules2[`${t}:${obj.name}:`] : null) || null,
+      fetchCompleteEntitySchedule: async (t, obj, dateParam) => mockSchedules2[`${t}:${obj.name}:${dateParam || ''}`] || (dateParam === 'w1' ? mockSchedules2[`${t}:${obj.name}:`] : null) || null,
+      buildGroupCheatSheet: () => null,
+      userStore: userStore2,
+      getRoomScheduleShortName: (m) => m.shortName || m.name,
+      getFormattedAvailableWeeks: () => mockWeeks,
+      RGRTU_BELL_SLOTS: [
+        { num: 1, start: '08:10', end: '09:45', startMin: 490, endMin: 585 },
+        { num: 2, start: '09:55', end: '11:30', startMin: 595, endMin: 690 },
+        { num: 3, start: '11:40', end: '13:15', startMin: 700, endMin: 795 }
+      ]
+    });
+    try {
+      const rSub = await parityOrch.processAiQuery({
+        query: 'какое у меня завтра расписание',
+        userId: 'web_u_1'
+      });
+      assert.ok(rSub.reply_text.includes('1 пара'), `Subgroups in one slot must count as 1 pair, got: ${rSub.reply_text}`);
+
+      const r1 = await parityOrch.processAiQuery({
+        query: 'какие пары завтра у Скворцова',
+        userId: 'web_u_1'
+      });
+      assert.deepEqual(r1.entitySchedule, { type: 'lecturer', name: 'Скворцов С.В.' });
+      const hist1 = botMod.appendTelegramAiTurn(chatA, userA, { query: 'какие пары завтра у Скворцова', data: r1 });
+
+      const r2 = await parityOrch.processAiQuery({
+        query: 'а послезавтра?',
+        userId: 'web_u_1',
+        history: hist1
+      });
+      assert.ok(r2.reply_text.includes('Скворцов'), `Follow-up "а послезавтра?" should preserve lecturer context, got: ${r2.reply_text}`);
+      assert.equal(r2.ui_cards[0].days[0].lessons[0].subject, 'ИМО');
+      const hist2 = botMod.appendTelegramAiTurn(chatA, userA, { query: 'а послезавтра?', data: r2 });
+
+      const r3 = await parityOrch.processAiQuery({
+        query: 'а на следующей неделе?',
+        userId: 'web_u_1',
+        history: hist2
+      });
+      assert.ok(r3.reply_text.includes('Скворцов') && r3.reply_text.includes('числитель'), `Follow-up "а на следующей неделе?" should keep lecturer & switch week, got: ${r3.reply_text}`);
+
+      const r4 = await parityOrch.processAiQuery({
+        query: 'а какие аудитории сейчас свободны?',
+        userId: 'web_u_1',
+        history: hist2
+      });
+      assert.equal(r4.openFreePanel, true, 'Free rooms query must NOT be hijacked by lecturer history');
+
+      botMod.clearTelegramAiHistory(chatA, userA);
+    } finally {
+      if (fs.existsSync(tmpUsers2)) fs.unlinkSync(tmpUsers2);
     }
   });
 });

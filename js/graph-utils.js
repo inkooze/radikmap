@@ -45,67 +45,153 @@ function distanceBetween(a, b) {
   return Math.round(Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0)));
 }
 
+const _compiledGraphCache = new WeakMap();
+
+function getCompiledGraph(graph) {
+  if (!graph || !graph.nodes) return null;
+  const rawNodes = graph.nodes;
+  const rawEdges = Array.isArray(graph.edges) ? graph.edges : [];
+  const rawNodeCount = Array.isArray(rawNodes) ? rawNodes.length : Object.keys(rawNodes).length;
+  const edgeCount = rawEdges.length;
+
+  const cached = _compiledGraphCache.get(graph);
+  if (cached && cached.rawNodeCount === rawNodeCount && cached.edgeCount === edgeCount) {
+    return cached;
+  }
+
+  const nodeMap = normalizeGraphNodes(graph);
+  const nodeIds = Object.keys(nodeMap);
+  const n = nodeIds.length;
+  const idToIdx = new Map();
+  const isOutdoor = new Uint8Array(n);
+  const adj = Array.from({ length: n }, () => []);
+
+  for (let i = 0; i < n; i++) {
+    const id = nodeIds[i];
+    idToIdx.set(id, i);
+    const node = nodeMap[id];
+    if (node && node.type === 'outdoor') isOutdoor[i] = 1;
+  }
+
+  for (let i = 0; i < rawEdges.length; i++) {
+    const e = rawEdges[i];
+    if (!e) continue;
+    const fromIdx = idToIdx.get(e.from);
+    const toIdx = idToIdx.get(e.to);
+    if (fromIdx === undefined || toIdx === undefined) continue;
+    const w = Number(e.weight) || distanceBetween(nodeMap[e.from], nodeMap[e.to]);
+    adj[fromIdx].push({ to: toIdx, weight: w });
+    adj[toIdx].push({ to: fromIdx, weight: w });
+  }
+
+  const compiled = {
+    rawNodeCount,
+    edgeCount,
+    nodeIds,
+    idToIdx,
+    isOutdoor,
+    adj,
+    n
+  };
+  _compiledGraphCache.set(graph, compiled);
+  return compiled;
+}
+
 /**
- * Finds the shortest path between startId and endId using Dijkstra's algorithm.
+ * Finds the shortest path between startId and endId using Dijkstra's algorithm
+ * with cached adjacency lists and a binary min-heap O((V + E) log V).
  * Supports options.includeOutdoor (default true).
  */
 function dijkstra(graph, startId, endId, options = {}) {
+  const compiled = getCompiledGraph(graph);
+  if (!compiled) return null;
+  const startIdx = compiled.idToIdx.get(startId);
+  const endIdx = compiled.idToIdx.get(endId);
+  if (startIdx === undefined || endIdx === undefined) return null;
+  if (startIdx === endIdx) return [startId];
+
   const includeOutdoor = options.includeOutdoor !== false;
-  const nodeMap = normalizeGraphNodes(graph);
-  if (!nodeMap[startId] || !nodeMap[endId]) return null;
-  if (startId === endId) return [startId];
+  const { n, adj, isOutdoor, nodeIds } = compiled;
+  const dist = new Float64Array(n);
+  const prev = new Int32Array(n);
+  const visited = new Uint8Array(n);
+  dist.fill(Infinity);
+  prev.fill(-1);
+  dist[startIdx] = 0;
 
-  const adj = {};
-  Object.keys(nodeMap).forEach(id => { adj[id] = []; });
-
-  (graph.edges || []).forEach(e => {
-    if (!adj[e.from] || !adj[e.to]) return;
-    const w = Number(e.weight) || distanceBetween(nodeMap[e.from], nodeMap[e.to]);
-    adj[e.from].push({ to: e.to, weight: w });
-    adj[e.to].push({ to: e.from, weight: w });
-  });
-
-  const dist = {};
-  const prev = {};
-  const visited = new Set();
-
-  Object.keys(nodeMap).forEach(id => { dist[id] = Infinity; });
-  dist[startId] = 0;
-
-  while (true) {
-    let u = null;
-    let best = Infinity;
-    for (const id in dist) {
-      if (!visited.has(id) && dist[id] < best) {
-        best = dist[id];
-        u = id;
-      }
+  // Compact parallel-array binary min-heap
+  const heapNode = [];
+  const heapDist = [];
+  const heapPush = (nodeIdx, d) => {
+    let idx = heapNode.length;
+    heapNode.push(nodeIdx);
+    heapDist.push(d);
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (heapDist[parent] <= d) break;
+      heapNode[idx] = heapNode[parent];
+      heapDist[idx] = heapDist[parent];
+      idx = parent;
     }
-    if (u === null || u === endId) break;
-    visited.add(u);
-
-    for (const { to, weight } of adj[u]) {
-      if (visited.has(to)) continue;
-      if (!includeOutdoor && to !== startId && to !== endId) {
-        const targetNode = nodeMap[to];
-        if (targetNode && targetNode.type === 'outdoor') continue;
+    heapNode[idx] = nodeIdx;
+    heapDist[idx] = d;
+  };
+  const heapPop = () => {
+    const topNode = heapNode[0];
+    const lastNode = heapNode.pop();
+    const lastDist = heapDist.pop();
+    const len = heapNode.length;
+    if (len > 0) {
+      let idx = 0;
+      const half = len >> 1;
+      while (idx < half) {
+        let left = (idx << 1) + 1;
+        const right = left + 1;
+        if (right < len && heapDist[right] < heapDist[left]) left = right;
+        if (lastDist <= heapDist[left]) break;
+        heapNode[idx] = heapNode[left];
+        heapDist[idx] = heapDist[left];
+        idx = left;
       }
-      const alt = dist[u] + weight;
-      if (alt < dist[to]) {
-        dist[to] = alt;
-        prev[to] = u;
+      heapNode[idx] = lastNode;
+      heapDist[idx] = lastDist;
+    }
+    return topNode;
+  };
+
+  heapPush(startIdx, 0);
+
+  while (heapNode.length > 0) {
+    const u = heapPop();
+    if (visited[u]) continue;
+    if (u === endIdx) break;
+    visited[u] = 1;
+
+    const uDist = dist[u];
+    const neighbors = adj[u];
+    for (let i = 0; i < neighbors.length; i++) {
+      const edge = neighbors[i];
+      const v = edge.to;
+      if (visited[v]) continue;
+      if (!includeOutdoor && isOutdoor[v] && v !== startIdx && v !== endIdx) continue;
+      const alt = uDist + edge.weight;
+      if (alt < dist[v]) {
+        dist[v] = alt;
+        prev[v] = u;
+        heapPush(v, alt);
       }
     }
   }
 
-  if (dist[endId] === Infinity) return null;
+  if (dist[endIdx] === Infinity) return null;
 
   const path = [];
-  let cur = endId;
-  while (cur !== undefined) {
-    path.unshift(cur);
+  let cur = endIdx;
+  while (cur !== -1) {
+    path.push(nodeIds[cur]);
     cur = prev[cur];
   }
+  path.reverse();
   return path;
 }
 

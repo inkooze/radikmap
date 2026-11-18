@@ -27,11 +27,10 @@ const DEFAULT_BOT_TEMPLATES = {
     title: 'Главное приветствие (/start)',
     category: 'Авторизация и старт',
     trigger: 'Команда /start',
-    description: 'Первое Rich-сообщение при запуске бота вместе с 6-значным кодом быстрого входа.',
+    description: 'Первое Rich-сообщение при запуске бота.',
     variables: [
       { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
       { key: 'username', label: 'Telegram @username', sample: 'roman_rsreu' },
-      { key: 'code', label: '6-значный код входа', sample: '482910' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' },
       { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' }
     ],
@@ -42,8 +41,7 @@ const DEFAULT_BOT_TEMPLATES = {
       '> ⚡️ *Свободные аудитории* в реальном времени по этажам\n' +
       '> 🔔 *Напоминания* за 15 мин до каждой пары и вечерняя сводка\n' +
       '> 📝 *Личные заметки* к парам и полезные метки Wi-Fi / розеток\n\n' +
-      '> 🛜 *Оффлайн-доступ:* открой карту с интернетом хотя бы один раз — планы этажей и загруженные расписания будут работать даже без сети!\n\n' +
-      '> 🔑 Код быстрого входа на сайте: =={{code}}==',
+      '> 🛜 *Оффлайн-доступ:* открой карту с интернетом хотя бы один раз — планы этажей и загруженные расписания будут работать даже без сети!',
     defaultButtons: [
       { text: '🗺 Открыть карту РГРТУ', type: 'webapp', value: '{{webappUrl}}', style: 'primary' },
       { text: '📅 Открыть расписание', type: 'webapp', value: '{{scheduleUrl}}', style: 'success' }
@@ -63,8 +61,7 @@ const DEFAULT_BOT_TEMPLATES = {
       '> Выбери нужный раздел кнопкой ниже или просто напиши вопрос *ИИ\'шке* прямо сюда в чат.\n\n' +
       '[--Например: «Где сейчас Скворцов?», «Свободные на 3 этаже», «Расписание 546 на завтра»--]',
     defaultButtons: [
-      { text: '🔑 Код входа для сайта', type: 'callback', value: 'login_code', style: 'primary' },
-      { text: '👤 Профиль и уведомления', type: 'callback', value: 'my_profile' },
+      { text: '👤 Профиль и уведомления', type: 'callback', value: 'my_profile', style: 'primary' },
       { text: '🟢 Свободные аудитории', type: 'callback', value: 'free_now', style: 'success' }
     ]
   },
@@ -103,39 +100,6 @@ const DEFAULT_BOT_TEMPLATES = {
     defaultButtons: [
       { text: '👤 Мой профиль и уведомления', type: 'callback', value: 'my_profile', style: 'primary' }
     ]
-  },
-  login_command: {
-    id: 'login_command',
-    title: 'Код входа по команде /login',
-    category: 'Авторизация и старт',
-    trigger: 'Команда /login',
-    description: 'Отправляет пользователю новый 6-значный одноразовый код без лишних кнопок.',
-    variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
-      { key: 'code', label: '6-значный код входа', sample: '482910' },
-      { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
-    ],
-    defaultText:
-      '### 🔑 Новый код входа: =={{code}}==\n\n' +
-      '> Введи этот 6-значный код в окне профиля (👤) на сайте Карты РГРТУ.\n' +
-      '> ⏱ *Срок действия:* 10 минут (код одноразовый).',
-    defaultButtons: []
-  },
-  login_callback: {
-    id: 'login_callback',
-    title: 'Код входа по inline-кнопке',
-    category: 'Авторизация и старт',
-    trigger: 'Кнопка «🔑 Код входа для сайта»',
-    description: 'Ответ бота при нажатии inline-кнопки получения кода входа.',
-    variables: [
-      { key: 'name', label: 'Имя пользователя', sample: 'Роман' },
-      { key: 'code', label: '6-значный код входа', sample: '482910' }
-    ],
-    defaultText:
-      '### 🔑 Новый код входа: =={{code}}==\n\n' +
-      '> Введи его в окне профиля (👤) на сайте Карты РГРТУ.\n' +
-      '> ⏱ *Действует 10 минут.*',
-    defaultButtons: []
   },
   profile_card: {
     id: 'profile_card',
@@ -260,12 +224,11 @@ const DEFAULT_BOT_TEMPLATES = {
       '### 📖 Команды и возможности RadikMap\n\n' +
       '| Команда | Назначение |\n' +
       '| :--- | :--- |\n' +
-      '| `/start` | Главное меню и код быстрого входа |\n' +
+      '| `/start` | Главное меню и быстрые действия |\n' +
       '| `/schedule` | Расписание группы или преподавателя (`546`, `Скворцов`) |\n' +
       '| `/free` | Свободные аудитории сейчас (с фильтром по этажам) |\n' +
       '| `/my` | Профиль и напоминания за 15 минут до пар |\n' +
-      '| `/map` | Открыть интерактивную 2.5D-карту РГРТУ |\n' +
-      '| `/login` | Получить 6-значный код входа на сайт |\n\n' +
+      '| `/map` | Открыть интерактивную 2.5D-карту РГРТУ |\n\n' +
       '> 💬 *ИИ\'шка в чате:* можно просто написать вопрос обычным текстом — например, «какие пары завтра», «где сейчас Скворцов» или «свободные на 3 этаже».',
     defaultButtons: [
       { text: '🗺 Открыть карту РГРТУ', type: 'webapp', value: '{{webappUrl}}', style: 'primary' }
@@ -595,6 +558,12 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
     return `<blockquote expandable>${head}${innerLines}</blockquote>`;
   });
 
+  // Выносная цитата :::pullquote\n...\n::: -> <blockquote> в legacy fallback
+  text = text.replace(/:::pullquote\s*\n?([\s\S]*?)\n?:::/gi, (_, body) => {
+    const innerLines = String(body || '').trim().split('\n').map(formatTelegramLineBlockElements).join('\n');
+    return `<blockquote>${innerLines}</blockquote>`;
+  });
+
   // 5. Ссылки [текст](https://...)
   text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|ZXVVARTOKEN\d+VXZ)\)/g, (_, label, url) => {
     return `<a href="${url}">${label}</a>`;
@@ -640,19 +609,19 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
       continue;
     }
 
-    if (/^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(line)) {
-      if (quoteBuffer.length > 0) flushQuotes();
-      const inner = line.replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, '');
-      expandableQuoteBuffer.push(formatTelegramLineBlockElements(inner));
-      continue;
-    }
     if (/^&gt;&gt;&gt;\s?(.*)$/.test(line)) {
       if (expandableQuoteBuffer.length > 0) flushQuotes();
       const inner = line.replace(/^&gt;&gt;&gt;\s?/, '');
       quoteBuffer.push(formatTelegramLineBlockElements(inner));
       continue;
     }
-    if (/^&gt;\s?(.*)$/.test(line)) {
+    if (/^(?:\*\*&gt;|&gt;&gt;(?!&gt;))\s?(.*)$/.test(line)) {
+      if (quoteBuffer.length > 0) flushQuotes();
+      const inner = line.replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, '');
+      expandableQuoteBuffer.push(formatTelegramLineBlockElements(inner));
+      continue;
+    }
+    if (/^&gt;(?!&gt;)\s?(.*)$/.test(line)) {
       if (expandableQuoteBuffer.length > 0) flushQuotes();
       const inner = line.replace(/^&gt;\s?/, '');
       quoteBuffer.push(formatTelegramLineBlockElements(inner));
@@ -733,6 +702,7 @@ function cleanInterpolatedRichHtml(html) {
   out = out
     .replace(/<br\s*\/>/gi, '<br>')
     .replace(/<footer>\s*<\/footer>/g, '')
+    .replace(/<aside>\s*(?:<br>\s*)*<\/aside>/g, '')
     .replace(/<(blockquote(?:\s+expandable)?)>\s*(?:<br>\s*)*<\/blockquote>/g, '')
     .replace(/<p>\s*(?:<br>\s*)*<\/p>/g, '');
 
@@ -855,6 +825,22 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
         continue;
       }
 
+      // Многострочная выносная цитата :::pullquote ... ::: -> <aside>
+      if (/^:::pullquote\s*$/i.test(trimmed)) {
+        const pullLines = [];
+        i++;
+        while (i < lineList.length && !/^:::\s*$/.test(lineList[i])) {
+          pullLines.push(formatRichInline(lineList[i].trim()));
+          i++;
+        }
+        if (i < lineList.length && /^:::\s*$/.test(lineList[i])) i++;
+        const nonEmpty = pullLines.filter(Boolean);
+        if (nonEmpty.length > 0) {
+          blocks.push(`<aside>${nonEmpty.join('<br>')}</aside>`);
+        }
+        continue;
+      }
+
       // Заголовки H1..H6
       const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
       if (headingMatch) {
@@ -914,9 +900,9 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
       }
 
       // Сворачиваемая цитата (**> или >>)
-      if (/^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(line)) {
+      if (/^(?:\*\*&gt;|&gt;&gt;(?!&gt;))\s?(.*)$/.test(line)) {
         const qLines = [];
-        while (i < lineList.length && /^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(lineList[i])) {
+        while (i < lineList.length && /^(?:\*\*&gt;|&gt;&gt;(?!&gt;))\s?(.*)$/.test(lineList[i])) {
           const inner = lineList[i].replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, '').replace(/^[-*]\s+/, '• ');
           qLines.push(formatRichInline(inner));
           i++;
@@ -926,9 +912,9 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
       }
 
       // Обычная цитата (> )
-      if (/^&gt;\s?(.*)$/.test(line)) {
+      if (/^&gt;(?!&gt;)\s?(.*)$/.test(line)) {
         const qLines = [];
-        while (i < lineList.length && /^&gt;\s?(.*)$/.test(lineList[i])) {
+        while (i < lineList.length && /^&gt;(?!&gt;)\s?(.*)$/.test(lineList[i])) {
           const inner = lineList[i].replace(/^&gt;\s?/, '').replace(/^[-*]\s+/, '• ');
           qLines.push(formatRichInline(inner));
           i++;
@@ -987,7 +973,7 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
         if (
           /^ZXVCODEBLOCK\d+VXZ$/.test(curTrim) ||
           /^\s*(?:---+|───+|\*\*\*+)\s*$/.test(cur) ||
-          /^:::collapse/i.test(cur) ||
+          /^:::(?:collapse|pullquote)/i.test(cur) ||
           /^(#{1,6})\s+/.test(cur) ||
           /^\[--([\s\S]+)--\]$/.test(curTrim) ||
           (isMarkdownTableRowLine(cur) && i + 1 < lineList.length && isMarkdownTableSeparatorLine(lineList[i + 1])) ||
@@ -1032,6 +1018,7 @@ function renderTelegramPlainText(markdownText, variables = {}) {
     .replace(/```(?:[a-zA-Z0-9_-]*\n)?([\s\S]*?)```/g, '$1')
     .replace(/`([^`\n]+)`/g, '$1')
     .replace(/:::collapse(?:\s+(?:open\s+)?([^\n]*))?\n?([\s\S]*?)\n?:::/gi, (_, t, b) => (t ? `${t.trim()}\n${b}` : b))
+    .replace(/:::pullquote\s*\n?([\s\S]*?)\n?:::/gi, '$1')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|tg:\/\/[^\s)]+)\)/g, '$1 ($2)')
     .split('\n')
     .map((line) => {
@@ -1618,7 +1605,7 @@ function sanitizeTemplateButtons(buttons) {
   return cleaned;
 }
 
-const BOT_TEMPLATE_SCHEMA_VERSION = 4;
+const BOT_TEMPLATE_SCHEMA_VERSION = 5;
 
 function normalizeBotConfig(raw = {}) {
   const src = (raw && typeof raw === 'object') ? raw : {};
@@ -1653,7 +1640,7 @@ function normalizeBotConfig(raw = {}) {
 
 function hasRichTemplateSyntax(tplText) {
   const s = String(tplText || '');
-  return /(?:^#{1,6}\s|^\|.+\|\s*$|:::collapse|==[^=\n]+==|\[--[^\]\n]+--\])/m.test(s);
+  return /(?:^#{1,6}\s|^\|.+\|\s*$|^>>>\s|:::collapse|:::pullquote|==[^=\n]+==|\[--[^\]\n]+--\])/m.test(s);
 }
 
 class UserStore {
@@ -1662,7 +1649,6 @@ class UserStore {
     this.data = {
       templateSchemaVersion: BOT_TEMPLATE_SCHEMA_VERSION,
       users: {},              // userId -> userRecord
-      authCodes: {},          // 6-digit code -> { telegramId, firstName, username, expiresAt }
       authSessions: {},       // sessionToken -> { status: 'pending'|'verified', userId, expiresAt }
       botConfig: { ...DEFAULT_BOT_CONFIG },
       botTemplates: {},       // templateId -> custom markdown string
@@ -1767,7 +1753,6 @@ class UserStore {
       const snapshotUrl = `${baseUrl}/radikmap_state/user_store?key=${apiKey}`;
 
       let cloudUsers = {};
-      let cloudCodes = {};
       let cloudSessions = {};
       let cloudBotConfig = null;
       let cloudBotTemplates = null;
@@ -1786,6 +1771,7 @@ class UserStore {
         signal: AbortSignal.timeout(6000)
       });
 
+      let cloudTemplateSchemaVersion = 1;
       if (resp.ok) {
         snapshotExists = true;
         const doc = await resp.json();
@@ -1793,13 +1779,9 @@ class UserStore {
         if (f.usersJson && f.usersJson.stringValue) {
           try { cloudUsers = JSON.parse(f.usersJson.stringValue) || {}; } catch (e) {}
         }
-        if (f.authCodesJson && f.authCodesJson.stringValue) {
-          try { cloudCodes = JSON.parse(f.authCodesJson.stringValue) || {}; } catch (e) {}
-        }
         if (f.authSessionsJson && f.authSessionsJson.stringValue) {
           try { cloudSessions = JSON.parse(f.authSessionsJson.stringValue) || {}; } catch (e) {}
         }
-        let cloudTemplateSchemaVersion = 1;
         if (f.templateSchemaVersion) {
           cloudTemplateSchemaVersion = Number(f.templateSchemaVersion.integerValue || f.templateSchemaVersion.stringValue || 1);
         }
@@ -1811,7 +1793,11 @@ class UserStore {
             const parsedCloudTpls = JSON.parse(f.botTemplatesJson.stringValue) || {};
             cloudBotTemplates = {};
             for (const [k, v] of Object.entries(parsedCloudTpls)) {
-              if (typeof v === 'string' && hasRichTemplateSyntax(v)) {
+              if (!DEFAULT_BOT_TEMPLATES[k] || typeof v !== 'string') continue;
+              if (cloudTemplateSchemaVersion < 5 && (/\{\{\s*code\s*\}\}|\/login\b|код быстрого входа/i.test(v))) {
+                continue;
+              }
+              if (hasRichTemplateSyntax(v)) {
                 cloudBotTemplates[k] = v.replace(/<br\s*\/>/gi, '<br>');
               }
             }
@@ -1896,12 +1882,6 @@ class UserStore {
       }
 
       const now = Date.now();
-      for (const [code, info] of Object.entries(cloudCodes)) {
-        if (info && info.expiresAt > now && !this.data.authCodes[code]) {
-          this.data.authCodes[code] = info;
-          changedLocally = true;
-        }
-      }
       for (const [token, info] of Object.entries(cloudSessions)) {
         if (info && info.expiresAt > now) {
           const localSess = this.data.authSessions[token];
@@ -2005,7 +1985,10 @@ class UserStore {
       const uids = Array.from(this._pendingUserIds);
       this._pendingUserIds.clear();
       this.pushToCloud(uids).catch(() => {});
-    }, 120);
+    }, 600);
+    if (this._cloudPushTimer && typeof this._cloudPushTimer.unref === 'function') {
+      this._cloudPushTimer.unref();
+    }
   }
 
   async pushToCloud(userIds = []) {
@@ -2021,7 +2004,6 @@ class UserStore {
         fields: {
           appKey: { stringValue: APP_STORAGE_KEY },
           usersJson: { stringValue: JSON.stringify(this.data.users || {}) },
-          authCodesJson: { stringValue: JSON.stringify(this.data.authCodes || {}) },
           authSessionsJson: { stringValue: JSON.stringify(this.data.authSessions || {}) },
           templateSchemaVersion: { integerValue: String(BOT_TEMPLATE_SCHEMA_VERSION) },
           botConfigJson: { stringValue: JSON.stringify(normalizeBotConfig(this.data.botConfig)) },
@@ -2101,7 +2083,6 @@ class UserStore {
           const diskUsers = (parsed.users || parsed.authCodes || parsed.authSessions || parsed.botTemplates)
             ? (parsed.users || {})
             : parsed;
-          const diskCodes = parsed.authCodes || {};
           const diskSessions = parsed.authSessions || {};
           const diskTemplates = parsed.botTemplates || {};
           const diskTemplateConfigs = parsed.botTemplateConfigs || {};
@@ -2109,11 +2090,6 @@ class UserStore {
           for (const [uid, u] of Object.entries(diskUsers)) {
             if (!uid || !u || typeof u !== 'object') continue;
             this.data.users[uid] = mergeUserRecords(this.data.users[uid], u);
-          }
-          for (const [code, info] of Object.entries(diskCodes)) {
-            if (info && !this.data.authCodes[code]) {
-              this.data.authCodes[code] = info;
-            }
           }
           for (const [token, info] of Object.entries(diskSessions)) {
             if (info) {
@@ -2131,7 +2107,8 @@ class UserStore {
           }
           for (const [tplId, tplText] of Object.entries(diskTemplates)) {
             if (DEFAULT_BOT_TEMPLATES[tplId] && typeof tplText === 'string') {
-              if (needsRichUpgrade || !hasRichTemplateSyntax(tplText)) {
+              const hasLegacyCodeRef = diskSchemaVersion < 5 && /\{\{\s*code\s*\}\}|\/login\b|код быстрого входа/i.test(tplText);
+              if (needsRichUpgrade || !hasRichTemplateSyntax(tplText) || hasLegacyCodeRef) {
                 delete this.data.botTemplates[tplId];
               } else {
                 this.data.botTemplates[tplId] = tplText.replace(/<br\s*\/>/gi, '<br>');
@@ -2200,7 +2177,7 @@ class UserStore {
   reloadIfChanged(force = false) {
     try {
       const now = Date.now();
-      if (!force && this._isDefaultStore && (now - this._lastStatCheckAt < 1500)) {
+      if (!force && this._isDefaultStore && (now - this._lastStatCheckAt < 15000)) {
         return;
       }
       this._lastStatCheckAt = now;
@@ -2229,7 +2206,7 @@ class UserStore {
     this._saveTimer = setTimeout(() => {
       this._saveTimer = null;
       this.flushAsync();
-    }, immediate ? 40 : 120);
+    }, immediate ? 80 : 250);
     if (this._saveTimer && typeof this._saveTimer.unref === 'function') {
       this._saveTimer.unref();
     }
@@ -2254,28 +2231,35 @@ class UserStore {
   }
 
   async flushAsync() {
+    if (this._flushInFlight) {
+      this._flushQueued = true;
+      return;
+    }
+    this._flushInFlight = true;
     try {
-      const dir = path.dirname(this.filePath);
-      await fs.promises.mkdir(dir, { recursive: true });
-      const tmpFile = `${this.filePath}.tmp`;
-      await fs.promises.writeFile(tmpFile, JSON.stringify(this.data, null, 2), 'utf8');
-      await fs.promises.rename(tmpFile, this.filePath);
-      this._dirty = false;
-      try {
-        const stat = await fs.promises.stat(this.filePath);
-        this._lastMtime = stat.mtimeMs;
-        this._lastStatCheckAt = Date.now();
-      } catch (e) {}
+      do {
+        this._flushQueued = false;
+        const dir = path.dirname(this.filePath);
+        await fs.promises.mkdir(dir, { recursive: true });
+        const tmpFile = `${this.filePath}.tmp`;
+        await fs.promises.writeFile(tmpFile, JSON.stringify(this.data, null, 2), 'utf8');
+        await fs.promises.rename(tmpFile, this.filePath);
+        this._dirty = false;
+        try {
+          const stat = await fs.promises.stat(this.filePath);
+          this._lastMtime = stat.mtimeMs;
+          this._lastStatCheckAt = Date.now();
+        } catch (e) {}
+      } while (this._flushQueued);
     } catch (e) {
       console.error('[users] Ошибка асинхронного сохранения базы пользователей:', e.message);
+    } finally {
+      this._flushInFlight = false;
     }
   }
 
   cleanupExpired() {
     const now = Date.now();
-    for (const [code, info] of Object.entries(this.data.authCodes)) {
-      if (!info || info.expiresAt < now) delete this.data.authCodes[code];
-    }
     for (const [token, info] of Object.entries(this.data.authSessions)) {
       if (!info || info.expiresAt < now) delete this.data.authSessions[token];
     }
@@ -3009,6 +2993,7 @@ class UserStore {
     if (!userId) throw new Error('userId is required');
     this.reloadIfChanged();
     const key = String(userId);
+    const existed = Boolean(this.data.users[key]);
     const existing = this.data.users[key] || {
       id: key,
       telegramId: key.startsWith('tg_') ? Number(key.slice(3)) || null : (/^\d+$/.test(key) ? Number(key) : null),
@@ -3028,23 +3013,58 @@ class UserStore {
       notifiedSlots: []
     };
 
-    const updated = {
-      ...existing,
-      updatedAt: Math.max(Date.now(), (Number(existing.updatedAt) || 0) + 1)
-    };
+    let hasChanges = !existed;
+    const updated = { ...existing };
 
-    if (patch.telegramId !== undefined) updated.telegramId = patch.telegramId ? Number(patch.telegramId) : existing.telegramId;
-    if (patch.firstName !== undefined && String(patch.firstName).trim()) updated.firstName = String(patch.firstName).trim().slice(0, 64);
-    if (patch.username !== undefined && String(patch.username).trim()) updated.username = String(patch.username).replace(/^@/, '').trim().slice(0, 64);
-    if (patch.role === 'student' || patch.role === 'lecturer') updated.role = patch.role;
+    if (patch.telegramId !== undefined) {
+      const nextTgId = patch.telegramId ? Number(patch.telegramId) : existing.telegramId;
+      if (nextTgId !== updated.telegramId) {
+        updated.telegramId = nextTgId;
+        hasChanges = true;
+      }
+    }
+    if (patch.firstName !== undefined && String(patch.firstName).trim()) {
+      const nextFirst = String(patch.firstName).trim().slice(0, 64);
+      if (nextFirst !== updated.firstName) {
+        updated.firstName = nextFirst;
+        hasChanges = true;
+      }
+    }
+    if (patch.username !== undefined && String(patch.username).trim()) {
+      const nextUser = String(patch.username).replace(/^@/, '').trim().slice(0, 64);
+      if (nextUser !== updated.username) {
+        updated.username = nextUser;
+        hasChanges = true;
+      }
+    }
+    if ((patch.role === 'student' || patch.role === 'lecturer') && patch.role !== updated.role) {
+      updated.role = patch.role;
+      hasChanges = true;
+    }
     if (patch.targetName !== undefined) {
       const trimmedTarget = String(patch.targetName).trim().slice(0, 120);
-      if (trimmedTarget || patch.explicitClear) updated.targetName = trimmedTarget;
+      if ((trimmedTarget || patch.explicitClear) && trimmedTarget !== updated.targetName) {
+        updated.targetName = trimmedTarget;
+        hasChanges = true;
+      }
     }
-    if (patch.notificationsEnabled !== undefined) updated.notificationsEnabled = Boolean(patch.notificationsEnabled);
-    if (patch.theme === 'light' || patch.theme === 'dark' || patch.theme === 'system') updated.theme = patch.theme;
+    if (patch.notificationsEnabled !== undefined) {
+      const nextNotif = Boolean(patch.notificationsEnabled);
+      if (nextNotif !== updated.notificationsEnabled) {
+        updated.notificationsEnabled = nextNotif;
+        hasChanges = true;
+      }
+    }
+    if ((patch.theme === 'light' || patch.theme === 'dark' || patch.theme === 'system') && patch.theme !== updated.theme) {
+      updated.theme = patch.theme;
+      hasChanges = true;
+    }
     if (Array.isArray(patch.favorites)) {
-      updated.favorites = Array.from(new Set(patch.favorites.map(v => String(v || '').trim()).filter(Boolean))).slice(0, 200);
+      const nextFavs = Array.from(new Set(patch.favorites.map(v => String(v || '').trim()).filter(Boolean))).slice(0, 200);
+      if (JSON.stringify(nextFavs) !== JSON.stringify(updated.favorites || [])) {
+        updated.favorites = nextFavs;
+        hasChanges = true;
+      }
     }
     if (patch.recentViews && typeof patch.recentViews === 'object' && !Array.isArray(patch.recentViews)) {
       const cleanedViews = {};
@@ -3055,26 +3075,44 @@ class UserStore {
           lastViewedAt: Math.max(0, Number(v.lastViewedAt) || 0)
         };
       }
-      updated.recentViews = cleanedViews;
+      if (JSON.stringify(cleanedViews) !== JSON.stringify(updated.recentViews || {})) {
+        updated.recentViews = cleanedViews;
+        hasChanges = true;
+      }
     }
     if (patch.lessonNotes && typeof patch.lessonNotes === 'object' && !Array.isArray(patch.lessonNotes)) {
-      updated.lessonNotes = { ...(updated.lessonNotes || {}), ...patch.lessonNotes };
+      const nextNotes = { ...(updated.lessonNotes || {}), ...patch.lessonNotes };
+      if (JSON.stringify(nextNotes) !== JSON.stringify(updated.lessonNotes || {})) {
+        updated.lessonNotes = nextNotes;
+        hasChanges = true;
+      }
     }
     if (Array.isArray(patch.localMarkers)) {
-      updated.localMarkers = sanitizeLocalMarkers(patch.localMarkers);
+      const nextMarkers = sanitizeLocalMarkers(patch.localMarkers);
+      if (JSON.stringify(nextMarkers) !== JSON.stringify(updated.localMarkers || [])) {
+        updated.localMarkers = nextMarkers;
+        hasChanges = true;
+      }
     }
-    if (patch.lastNotifiedSlot !== undefined) {
+    if (patch.lastNotifiedSlot !== undefined && patch.lastNotifiedSlot !== updated.lastNotifiedSlot) {
       updated.lastNotifiedSlot = patch.lastNotifiedSlot;
       if (patch.lastNotifiedSlot) {
         const prevList = Array.isArray(updated.notifiedSlots) ? updated.notifiedSlots : [];
         updated.notifiedSlots = Array.from(new Set([...prevList, patch.lastNotifiedSlot])).slice(-30);
       }
+      hasChanges = true;
     }
-    if (patch.resetNotifiedSlots) {
+    if (patch.resetNotifiedSlots && (updated.lastNotifiedSlot !== null || (updated.notifiedSlots && updated.notifiedSlots.length > 0))) {
       updated.lastNotifiedSlot = null;
       updated.notifiedSlots = [];
+      hasChanges = true;
     }
 
+    if (!hasChanges) {
+      return this.toPublicUser(existing);
+    }
+
+    updated.updatedAt = Math.max(Date.now(), (Number(existing.updatedAt) || 0) + 1);
     this.data.users[key] = updated;
     this.save(true, key);
     return this.toPublicUser(updated);
@@ -3220,19 +3258,6 @@ class UserStore {
     return existed;
   }
 
-  deleteAuthCode(code) {
-    const clean = String(code || '').trim();
-    if (!clean || !this.data.authCodes[clean]) return false;
-    delete this.data.authCodes[clean];
-    this.save(true);
-    return true;
-  }
-
-  clearAuthCodes() {
-    this.data.authCodes = {};
-    this.save(true);
-  }
-
   deleteAuthSession(token) {
     const clean = String(token || '').trim();
     if (!clean || !this.data.authSessions[clean]) return false;
@@ -3254,7 +3279,6 @@ class UserStore {
 
     if (replaceAll) {
       this.data.users = {};
-      this.data.authCodes = {};
       this.data.authSessions = {};
       this.data.botTemplates = {};
     }
@@ -3266,9 +3290,6 @@ class UserStore {
       importedCount++;
     }
 
-    if (payload.authCodes && typeof payload.authCodes === 'object') {
-      Object.assign(this.data.authCodes, payload.authCodes);
-    }
     if (payload.authSessions && typeof payload.authSessions === 'object') {
       Object.assign(this.data.authSessions, payload.authSessions);
     }
@@ -3321,49 +3342,6 @@ class UserStore {
       isTelegramLinked,
       updatedAt: u.updatedAt
     };
-  }
-
-  createAuthCodeForTelegramUser({ telegramId, firstName = '', username = '' }) {
-    if (!telegramId) throw new Error('telegramId is required');
-    this.reloadIfChanged();
-    const userId = `tg_${telegramId}`;
-    this.upsertUser(userId, { telegramId, firstName, username });
-
-    const code = String(crypto.randomInt(100000, 999999));
-    this.data.authCodes[code] = {
-      telegramId: Number(telegramId),
-      firstName: String(firstName || '').slice(0, 64),
-      username: String(username || '').replace(/^@/, '').slice(0, 64),
-      expiresAt: Date.now() + 10 * 60 * 1000 // 10 minutes
-    };
-    this.save(true, userId);
-    return code;
-  }
-
-  consumeAuthCode(code, mergePreferences = {}) {
-    this.reloadIfChanged();
-    this.cleanupExpired();
-    const cleanCode = String(code || '').trim();
-    const entry = this.data.authCodes[cleanCode];
-    if (!entry) return null;
-    delete this.data.authCodes[cleanCode];
-
-    const userId = `tg_${entry.telegramId}`;
-    const existing = this.data.users[userId];
-    const patch = {
-      telegramId: entry.telegramId,
-      firstName: entry.firstName,
-      username: entry.username
-    };
-    if ((!existing || !existing.targetName) && mergePreferences.targetName) {
-      patch.role = mergePreferences.role || 'student';
-      patch.targetName = mergePreferences.targetName;
-    }
-    if (mergePreferences.theme) patch.theme = mergePreferences.theme;
-
-    const user = this.upsertUser(userId, patch);
-    this.save(true, userId);
-    return user;
   }
 
   createBrowserAuthSession() {

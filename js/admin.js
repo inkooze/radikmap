@@ -5,7 +5,6 @@ const EDITOR_TOKEN_KEY = 'radikmap_editor_token';
 const state = {
   activeTab: 'users',
   users: [],
-  authCodes: [],
   authSessions: [],
   botTemplates: [],
   mapMarkers: [],
@@ -222,6 +221,21 @@ function renderTelegramMarkdownPreview(markdownText, variables = {}) {
         continue;
       }
 
+      if (/^:::pullquote\s*$/i.test(trimmed)) {
+        const pullLines = [];
+        i++;
+        while (i < lineList.length && !/^:::\s*$/.test(lineList[i])) {
+          pullLines.push(formatInlinePreview(lineList[i].trim()));
+          i++;
+        }
+        if (i < lineList.length && /^:::\s*$/.test(lineList[i])) i++;
+        const nonEmpty = pullLines.filter(Boolean);
+        if (nonEmpty.length > 0) {
+          blocks.push(`<aside class="tg-rich-aside">${nonEmpty.join('<br>')}</aside>`);
+        }
+        continue;
+      }
+
       const hMatch = line.match(/^(#{1,6})\s+(.+)$/);
       if (hMatch) {
         const lvl = hMatch[1].length;
@@ -269,9 +283,9 @@ function renderTelegramMarkdownPreview(markdownText, variables = {}) {
         continue;
       }
 
-      if (/^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(line)) {
+      if (/^(?:\*\*&gt;|&gt;&gt;(?!&gt;))\s?(.*)$/.test(line)) {
         const qLines = [];
-        while (i < lineList.length && /^(?:\*\*&gt;|&gt;&gt;)\s?(.*)$/.test(lineList[i])) {
+        while (i < lineList.length && /^(?:\*\*&gt;|&gt;&gt;(?!&gt;))\s?(.*)$/.test(lineList[i])) {
           const inner = lineList[i].replace(/^(?:\*\*&gt;|&gt;&gt;)\s?/, '').replace(/^[-*]\s+/, '• ');
           qLines.push(formatInlinePreview(inner));
           i++;
@@ -280,9 +294,9 @@ function renderTelegramMarkdownPreview(markdownText, variables = {}) {
         continue;
       }
 
-      if (/^&gt;\s?(.*)$/.test(line)) {
+      if (/^&gt;(?!&gt;)\s?(.*)$/.test(line)) {
         const qLines = [];
-        while (i < lineList.length && /^&gt;\s?(.*)$/.test(lineList[i])) {
+        while (i < lineList.length && /^&gt;(?!&gt;)\s?(.*)$/.test(lineList[i])) {
           const inner = lineList[i].replace(/^&gt;\s?/, '').replace(/^[-*]\s+/, '• ');
           qLines.push(formatInlinePreview(inner));
           i++;
@@ -335,7 +349,7 @@ function renderTelegramMarkdownPreview(markdownText, variables = {}) {
         if (
           /^ZXVCODEBLOCK\d+VXZ$/.test(curTrim) ||
           /^\s*(?:---|___|\*\*\*+)\s*$/.test(cur) ||
-          /^:::collapse/i.test(cur) ||
+          /^:::(?:collapse|pullquote)/i.test(cur) ||
           /^(#{1,6})\s+/.test(cur) ||
           /^\[--([\s\S]+)--\]$/.test(curTrim) ||
           (isPreviewTableRow(cur) && i + 1 < lineList.length && isPreviewTableSep(lineList[i + 1])) ||
@@ -423,7 +437,9 @@ function applyMarkdownActionToTextarea(textarea, action) {
       if (!selected) return;
       const cleaned = selected
         .replace(/^#{1,6}\s+/gm, '')
-        .replace(/^(?:\*\*>|>>|>)\s?/gm, '')
+        .replace(/^(?:\*\*>|>>>|>>|>)\s?/gm, '')
+        .replace(/^:::(?:collapse(?:\s+[^\n]*)?|pullquote)\s*$/gim, '')
+        .replace(/^:::\s*$/gm, '')
         .replace(/(\*\*|\*|__|_|~~|\|\||==)/g, '')
         .replace(/\[--([^\]\n]+)--\]/g, '$1')
         .replace(/[~^]\{([^}\n]+)\}/g, '$1');
@@ -490,8 +506,10 @@ function applyMarkdownActionToTextarea(textarea, action) {
       break;
     case 'quote':
       return applyLinePrefix('> ', 'текст цитаты');
+    case 'expandquote':
+      return applyLinePrefix('**> ', 'сворачиваемая цитата');
     case 'pullquote':
-      return applyLinePrefix('**> ', 'выносная (сворачиваемая) цитата');
+      return applyLinePrefix('>>> ', 'выносная цитата по центру');
     case 'ol':
       return applyLinePrefix((idx) => `${idx + 1}. `, 'Элемент списка');
     case 'ul':
@@ -749,7 +767,6 @@ async function loadAllAdminData() {
     ]);
 
     state.users = Array.isArray(overview.users) ? overview.users : [];
-    state.authCodes = Array.isArray(overview.authCodes) ? overview.authCodes : [];
     state.authSessions = Array.isArray(overview.authSessions) ? overview.authSessions : [];
     state.botTemplates = Array.isArray(overview.botTemplates) ? overview.botTemplates : [];
     state.botConfig = (overview.botConfig && typeof overview.botConfig === 'object') ? overview.botConfig : {};
@@ -942,11 +959,6 @@ function openRowContextMenu(kind, itemId, clientX, clientY, rowEl) {
     }
     items.push({ action: 'edit-user', icon: 'mdi-pencil-outline', label: 'Изменить' });
     items.push({ action: 'delete-user', icon: 'mdi-delete-outline', label: 'Удалить', danger: true });
-  } else if (kind === 'code') {
-    const item = state.authCodes.find(x => x.code === itemId);
-    if (!item) return;
-    headerText = `Код ${item.code}`;
-    items.push({ action: 'delete-code', icon: 'mdi-delete-outline', label: 'Удалить код', danger: true });
   } else if (kind === 'session') {
     const item = state.authSessions.find(x => x.token === itemId);
     if (!item) return;
@@ -1054,13 +1066,6 @@ function openRowContextMenu(kind, itemId, clientX, clientY, rowEl) {
           const sel = document.getElementById('bot-direct-user-select');
           if (sel) sel.value = targetUser.id;
           document.getElementById('bot-direct-text')?.focus();
-        } else if (action === 'delete-code') {
-          await adminFetch('/api/admin/auth/action', {
-            method: 'POST',
-            body: JSON.stringify({ action: 'delete-code', code: targetId })
-          });
-          showToast(`Код ${targetId} удалён`);
-          await loadAllAdminData();
         } else if (action === 'delete-session') {
           await adminFetch('/api/admin/auth/action', {
             method: 'POST',
@@ -1606,32 +1611,14 @@ function renderCloudTab() {
   const statusLine = document.getElementById('cloud-status-line');
   if (statusLine) {
     statusLine.textContent = c.enabled
-      ? `Управление синхронизацией с Google Cloud Firestore (${c.projectId}), резервными копиями JSON, 6-значными кодами входа и браузерными сессиями`
-      : 'Локальный режим (users.json) — управление резервными копиями, 6-значными кодами входа и браузерными сессиями';
+      ? `Управление синхронизацией с Google Cloud Firestore (${c.projectId}), резервными копиями JSON и браузерными сессиями входа`
+      : 'Локальный режим (users.json) — управление резервными копиями и браузерными сессиями входа';
   }
 
   const fbLink = document.getElementById('link-firebase-console');
   const gcpLink = document.getElementById('link-gcp-console');
   if (fbLink && c.firebaseConsoleUrl) fbLink.href = c.firebaseConsoleUrl;
   if (gcpLink && c.gcpConsoleUrl) gcpLink.href = c.gcpConsoleUrl;
-
-  const codesBody = document.getElementById('codes-table-body');
-  if (codesBody) {
-    if (state.authCodes.length === 0) {
-      codesBody.innerHTML = `<tr><td colspan="3" class="admin-empty-cell">Активных 6-значных кодов нет</td></tr>`;
-    } else {
-      codesBody.innerHTML = state.authCodes.map(item => `
-        <tr class="admin-table-row" data-row-kind="code" data-row-id="${escapeHtml(item.code)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
-          <td>
-            ${renderRowLeadCell('code', item.code, `<strong class="tabular-nums" style="font-size:15px">${escapeHtml(item.code)}</strong>`)}
-          </td>
-          <td class="tabular-nums">ID ${escapeHtml(item.telegramId)} · ${escapeHtml(item.firstName || item.username || '—')}</td>
-          <td class="tabular-nums">${escapeHtml(formatTimeLeft(item.expiresAt))}</td>
-        </tr>
-      `).join('');
-      bindRowMenuHandlers(codesBody);
-    }
-  }
 
   const sessBody = document.getElementById('sessions-table-body');
   if (sessBody) {
@@ -2492,7 +2479,6 @@ function setupEventHandlers() {
     const payload = {
       exportedAt: new Date().toISOString(),
       users: Object.fromEntries(state.users.map(u => [u.id, u])),
-      authCodes: Object.fromEntries(state.authCodes.map(c => [c.code, c])),
       authSessions: Object.fromEntries(state.authSessions.map(s => [s.token, s])),
       botTemplates: customTemplates
     };
@@ -2521,32 +2507,6 @@ function setupEventHandlers() {
     } finally {
       e.target.value = '';
     }
-  });
-
-  document.getElementById('btn-generate-code')?.addEventListener('click', async () => {
-    const tgId = document.getElementById('gen-code-tgid').value.trim();
-    const firstName = document.getElementById('gen-code-name').value.trim();
-    try {
-      const res = await adminFetch('/api/admin/auth/action', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'create-code', telegramId: tgId, firstName })
-      });
-      showToast(`Создан код входа: ${res.code}`);
-      document.getElementById('gen-code-tgid').value = '';
-      document.getElementById('gen-code-name').value = '';
-      await loadAllAdminData();
-    } catch (e) {
-      showToast(e.message);
-    }
-  });
-
-  document.getElementById('btn-clear-codes')?.addEventListener('click', async () => {
-    await adminFetch('/api/admin/auth/action', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'clear-codes' })
-    });
-    showToast('Все коды очищены');
-    await loadAllAdminData();
   });
 
   document.getElementById('btn-clear-sessions')?.addEventListener('click', async () => {
