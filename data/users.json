@@ -1,5 +1,5 @@
 {
-  "templateSchemaVersion": 2,
+  "templateSchemaVersion": 3,
   "users": {
     "web_rspu2t1k0mvzddsxq": {
       "id": "web_rspu2t1k0mvzddsxq",
@@ -29,15 +29,15 @@
       "notificationsEnabled": true,
       "theme": "light",
       "createdAt": 1793634767503,
-      "updatedAt": 1794936811940,
+      "updatedAt": 1794950287758,
       "lastNotifiedSlot": "2026-11-17|815",
       "favorites": [
         "group:546"
       ],
       "recentViews": {
         "group:546": {
-          "count": 115,
-          "lastViewedAt": 1794936811858
+          "count": 120,
+          "lastViewedAt": 1794944117795
         },
         "group:546М": {
           "count": 21,
@@ -110,6 +110,10 @@
         "lecturer:асс. Анисимов К.В.": {
           "count": 2,
           "lastViewedAt": 1794912334324
+        },
+        "group:445": {
+          "count": 1,
+          "lastViewedAt": 1794938438848
         }
       },
       "notifiedSlots": [
@@ -354,8 +358,8 @@
           "lastViewedAt": 1793793589597
         },
         "lecturer:доц. Устюков Д.И.": {
-          "count": 5,
-          "lastViewedAt": 1793794759544
+          "count": 6,
+          "lastViewedAt": 1794950187348
         },
         "group:3413": {
           "count": 1,
@@ -380,7 +384,7 @@
       },
       "lessonNotes": {},
       "createdAt": 1794218298056,
-      "updatedAt": 1794855431606,
+      "updatedAt": 1794950189656,
       "lastNotifiedSlot": null,
       "notifiedSlots": [],
       "localMarkers": []
@@ -593,13 +597,40 @@
       "updatedAt": 1794847616429,
       "lastNotifiedSlot": null,
       "notifiedSlots": []
+    },
+    "tg_5939890168": {
+      "id": "tg_5939890168",
+      "telegramId": 5939890168,
+      "firstName": "運が悪い人",
+      "username": "h0oded",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {},
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1794949951524,
+      "updatedAt": 1794950002422,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
     }
   },
   "authCodes": {},
   "authSessions": {},
-  "botTemplates": {
-    "login_callback": "# `{{code}}`\n\nВведи его в меню профиля (👤) на сайте Карты РГРТУ."
+  "botConfig": {
+    "webappUrl": "https://radikmap.ai.studio/",
+    "testRecipientTgId": 1252333122,
+    "testRecipientName": "Роман",
+    "freePageSize": 10,
+    "scheduleShowBreak": true,
+    "scheduleMergeSubgroups": true,
+    "scheduleOpenAllDays": false,
+    "defaultButtonMode": "inline",
+    "defaultButtonsPerRow": 1
   },
+  "botTemplates": {},
   "botTemplateConfigs": {
     "start_welcome": {
       "enabled": true

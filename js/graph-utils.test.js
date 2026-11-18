@@ -911,7 +911,8 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
       assert.ok(schedRichHtml.includes('<blockquote><b>📅 Группа 546</b>'));
       assert.ok(schedRichHtml.includes('<details open><summary><b>Понедельник</b> · 16.11 <i>(1 пара)</i></summary>'));
       assert.ok(schedRichHtml.includes('<details><summary><b>Вторник</b> · 17.11 <i>(1 пара)</i></summary>'));
-      assert.ok(schedRichHtml.includes('<table bordered striped compact><tr><th align="left">Время</th><th align="left">Занятие</th></tr>'));
+      assert.ok(schedRichHtml.includes('<table bordered striped compact><tr><th>Время</th><th>Занятие</th></tr>'));
+      assert.ok(!schedRichHtml.includes('<br/>'), 'Rich HTML schedule must use <br> instead of <br/>');
       assert.ok(!schedRichHtml.includes('>Ауд.<'), 'Schedule table must not have a separate Ауд. column');
       assert.ok(schedRichHtml.includes('пер. 08:55–09:00'), 'Schedule table Waktu column must include break time');
       assert.ok(schedRichHtml.includes('ауд. 204а'), 'Classroom must be displayed inside the Занятие column');
@@ -1019,10 +1020,24 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
       assert.ok(apiCalls[1].params.rich_message.html.includes('<table bordered striped compact>'));
       assert.equal(apiCalls[1].params.reply_markup.inline_keyboard[0][0].style, 'success');
 
-      // Verify automatic fallback from rejected sendRichMessage -> sendMessage HTML
+      // Verify every template produces zero <br/> in richHtml and clean legacy HTML for next_day_reminder
+      for (const tpl of Object.values(DEFAULT_BOT_TEMPLATES)) {
+        const sv = { webappUrl: 'https://radikmap.ai.studio/', scheduleUrl: 'https://radikmap.ai.studio/?view=schedule', roomUrl: 'https://radikmap.ai.studio/?room=204a' };
+        for (const v of (tpl.variables || [])) sv[v.key] = v.sample || '';
+        const ren = userStore.renderBotMessage(tpl.id, sv);
+        assert.ok(!/<br\s*\/>/i.test(ren.richHtml), `Template ${tpl.id} must NOT emit <br/> in richHtml`);
+      }
+      const nextDayRendered = userStore.renderBotMessage('next_day_reminder', nextDayVars);
+      assert.ok(!/<br\s*\/>/i.test(nextDayRendered.richHtml), 'next_day_reminder richHtml must not contain <br/>');
+      assert.ok(!/&lt;br/i.test(nextDayRendered.html), 'next_day_reminder legacy HTML must not leak &lt;br');
+      assert.ok(!/\[--/.test(nextDayRendered.html), 'next_day_reminder legacy HTML must not leak [--');
+      assert.ok(!/\*Базы данных\*/.test(nextDayRendered.html), 'next_day_reminder legacy HTML must not leak raw *...* markdown');
+      assert.ok(nextDayRendered.html.includes('<b>ауд. 358</b>'), 'next_day_reminder legacy HTML must render bold room');
+
+      // Verify automatic fallback & progressive retries in sendRichOrFallback / editRichOrFallback
       const fallbackCalls = [];
       const failingRichTelegram = {
-        async callApi() { throw new Error('400 Bad Request: sendRichMessage not supported'); },
+        async callApi() { throw new Error('400 Bad Request: method sendRichMessage not found'); },
         async sendMessage(chatId, text, extra) {
           fallbackCalls.push({ chatId, text, extra });
           return { message_id: 201 };
@@ -1037,6 +1052,68 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
       assert.equal(fallbackCalls.length, 1);
       assert.equal(fallbackCalls[0].extra.parse_mode, 'HTML');
       assert.equal(fallbackCalls[0].text, '<b>Тест</b>');
+
+      // Style rejection must retry sendRichMessage WITHOUT style instead of abandoning Rich Messages
+      const styleRetryCalls = [];
+      const styleStrictTelegram = {
+        async callApi(method, params) {
+          styleRetryCalls.push({ method, params });
+          const hasStyle = params.reply_markup?.inline_keyboard?.some(r => r.some(b => b.style));
+          if (hasStyle) throw new Error('400 Bad Request: BUTTON_STYLE_INVALID');
+          return { message_id: 301 };
+        },
+        async sendMessage() { throw new Error('Should not drop to sendMessage when style-strip sendRichMessage succeeds'); }
+      };
+      await sendRichOrFallback(styleStrictTelegram, 77777, {
+        richHtml: '<h3>Профиль</h3>',
+        html: '<b>Профиль</b>',
+        plain: 'Профиль',
+        inlineButtons: [{ text: '🗺 Карта', type: 'webapp', value: 'https://radikmap.ai.studio/', style: 'primary' }]
+      });
+      assert.equal(styleRetryCalls.length, 2);
+      assert.equal(styleRetryCalls[1].method, 'sendRichMessage');
+      assert.equal(styleRetryCalls[1].params.reply_markup.inline_keyboard[0][0].style, undefined);
+
+      // HTML complex tag rejection must retry sendRichMessage with simplified safe Rich HTML
+      const simpleRetryCalls = [];
+      const strictRichHtmlTelegram = {
+        async callApi(method, params) {
+          simpleRetryCalls.push({ method, params });
+          if (params.rich_message.html.includes('<table')) {
+            throw new Error('400 Bad Request: unsupported HTML tag');
+          }
+          return { message_id: 401 };
+        },
+        async sendMessage() { throw new Error('Should not drop to sendMessage when simple sendRichMessage succeeds'); }
+      };
+      await sendRichOrFallback(strictRichHtmlTelegram, 88888, {
+        richHtml: '<h3>Таблица</h3><table bordered striped compact><tr><th>Колонка</th></tr><tr><td>Значение</td></tr></table>',
+        html: '<b>Таблица</b>',
+        plain: 'Таблица'
+      });
+      assert.equal(simpleRetryCalls.length, 2);
+      assert.equal(simpleRetryCalls[1].method, 'sendRichMessage');
+      assert.ok(simpleRetryCalls[1].params.rich_message.html.includes('<blockquote>'));
+
+      // editRichOrFallback retries without style before falling back to HTML
+      const editRetryCalls = [];
+      const editStyleStrictTelegram = {
+        async callApi(method, params) {
+          editRetryCalls.push({ method, params });
+          const hasStyle = params.reply_markup?.inline_keyboard?.some(r => r.some(b => b.style));
+          if (hasStyle) throw new Error('400 Bad Request: BUTTON_STYLE_INVALID');
+          return { message_id: 99 };
+        }
+      };
+      await editRichOrFallback(editStyleStrictTelegram, 99999, 99, {
+        richHtml: '<p>Обновлено</p>',
+        html: 'Обновлено',
+        plain: 'Обновлено',
+        inlineButtons: [{ text: '🗺 Карта', type: 'webapp', value: 'https://radikmap.ai.studio/', style: 'success' }]
+      });
+      assert.equal(editRetryCalls.length, 2);
+      assert.equal(editRetryCalls[1].params.reply_markup.inline_keyboard[0][0].style, undefined);
+
       assert.ok(buildTelegramMarkupFromTemplateButtons([{ text: 'Копировать', type: 'copy_text', value: '999999', style: 'primary' }]).reply_markup.inline_keyboard[0][0].copy_text.text === '999999');
 
       // 29. Schedule time normalization (7th pair 18:50–20:15 -> 18:45–20:10, 8th pair 20:25–21:50) & relative days ("послезавтра", "вчера", "позавчера", "через 2 дня")

@@ -38,7 +38,8 @@ function getScheduleWebAppUrl(extraQuery = '') {
   return extraQuery ? `${base}&${extraQuery.replace(/^[?&]+/, '')}` : base;
 }
 
-function getMainReplyKeyboard() {
+function getMainReplyKeyboard(chatType = 'private') {
+  if (chatType && chatType !== 'private') return {};
   const webUrl = getWebAppUrl();
   const schedUrl = getScheduleWebAppUrl();
   return Markup.keyboard([
@@ -72,12 +73,15 @@ function normalizeButtonStyle(rawStyle, btnType) {
 }
 
 function sanitizeWebAppTargetUrl(rawUrl) {
-  const val = String(rawUrl || '').trim();
+  let val = String(rawUrl || '').trim();
   const canonical = getWebAppUrl();
   if (!val) return canonical;
   // Заменяем устаревшие временные домены Cloud Run на канонический адрес сайта
   if (/https?:\/\/ais-(?:pre|dev)-[^/\s]+\.run\.app\/?/i.test(val)) {
-    return val.replace(/https?:\/\/ais-(?:pre|dev)-[^/\s]+\.run\.app\/?/i, canonical);
+    val = val.replace(/https?:\/\/ais-(?:pre|dev)-[^/\s]+\.run\.app\/?/i, canonical);
+  }
+  if (!/^(?:https?:\/\/|tg:\/\/)/i.test(val)) {
+    return `${canonical}${val.replace(/^\/+/, '')}`;
   }
   return val;
 }
@@ -316,9 +320,84 @@ async function fetchEntityScheduleCached(type, name) {
   return data;
 }
 
+function getTelegramErrorDescription(err) {
+  return String(
+    err?.response?.description ||
+    err?.description ||
+    err?.message ||
+    err ||
+    'Unknown Telegram error'
+  );
+}
+
+function getRetryAfterSeconds(err) {
+  const val = err?.response?.parameters?.retry_after || err?.parameters?.retry_after;
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function hasStyledButtonsInReplyMarkup(replyMarkup) {
+  const rows = replyMarkup && Array.isArray(replyMarkup.inline_keyboard)
+    ? replyMarkup.inline_keyboard
+    : [];
+  return rows.some(row => Array.isArray(row) && row.some(btn => btn && btn.style));
+}
+
+function stripButtonStylesFromReplyMarkup(replyMarkup) {
+  if (!replyMarkup || typeof replyMarkup !== 'object') return replyMarkup;
+  if (!Array.isArray(replyMarkup.inline_keyboard)) return replyMarkup;
+  return {
+    ...replyMarkup,
+    inline_keyboard: replyMarkup.inline_keyboard.map(row =>
+      Array.isArray(row)
+        ? row.map(btn => {
+          if (!btn || typeof btn !== 'object') return btn;
+          const copy = { ...btn };
+          delete copy.style;
+          return copy;
+        })
+        : row
+    )
+  };
+}
+
+function sanitizeTelegramRichHtml(richHtml) {
+  return String(richHtml || '')
+    .trim()
+    .replace(/<br\s*\/>/gi, '<br>')
+    .replace(/<th\s+align="left">/gi, '<th>')
+    .replace(/<td\s+align="left">/gi, '<td>')
+    .replace(/<footer>\s*<\/footer>/g, '')
+    .replace(/<p>\s*(?:<br>\s*)*<\/p>/g, '');
+}
+
+function buildSafeSimpleRichHtml(richHtml) {
+  let s = sanitizeTelegramRichHtml(richHtml);
+  if (!s) return '';
+  s = s
+    .replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi, '<p><b>$1</b></p>')
+    .replace(/<mark>([\s\S]*?)<\/mark>/gi, '<code>$1</code>')
+    .replace(/<footer>([\s\S]*?)<\/footer>/gi, '<p><i>$1</i></p>')
+    .replace(/<aside>([\s\S]*?)<\/aside>/gi, '<blockquote>$1</blockquote>')
+    .replace(/<details(?:\s+open)?>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi, '<blockquote><b>$1</b><br>$2</blockquote>')
+    .replace(/<table[^>]*>([\s\S]*?)<\/table>/gi, (_, tbl) => {
+      const rowLines = [];
+      for (const rm of tbl.matchAll(/<tr>([\s\S]*?)<\/tr>/gi)) {
+        if (/<th\b/i.test(rm[1])) continue;
+        const cells = [...rm[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(m => m[1].trim()).filter(Boolean);
+        if (cells.length) rowLines.push(`• ${cells.join(' — ')}`);
+      }
+      return rowLines.length ? `<blockquote>${rowLines.join('<br>')}</blockquote>` : '';
+    })
+    .replace(/<tg-button-row[^>]*>[\s\S]*?<\/tg-button-row>/gi, '')
+    .replace(/(<br>\s*){3,}/gi, '<br><br>');
+  return sanitizeTelegramRichHtml(s);
+}
+
 /**
  * Единая отправка Telegram Bot API 10.x Rich Message (`sendRichMessage`)
- * с автоматическим ретраем на 429 и мягким откатом на `sendMessage` HTML -> plain text.
+ * с автоматическим ретраем на 429, повторной попыткой без style/упрощённым Rich HTML
+ * и мягким откатом на `sendMessage` HTML -> plain text.
  * По умолчанию использует полноценные нижние кнопки `inline_keyboard` под сообщением.
  */
 async function sendRichOrFallback(ctxOrTelegram, chatId, payload = {}) {
@@ -337,9 +416,14 @@ async function sendRichOrFallback(ctxOrTelegram, chatId, payload = {}) {
     chatType = 'private'
   } = payload;
 
-  let effectiveRichHtml = String(richHtml || '').trim();
+  let effectiveRichHtml = sanitizeTelegramRichHtml(richHtml);
   let richReplyMarkup = markup && markup.reply_markup ? markup.reply_markup : undefined;
   let fallbackMarkup = markup && markup.reply_markup ? { reply_markup: markup.reply_markup } : {};
+
+  if (chatType && chatType !== 'private' && richReplyMarkup && richReplyMarkup.keyboard) {
+    richReplyMarkup = undefined;
+    fallbackMarkup = {};
+  }
 
   if (Array.isArray(inlineButtons) && inlineButtons.length > 0) {
     const inlineMarkup = buildTelegramMarkupFromTemplateButtons(inlineButtons, {}, { chatType, buttonsPerRow });
@@ -366,27 +450,72 @@ async function sendRichOrFallback(ctxOrTelegram, chatId, payload = {}) {
       rich_message: { html: effectiveRichHtml },
       ...(richReplyMarkup ? { reply_markup: richReplyMarkup } : {})
     };
-    try {
+    const attemptRich = async (params) => {
       await paceTelegramSend(priority);
-      return await telegram.callApi('sendRichMessage', richParams);
+      return await telegram.callApi('sendRichMessage', params);
+    };
+
+    try {
+      return await attemptRich(richParams);
     } catch (richErr) {
-      const retryAfter = richErr?.response?.parameters?.retry_after || richErr?.parameters?.retry_after;
+      let lastErr = richErr;
+      const retryAfter = getRetryAfterSeconds(richErr);
       if (retryAfter) {
-        await sleepMs((Number(retryAfter) + 1) * 1000);
+        await sleepMs((retryAfter + 1) * 1000);
         try {
-          await paceTelegramSend(priority);
-          return await telegram.callApi('sendRichMessage', richParams);
+          return await attemptRich(richParams);
         } catch (retryErr) {
-          console.warn('[bot/rich] Повтор sendRichMessage не удался, откат на sendMessage:', retryErr.message);
+          lastErr = retryErr;
         }
-      } else {
-        console.warn('[bot/rich] Откат с sendRichMessage на sendMessage:', richErr.message);
+      }
+
+      const errDesc = getTelegramErrorDescription(lastErr);
+      console.warn('[bot/rich] sendRichMessage ошибка:', errDesc);
+
+      // Если не прошёл цветной style у кнопок — повторяем sendRichMessage с обычными кнопками
+      let activeMarkup = richReplyMarkup;
+      if (hasStyledButtonsInReplyMarkup(richReplyMarkup) && !/method.*not found|unknown method/i.test(errDesc)) {
+        const plainStyledMarkup = stripButtonStylesFromReplyMarkup(richReplyMarkup);
+        try {
+          const res = await attemptRich({
+            chat_id: chatId,
+            rich_message: { html: effectiveRichHtml },
+            reply_markup: plainStyledMarkup
+          });
+          return res;
+        } catch (styleRetryErr) {
+          lastErr = styleRetryErr;
+          if (/style|button|reply_markup|keyboard/i.test(getTelegramErrorDescription(styleRetryErr))) {
+            activeMarkup = plainStyledMarkup;
+          }
+        }
+      }
+
+      // Если сервер не принял конкретный тег в Rich HTML — пробуем упрощённый безопасный Rich HTML
+      const errDesc2 = getTelegramErrorDescription(lastErr);
+      if (!/method.*not found|unknown method/i.test(errDesc2)) {
+        const simpleRich = buildSafeSimpleRichHtml(effectiveRichHtml);
+        if (simpleRich && simpleRich !== effectiveRichHtml && simpleRich.length <= 32700) {
+          try {
+            return await attemptRich({
+              chat_id: chatId,
+              rich_message: { html: simpleRich },
+              ...(activeMarkup ? { reply_markup: activeMarkup } : {})
+            });
+          } catch (simpleErr) {
+            console.warn('[bot/rich] Упрощённый sendRichMessage не прошёл, откат на sendMessage:', getTelegramErrorDescription(simpleErr));
+          }
+        }
       }
     }
   }
 
   // Fallback 1: классический sendMessage HTML
   const fallbackHtml = String(html || '').trim();
+  const safeFallbackMarkup = (fallbackMarkup && fallbackMarkup.reply_markup && hasStyledButtonsInReplyMarkup(fallbackMarkup.reply_markup))
+    ? { reply_markup: stripButtonStylesFromReplyMarkup(fallbackMarkup.reply_markup) }
+    : (fallbackMarkup || {});
+
   if (fallbackHtml) {
     try {
       await paceTelegramSend(priority);
@@ -396,17 +525,36 @@ async function sendRichOrFallback(ctxOrTelegram, chatId, payload = {}) {
         disable_web_page_preview: true
       });
     } catch (htmlErr) {
-      const retryAfter = htmlErr?.response?.parameters?.retry_after || htmlErr?.parameters?.retry_after;
+      const retryAfter = getRetryAfterSeconds(htmlErr);
       if (retryAfter) {
-        await sleepMs((Number(retryAfter) + 1) * 1000);
+        await sleepMs((retryAfter + 1) * 1000);
+      }
+      console.warn('[bot/rich] Откат sendMessage HTML ошибка:', getTelegramErrorDescription(htmlErr));
+      if (fallbackMarkup && fallbackMarkup.reply_markup && hasStyledButtonsInReplyMarkup(fallbackMarkup.reply_markup)) {
+        try {
+          await paceTelegramSend(priority);
+          return await telegram.sendMessage(chatId, fallbackHtml, {
+            ...safeFallbackMarkup,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true
+          });
+        } catch (htmlRetryErr) {
+          console.warn('[bot/rich] Повтор sendMessage HTML без style не удался:', getTelegramErrorDescription(htmlRetryErr));
+        }
       }
     }
   }
 
   // Fallback 2: чистый plain-text
   const fallbackPlain = String(plain || fallbackHtml.replace(/<[^>]+>/g, '') || 'Готово').slice(0, 4090);
-  await paceTelegramSend(priority);
-  return await telegram.sendMessage(chatId, fallbackPlain, fallbackMarkup || {});
+  try {
+    await paceTelegramSend(priority);
+    return await telegram.sendMessage(chatId, fallbackPlain, safeFallbackMarkup);
+  } catch (plainErr) {
+    console.warn('[bot/rich] Финальный plain fallback без клавиатуры:', getTelegramErrorDescription(plainErr));
+    await paceTelegramSend(priority);
+    return await telegram.sendMessage(chatId, fallbackPlain);
+  }
 }
 
 /**
@@ -436,7 +584,11 @@ async function editRichOrFallback(ctxOrTelegram, chatId, messageId, payload = {}
     }
   }
 
-  const effectiveRichHtml = String(richHtml || '').trim();
+  const effectiveRichHtml = sanitizeTelegramRichHtml(richHtml);
+  const cleanReplyMarkup = hasStyledButtonsInReplyMarkup(inlineReplyMarkup)
+    ? stripButtonStylesFromReplyMarkup(inlineReplyMarkup)
+    : inlineReplyMarkup;
+
   if (effectiveRichHtml && effectiveRichHtml.length <= 32700) {
     try {
       await paceTelegramSend('interactive');
@@ -447,8 +599,22 @@ async function editRichOrFallback(ctxOrTelegram, chatId, messageId, payload = {}
         ...(inlineReplyMarkup ? { reply_markup: inlineReplyMarkup } : {})
       });
     } catch (richErr) {
-      if (/message is not modified/i.test(String(richErr?.message || ''))) return null;
-      console.warn('[bot/rich] Откат editMessageText с rich_message на HTML:', richErr.message);
+      const errDesc = getTelegramErrorDescription(richErr);
+      if (/message is not modified/i.test(errDesc)) return null;
+      if (hasStyledButtonsInReplyMarkup(inlineReplyMarkup) && !/method.*not found|unknown method/i.test(errDesc)) {
+        try {
+          await paceTelegramSend('interactive');
+          return await telegram.callApi('editMessageText', {
+            chat_id: chatId,
+            message_id: messageId,
+            rich_message: { html: effectiveRichHtml },
+            reply_markup: cleanReplyMarkup
+          });
+        } catch (styleErr) {
+          if (/message is not modified/i.test(getTelegramErrorDescription(styleErr))) return null;
+        }
+      }
+      console.warn('[bot/rich] Откат editMessageText с rich_message на HTML:', errDesc);
     }
   }
 
@@ -460,14 +626,28 @@ async function editRichOrFallback(ctxOrTelegram, chatId, messageId, payload = {}
       disable_web_page_preview: true
     });
   } catch (htmlErr) {
-    if (/message is not modified/i.test(String(htmlErr?.message || ''))) return null;
+    const htmlErrDesc = getTelegramErrorDescription(htmlErr);
+    if (/message is not modified/i.test(htmlErrDesc)) return null;
+    if (hasStyledButtonsInReplyMarkup(inlineReplyMarkup)) {
+      try {
+        await paceTelegramSend('interactive');
+        return await telegram.editMessageText(chatId, messageId, null, html || plain, {
+          ...(cleanReplyMarkup ? { reply_markup: cleanReplyMarkup } : {}),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true
+        });
+      } catch (e2) {
+        if (/message is not modified/i.test(getTelegramErrorDescription(e2))) return null;
+      }
+    }
     await paceTelegramSend('interactive');
     return await telegram.editMessageText(
       chatId,
       messageId,
       null,
-      plain || String(html || '').replace(/<[^>]+>/g, '')
-    );
+      plain || String(html || '').replace(/<[^>]+>/g, ''),
+      cleanReplyMarkup ? { reply_markup: cleanReplyMarkup } : undefined
+    ).catch(() => null);
   }
 }
 
@@ -846,10 +1026,10 @@ function formatSlotLessonMarkdownCell(slotGroup, { role = 'student' } = {}) {
     const subjStr = escapeMarkdownTableCell(String(items[0].subject || 'Занятие').trim());
     const head = `${emoji} *${typeStr ? escapeMarkdownTableCell(typeStr) + ' ' : ''}${subjStr}*`;
     const subLines = items.map(l => formatSingleItem(l, false));
-    return `${head}<br/>${subLines.join('<br/>')}`;
+    return `${head}<br>${subLines.join('<br>')}`;
   }
 
-  return items.map(l => formatSingleItem(l, true)).join('<br/>');
+  return items.map(l => formatSingleItem(l, true)).join('<br>');
 }
 
 function buildNextDayReminderVariables(item = {}) {
@@ -869,7 +1049,7 @@ function buildNextDayReminderVariables(item = {}) {
   const tableRows = slotGroups.map((slot) => {
     const timeStr = escapeMarkdownTableCell(String(slot.time || '').trim());
     const breakPart = (showBreak && slot.breakTime)
-      ? `<br/>[--пер. ${escapeMarkdownTableCell(slot.breakTime)}--]`
+      ? `<br>[--пер. ${escapeMarkdownTableCell(slot.breakTime)}--]`
       : '';
     const lessonCell = formatSlotLessonMarkdownCell(slot, { role: item.role || 'student' });
     return `| \`${timeStr}\`${breakPart} | ${lessonCell} |`;
@@ -937,10 +1117,10 @@ function formatSlotLessonRichHtmlCell(slotGroup) {
     const emoji = getTypeTagEmoji(typeStr);
     const head = `${emoji} ${typeStr ? `<b>${escTgHtml(typeStr)}</b> ` : ''}<b>${escTgHtml(items[0].subject || '')}</b>`;
     const subLines = items.map(l => formatSingleRich(l, false));
-    return `${head}<br/>${subLines.join('<br/>')}`;
+    return `${head}<br>${subLines.join('<br>')}`;
   }
 
-  return items.map(l => formatSingleRich(l, true)).join('<br/>');
+  return items.map(l => formatSingleRich(l, true)).join('<br>');
 }
 
 /**
@@ -966,13 +1146,13 @@ function buildScheduleDaysRichHtml(days = [], { maxDays = 6, title = '', subtitl
     const countLabel = `${pairCount} пар${pairCount === 1 ? 'а' : (pairCount >= 2 && pairCount <= 4 ? 'ы' : '')}`;
     const summaryText = `<b>${escTgHtml(d.dayName || 'День')}</b>${dateSuffix ? ` · ${escTgHtml(dateSuffix)}` : ''} <i>(${escTgHtml(countLabel)})</i>`;
 
-    const trs = ['<tr><th align="left">Время</th><th align="left">Занятие</th></tr>'];
+    const trs = ['<tr><th>Время</th><th>Занятие</th></tr>'];
     for (const slot of slotGroups) {
       if (rowBudget >= 55) break;
       rowBudget++;
       const timeCode = `<code>${escTgHtml(slot.time || '')}</code>`;
       const breakHtml = (showBreak && slot.breakTime)
-        ? `<br/><i>пер. ${escTgHtml(slot.breakTime)}</i>`
+        ? `<br><i>пер. ${escTgHtml(slot.breakTime)}</i>`
         : '';
       const subjHtml = formatSlotLessonRichHtmlCell(slot);
       trs.push(`<tr><td>${timeCode}${breakHtml}</td><td>${subjHtml}</td></tr>`);
@@ -988,7 +1168,7 @@ function buildScheduleDaysRichHtml(days = [], { maxDays = 6, title = '', subtitl
   let headerBlock = '';
   if (title || subtitle) {
     const titlePart = title ? `<b>📅 ${escTgHtml(title)}</b>` : '';
-    const subPart = subtitle ? `${titlePart ? '<br/>' : ''}<i>${escTgHtml(subtitle)}</i>` : '';
+    const subPart = subtitle ? `${titlePart ? '<br>' : ''}<i>${escTgHtml(subtitle)}</i>` : '';
     headerBlock = `<blockquote>${titlePart}${subPart}</blockquote>`;
   }
   return `${headerBlock}${detailBlocks.join('')}`;
@@ -1212,7 +1392,7 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
       fallbackParts.push(`<blockquote>${lines.join('\n')}</blockquote>`);
 
       const mealRows = [
-        '<tr><th align="left">Параметр</th><th align="left">Оценка</th></tr>',
+        '<tr><th>Параметр</th><th>Оценка</th></tr>',
         `<tr><td>Итог</td><td><mark><b>${escTgHtml(card.verdictLabel || 'Проверка')}</b></mark></td></tr>`,
         `<tr><td>Точка</td><td><b>${escTgHtml(card.targetName || 'Столовая')}</b> (${escTgHtml(String(card.floor ?? 1))} эт.)</td></tr>`,
         card.breakRemainingMin != null
@@ -1232,7 +1412,7 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
       const head = card.title ? `<b>📍 ${escTgHtml(card.title)}</b>\n` : '';
       fallbackParts.push(`<${tag}>${head}${lines.join('\n')}</${tag.split(' ')[0]}>`);
 
-      const trs = ['<tr><th align="left">Помещение</th><th align="left">Статус</th></tr>'];
+      const trs = ['<tr><th>Помещение</th><th>Статус</th></tr>'];
       for (const r of sliceRooms) {
         const fl = r.floor != null ? ` <i>(${escTgHtml(String(r.floor))} эт.)</i>` : '';
         const st = r.statusText ? `<i>${escTgHtml(r.statusText)}</i>` : 'свободна';
@@ -1249,7 +1429,7 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
       if (winLines.length) {
         fallbackParts.push(`<blockquote expandable><b>🪟 Общие окна: ${escTgHtml(card.myName || '')} и ${escTgHtml(card.peerName || '')}</b>\n${winLines.join('\n')}</blockquote>`);
 
-        const trs = ['<tr><th align="left">День</th><th align="left">Свободные окна</th></tr>'];
+        const trs = ['<tr><th>День</th><th>Свободные окна</th></tr>'];
         for (const d of daysWithSlots) {
           const slotsHtml = d.commonSlots.map(s => `<code>${escTgHtml(s.start)}–${escTgHtml(s.end)}</code>`).join(', ');
           trs.push(`<tr><td><b>${escTgHtml(d.dayName || '')}</b></td><td>${slotsHtml}</td></tr>`);
@@ -1261,7 +1441,7 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
     } else if (card.type === 'guide_excerpt' && card.excerpt) {
       const excerpt = String(card.excerpt).slice(0, 600);
       fallbackParts.push(`<blockquote><b>📖 ${escTgHtml(card.title || 'Справка')}</b>\n${formatAiTextToTgHtml(excerpt)}</blockquote>`);
-      richParts.push(`<blockquote><b>📖 ${escTgHtml(card.title || 'Справка')}</b><br/>${escTgHtml(excerpt).replace(/\n/g, '<br/>')}</blockquote>`);
+      richParts.push(`<blockquote><b>📖 ${escTgHtml(card.title || 'Справка')}</b><br>${escTgHtml(excerpt).replace(/\n/g, '<br>')}</blockquote>`);
     }
   }
 
@@ -1318,7 +1498,7 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
     inlineButtons.push({ text: '🗺 Открыть на карте', type: 'webapp', value: targetUrl, style: 'primary' });
   }
 
-  const replyKb = getMainReplyKeyboard();
+  const replyKb = getMainReplyKeyboard(chatType);
   const markup = inlineButtons.length > 0
     ? buildTelegramMarkupFromTemplateButtons(inlineButtons, replyKb, { chatType, buttonsPerRow: 1 })
     : replyKb;
@@ -1352,7 +1532,7 @@ if (bot) {
     const name = ctx.from.first_name || 'друг';
     const username = ctx.from.username || '';
     const payload = String(ctx.startPayload || '').trim();
-    const replyKb = getMainReplyKeyboard();
+    const replyKb = getMainReplyKeyboard(ctx.chat?.type || 'private');
 
     if (payload.startsWith('login_') || payload.startsWith('webauth_')) {
       const sessionToken = payload.replace(/^(login_|webauth_)/i, '');
@@ -1411,7 +1591,7 @@ if (bot) {
       firstName: ctx.from.first_name || '',
       username: ctx.from.username || ''
     });
-    return replyWithRenderedTemplate(ctx, 'login_command', { name, code }, getMainReplyKeyboard());
+    return replyWithRenderedTemplate(ctx, 'login_command', { name, code }, getMainReplyKeyboard(ctx.chat?.type || 'private'));
   });
 
   bot.action('login_code', async (ctx) => {
@@ -1479,12 +1659,12 @@ if (bot) {
 
   bot.help((ctx) => {
     const name = ctx.from?.first_name || 'друг';
-    return replyWithRenderedTemplate(ctx, 'help_command', { name }, getMainReplyKeyboard());
+    return replyWithRenderedTemplate(ctx, 'help_command', { name }, getMainReplyKeyboard(ctx.chat?.type || 'private'));
   });
 
   bot.command('map', (ctx) => {
     const name = ctx.from?.first_name || 'друг';
-    return replyWithRenderedTemplate(ctx, 'map_command', { name }, getMainReplyKeyboard());
+    return replyWithRenderedTemplate(ctx, 'map_command', { name }, getMainReplyKeyboard(ctx.chat?.type || 'private'));
   });
 
   bot.command('schedule', async (ctx) => {
@@ -1530,7 +1710,7 @@ if (bot) {
     }
 
     const name = ctx.from?.first_name || 'друг';
-    return replyWithRenderedTemplate(ctx, 'schedule_command', { name }, getMainReplyKeyboard());
+    return replyWithRenderedTemplate(ctx, 'schedule_command', { name }, getMainReplyKeyboard(chatType));
   });
 
   async function renderAndSendFreeRooms(ctx, { floorFilter = 'all', page = 1, editMessageId = null } = {}) {
@@ -1644,7 +1824,10 @@ if (bot) {
           }
         })
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        console.warn('[bot/ai] /api/ai-assistant HTTP', res.status);
+        return;
+      }
       const data = await res.json();
       const chatType = ctx.chat?.type || 'private';
       const formatted = formatAiPayloadForTelegram(data, { chatType });
@@ -1658,7 +1841,9 @@ if (bot) {
           chatType
         });
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('[bot/ai] Ошибка обработки сообщения:', e?.message || e);
+    }
   });
 
   bot.catch((err, ctx) => {
@@ -1920,8 +2105,9 @@ function startBot(retryCount = 0) {
       const msg = String(err?.message || err || '');
       if (msg.includes('409')) {
         try { bot.stop('409_conflict'); } catch (e) {}
-        if (retryCount < 1) {
-          setTimeout(() => startBot(retryCount + 1), 4000);
+        const retryDelays = [4000, 7000, 10000, 14000];
+        if (retryCount < retryDelays.length) {
+          setTimeout(() => startBot(retryCount + 1), retryDelays[retryCount]);
           return;
         }
         console.log('[bot] Polling уже активен в другом экземпляре — локальный сервер работает в режиме отправки уведомлений.');

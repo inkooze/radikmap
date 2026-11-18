@@ -200,7 +200,7 @@ const DEFAULT_BOT_TEMPLATES = {
       '> 📍 Аудитория *{{room}}* ({{building}}, {{floor}} этаж)\n\n' +
       '| Деталь | Информация |\n' +
       '| :--- | :--- |\n' +
-      '| 🕒 Время пары | `{{time}}`<br/>[--пер. {{breakTime}}--] |\n' +
+      '| 🕒 Время пары | `{{time}}`<br>[--пер. {{breakTime}}--] |\n' +
       '| 👤 Преподаватель | {{lecturer}} |\n' +
       '| 👥 Группа | `{{target}}` |\n\n' +
       '[--Открой маршрут до аудитории {{room}} одной кнопкой ниже:--]',
@@ -228,8 +228,8 @@ const DEFAULT_BOT_TEMPLATES = {
         sample:
           '| Время | Занятие |\n' +
           '| :--- | :--- |\n' +
-          '| `08:10–09:45`<br/>[--пер. 08:55–09:00--] | 🔬 *Лаб. Интеллектуальные методы оптимизации*<br/>• _п.г. 1:_ проф. Скворцов С.В. · *ауд. 204а*<br/>• _п.г. 2:_ асс. Анисимов К.В. · *ауд. 204а* |\n' +
-          '| `09:55–11:30`<br/>[--пер. 10:40–10:45--] | 🔬 *Лаб. Интеллектуальные методы оптимизации*<br/>• _п.г. 1:_ проф. Скворцов С.В. · *ауд. 204а*<br/>• _п.г. 2:_ асс. Анисимов К.В. · *ауд. 204а* |'
+          '| `08:10–09:45`<br>[--пер. 08:55–09:00--] | 🔬 *Лаб. Интеллектуальные методы оптимизации*<br>• _п.г. 1:_ проф. Скворцов С.В. · *ауд. 204а*<br>• _п.г. 2:_ асс. Анисимов К.В. · *ауд. 204а* |\n' +
+          '| `09:55–11:30`<br>[--пер. 10:40–10:45--] | 🔬 *Лаб. Интеллектуальные методы оптимизации*<br>• _п.г. 1:_ проф. Скворцов С.В. · *ауд. 204а*<br>• _п.г. 2:_ асс. Анисимов К.В. · *ауд. 204а* |'
       },
       { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
@@ -450,12 +450,14 @@ function cleanInterpolatedLines(str) {
 function formatVariableTelegramMarkdown(escapedVal) {
   let v = String(escapedVal || '');
   if (!v) return '';
+  v = v.replace(/&lt;br\s*\/?&gt;/gi, '\n  ');
   const codes = [];
   v = v.replace(/`([^`\n]+)`/g, (_, c) => {
     const idx = codes.length;
     codes.push(`<code>${c}</code>`);
     return `ZXVVARCODE${idx}VXZ`;
   });
+  v = v.replace(/\[--([^\n\]]+)--\]/g, '<i>$1</i>');
   v = v.replace(/\*\*([^\n*]+)\*\*/g, '<b>$1</b>');
   v = v.replace(/__([^\n_]+)__/g, '<u>$1</u>');
   v = v.replace(/~~([^\n~]+)~~/g, '<s>$1</s>');
@@ -550,7 +552,11 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
             i++; // пропускаем заголовок + разделитель
             continue;
           }
-          const cells = splitMarkdownTableCells(cur).filter(Boolean);
+          const cells = splitMarkdownTableCells(cur)
+            .map((cell, cIdx) => cIdx === 0
+              ? cell.replace(/&lt;br\s*\/?&gt;/gi, ' · ')
+              : cell.replace(/&lt;br\s*\/?&gt;/gi, '\n  '))
+            .filter(Boolean);
           if (cells.length) fallbackLines.push(`• ${cells.join(' — ')}`);
           continue;
         }
@@ -718,10 +724,17 @@ function cleanInterpolatedRichHtml(html) {
     return full;
   });
 
-  // Удаляем пустые <footer></footer> и пустые <p></p>
+  // Удаляем пустые таблицы, в которых не осталось ни одной ячейки <td>
+  out = out.replace(/<table[^>]*>([\s\S]*?)<\/table>/g, (full, tblInner) => {
+    return /<td\b/i.test(tblInner) ? full : '';
+  });
+
+  // В Telegram Bot API Rich HTML переносы строк задаются только как <br> (без слеша)
   out = out
+    .replace(/<br\s*\/>/gi, '<br>')
     .replace(/<footer>\s*<\/footer>/g, '')
-    .replace(/<p>\s*(?:<br\s*\/?>\s*)*<\/p>/g, '');
+    .replace(/<(blockquote(?:\s+expandable)?)>\s*(?:<br>\s*)*<\/blockquote>/g, '')
+    .replace(/<p>\s*(?:<br>\s*)*<\/p>/g, '');
 
   return out.trim();
 }
@@ -778,7 +791,7 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
       return `<a href="${url}">${label}</a>`;
     });
 
-    s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br/>');
+    s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
     s = s.replace(/\^\{([^}\n]+)\}/g, (_, inner) => `<sup>${inner}</sup>`);
     s = s.replace(/~\{([^}\n]+)\}/g, (_, inner) => `<sub>${inner}</sub>`);
     s = s.replace(/\[--([^\n\]]+)--\]/g, '<i>$1</i>');
@@ -896,7 +909,7 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
           qLines.push(formatRichInline(lineList[i].replace(/^&gt;&gt;&gt;\s?/, '')));
           i++;
         }
-        blocks.push(`<aside>${qLines.join('<br/>')}</aside>`);
+        blocks.push(`<aside>${qLines.join('<br>')}</aside>`);
         continue;
       }
 
@@ -908,7 +921,7 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
           qLines.push(formatRichInline(inner));
           i++;
         }
-        blocks.push(`<blockquote expandable>${qLines.join('<br/>')}</blockquote>`);
+        blocks.push(`<blockquote expandable>${qLines.join('<br>')}</blockquote>`);
         continue;
       }
 
@@ -920,7 +933,7 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
           qLines.push(formatRichInline(inner));
           i++;
         }
-        blocks.push(`<blockquote>${qLines.join('<br/>')}</blockquote>`);
+        blocks.push(`<blockquote>${qLines.join('<br>')}</blockquote>`);
         continue;
       }
 
@@ -990,7 +1003,7 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
         i++;
       }
       if (pLines.length > 0) {
-        blocks.push(`<p>${pLines.join('<br/>')}</p>`);
+        blocks.push(`<p>${pLines.join('<br>')}</p>`);
       }
     }
 
@@ -1605,7 +1618,7 @@ function sanitizeTemplateButtons(buttons) {
   return cleaned;
 }
 
-const BOT_TEMPLATE_SCHEMA_VERSION = 3;
+const BOT_TEMPLATE_SCHEMA_VERSION = 4;
 
 function normalizeBotConfig(raw = {}) {
   const src = (raw && typeof raw === 'object') ? raw : {};
@@ -1793,10 +1806,18 @@ class UserStore {
         if (f.botConfigJson && f.botConfigJson.stringValue) {
           try { cloudBotConfig = JSON.parse(f.botConfigJson.stringValue) || null; } catch (e) {}
         }
-        if (f.botTemplatesJson && f.botTemplatesJson.stringValue && cloudTemplateSchemaVersion >= BOT_TEMPLATE_SCHEMA_VERSION) {
-          try { cloudBotTemplates = JSON.parse(f.botTemplatesJson.stringValue) || {}; } catch (e) {}
+        if (f.botTemplatesJson && f.botTemplatesJson.stringValue && cloudTemplateSchemaVersion >= 3) {
+          try {
+            const parsedCloudTpls = JSON.parse(f.botTemplatesJson.stringValue) || {};
+            cloudBotTemplates = {};
+            for (const [k, v] of Object.entries(parsedCloudTpls)) {
+              if (typeof v === 'string' && hasRichTemplateSyntax(v)) {
+                cloudBotTemplates[k] = v.replace(/<br\s*\/>/gi, '<br>');
+              }
+            }
+          } catch (e) {}
         }
-        if (f.botTemplateConfigsJson && f.botTemplateConfigsJson.stringValue && cloudTemplateSchemaVersion >= BOT_TEMPLATE_SCHEMA_VERSION) {
+        if (f.botTemplateConfigsJson && f.botTemplateConfigsJson.stringValue && cloudTemplateSchemaVersion >= 3) {
           try { cloudBotTemplateConfigs = JSON.parse(f.botTemplateConfigsJson.stringValue) || {}; } catch (e) {}
         }
         if (f.mapMarkersJson && f.mapMarkersJson.stringValue) {
@@ -2104,16 +2125,16 @@ class UserStore {
           }
           this.data.botConfig = normalizeBotConfig(parsed.botConfig);
           const diskSchemaVersion = Number(parsed.templateSchemaVersion || 1);
-          const needsRichUpgrade = diskSchemaVersion < BOT_TEMPLATE_SCHEMA_VERSION;
+          const needsRichUpgrade = diskSchemaVersion < 3;
           if (!this.data.botTemplates || typeof this.data.botTemplates !== 'object') {
             this.data.botTemplates = {};
           }
           for (const [tplId, tplText] of Object.entries(diskTemplates)) {
             if (DEFAULT_BOT_TEMPLATES[tplId] && typeof tplText === 'string') {
-              if (needsRichUpgrade) {
+              if (needsRichUpgrade || !hasRichTemplateSyntax(tplText)) {
                 delete this.data.botTemplates[tplId];
               } else {
-                this.data.botTemplates[tplId] = tplText;
+                this.data.botTemplates[tplId] = tplText.replace(/<br\s*\/>/gi, '<br>');
               }
             }
           }
