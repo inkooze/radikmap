@@ -1479,8 +1479,37 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
       assert.equal(r4.openFreePanel, true, 'Free rooms query must NOT be hijacked by lecturer history');
 
       botMod.clearTelegramAiHistory(chatA, userA);
+
+      // Verify profileUrl, freeUrl, lowercase notifStatus, and testMessageTemplateCache preservation on toggle_notif
+      const profileRendered = userStore2.renderBotMessage('profile_card', {
+        name: 'Роман',
+        role: 'Студент',
+        target: '546',
+        notifStatus: 'включены ✅',
+        webappUrl: 'https://radikmap.ai.studio/',
+        profileUrl: 'https://radikmap.ai.studio/?view=profile',
+        scheduleUrl: 'https://radikmap.ai.studio/?view=schedule&type=group&name=546'
+      });
+      assert.ok(profileRendered.richHtml.includes('включены ✅'), 'profile_card must render lowercase notifStatus');
+      assert.ok(profileRendered.buttons.some(b => b.value === 'https://radikmap.ai.studio/?view=profile'), 'profile_card button must deep-link to ?view=profile');
+
+      botMod.registerTestMessageTemplate(777, 888, {
+        templateId: 'profile_card',
+        markdownText: '### Твой профиль, {{name}}\n\n| *{{role}} {{target}}* |\n| :--- |\n| Напоминания (за сутки и за 15 минут) *{{notifStatus}}* |\n\n>>> Сменить учебную группу или преподавателя можно на сайте в меню профиля.',
+        customButtons: [
+          { text: 'Вкл/Выкл уведомления', type: 'callback', style: '', value: 'toggle_notif' },
+          { text: 'Открыть (Профиль)', type: 'webapp', style: '', value: '{{profileUrl}}' }
+        ],
+        buttonMode: 'inline',
+        buttonsPerRow: 1
+      });
+      const cachedSnap = botMod.getTestMessageTemplate(777, 888);
+      assert.ok(cachedSnap, 'Test message snapshot must be cached by chatId:messageId');
+      assert.ok(cachedSnap.markdownText.includes('| *{{role}} {{target}}* |'), 'Cached snapshot must preserve custom 1-column table');
+      assert.equal(cachedSnap.customButtons[0].style, '', 'Cached snapshot must preserve non-primary button style');
     } finally {
       if (fs.existsSync(tmpUsers2)) fs.unlinkSync(tmpUsers2);
     }
   });
 });
+

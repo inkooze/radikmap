@@ -34,47 +34,57 @@
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="shortcut icon" href="favicon.ico">
   <link rel="stylesheet" href="vendor/mdi/css/materialdesignicons.min.css">
-  <link rel="stylesheet" href="css/style-v2.css?v=1.5.6">
-  <link rel="stylesheet" href="css/editor-v2.css?v=1.5.6">
-  <link rel="stylesheet" href="css/admin-v2.css?v=1.5.6">
+  <link rel="stylesheet" href="css/style.css?v=1.6.0">
+  <link rel="stylesheet" href="css/editor.css?v=1.6.0">
+  <link rel="stylesheet" href="css/admin.css?v=1.6.0">
 </head>
 <body class="admin-body">
-  <!-- Плавающие островки справа сверху: Редактор графа + На карту и кнопка Смены темы -->
-  <div class="admin-floating-top-right">
-    <div class="admin-floating-links" role="group" aria-label="Быстрые переходы">
-      <a class="action-btn admin-island-btn" href="editor.html" title="Редактор графа маршрутов" aria-label="Редактор графа маршрутов">
-        <i class="mdi mdi-vector-polyline-edit"></i>
-      </a>
-      <a class="action-btn admin-island-btn" href="index.html" title="На карту" aria-label="На карту">
-        <i class="mdi mdi-map-outline"></i>
-      </a>
-    </div>
-    <button type="button" class="action-btn admin-theme-island-btn" id="btn-theme-toggle" title="Смена темы" aria-label="Смена темы">
-      <i class="mdi mdi-weather-night"></i>
-    </button>
-  </div>
+  <!-- Минималистичный горизонтальный навбар админ-панели -->
+  <header class="admin-topbar">
+    <div class="admin-topbar-inner">
+      <nav class="admin-topbar-nav" aria-label="Разделы админ-панели">
+        <button type="button" class="admin-topbar-tab active" data-tab="users" title="Пользователи и профили" aria-label="Пользователи и профили">
+          <i class="mdi mdi-account-group-outline"></i>
+          <span>Пользователи</span>
+        </button>
+        <button type="button" class="admin-topbar-tab" data-tab="bot" title="Telegram-бот, шаблоны и ИИ" aria-label="Telegram-бот, шаблоны и ИИ">
+          <i class="mdi mdi-robot-outline"></i>
+          <span>Бот и ИИ</span>
+        </button>
+        <button type="button" class="admin-topbar-tab" data-tab="moderation" title="Модерация контента и GPS" aria-label="Модерация контента и GPS">
+          <i class="mdi mdi-gavel"></i>
+          <span>Модерация</span>
+        </button>
+        <button type="button" class="admin-topbar-tab" data-tab="cloud" title="Облачная БД и сессии" aria-label="Облачная БД и сессии">
+          <i class="mdi mdi-cloud-sync-outline"></i>
+          <span>Облако</span>
+        </button>
+        <button type="button" class="admin-topbar-tab" data-tab="rooms" title="Справочник помещений" aria-label="Справочник помещений">
+          <i class="mdi mdi-door-open"></i>
+          <span>Помещения</span>
+        </button>
+        <button type="button" class="admin-topbar-tab" data-tab="cache" title="Кэш расписания и диагностика" aria-label="Кэш расписания и диагностика">
+          <i class="mdi mdi-calendar-sync-outline"></i>
+          <span>Кэш</span>
+        </button>
+        <span class="admin-topbar-indicator" id="admin-topbar-indicator" aria-hidden="true"></span>
+      </nav>
 
-  <!-- Вертикальный плавающий островок разделов слева по центру -->
-  <nav class="admin-floating-nav" aria-label="Разделы админ-панели">
-    <button type="button" class="admin-nav-icon-btn active" data-tab="users" title="Пользователи и профили" aria-label="Пользователи и профили">
-      <i class="mdi mdi-account-group-outline"></i>
-    </button>
-    <button type="button" class="admin-nav-icon-btn" data-tab="bot" title="Telegram-бот и рассылки" aria-label="Telegram-бот и рассылки">
-      <i class="mdi mdi-robot-outline"></i>
-    </button>
-    <button type="button" class="admin-nav-icon-btn" data-tab="moderation" title="Модерация и GPS" aria-label="Модерация и GPS">
-      <i class="mdi mdi-gavel"></i>
-    </button>
-    <button type="button" class="admin-nav-icon-btn" data-tab="cloud" title="Облачная БД и сессии" aria-label="Облачная БД и сессии">
-      <i class="mdi mdi-cloud-sync-outline"></i>
-    </button>
-    <button type="button" class="admin-nav-icon-btn" data-tab="rooms" title="Справочник помещений" aria-label="Справочник помещений">
-      <i class="mdi mdi-door-open"></i>
-    </button>
-    <button type="button" class="admin-nav-icon-btn" data-tab="cache" title="Кэш расписания" aria-label="Кэш расписания">
-      <i class="mdi mdi-calendar-sync-outline"></i>
-    </button>
-  </nav>
+      <div class="admin-topbar-actions">
+        <div class="admin-floating-links" role="group" aria-label="Быстрые переходы">
+          <a class="action-btn admin-island-btn" href="editor.html" title="Редактор графа маршрутов" aria-label="Редактор графа маршрутов">
+            <i class="mdi mdi-vector-polyline-edit"></i>
+          </a>
+          <a class="action-btn admin-island-btn" href="index.html" title="На карту" aria-label="На карту">
+            <i class="mdi mdi-map-outline"></i>
+          </a>
+        </div>
+        <button type="button" class="action-btn admin-theme-island-btn" id="btn-theme-toggle" title="Смена темы" aria-label="Смена темы">
+          <i class="mdi mdi-weather-night"></i>
+        </button>
+      </div>
+    </div>
+  </header>
 
   <div class="admin-layout">
     <main class="admin-main">
@@ -299,7 +309,7 @@
               <div class="admin-tpl-buttons-header" style="flex-wrap:wrap;gap:12px">
                 <div>
                   <span class="admin-sub-label" style="margin-bottom:2px">Кнопки сообщения и режим отображения</span>
-                  <span class="admin-tpl-buttons-hint">Поддерживаются переменные <code>{{webappUrl}}</code>, <code>{{scheduleUrl}}</code>, <code>{{roomUrl}}</code>, стили (<code>primary</code>, <code>success</code>, <code>danger</code>), копирование (<code>copy_text</code>) и callback-команды (<code>my_profile</code>, <code>toggle_notif</code>, <code>free_now</code>).</span>
+                  <span class="admin-tpl-buttons-hint">Поддерживаются переменные <code>{{webappUrl}}</code>, <code>{{profileUrl}}</code>, <code>{{scheduleUrl}}</code>, <code>{{freeUrl}}</code>, <code>{{roomUrl}}</code>, стили (<code>primary</code>, <code>success</code>, <code>danger</code>), копирование (<code>copy_text</code>) и callback-команды (<code>my_profile</code>, <code>toggle_notif</code>, <code>free_now</code>).</span>
                 </div>
                 <div class="admin-inline-actions" style="flex-wrap:wrap;gap:8px">
                   <select id="bot-tpl-button-mode" class="admin-select" style="width:auto;min-width:220px" title="Как отображать кнопки сообщения в Telegram">
@@ -577,6 +587,11 @@
             <option value="entrance">Входы и гардероб</option>
             <option value="other">Прочие помещения</option>
           </select>
+          <select id="rooms-visibility-filter" class="admin-select" style="width:auto;min-width:165px">
+            <option value="all">Все (показ / скрыто)</option>
+            <option value="visible">Показаны на карте</option>
+            <option value="hidden">Скрыты с карты</option>
+          </select>
         </div>
 
         <div class="admin-table-meta-bar">
@@ -587,6 +602,7 @@
           <table class="admin-table">
             <thead>
               <tr>
+                <th style="width:62px;text-align:center">Показ</th>
                 <th>ID на карте</th>
                 <th>Короткое имя</th>
                 <th>Полное название</th>
@@ -598,7 +614,7 @@
               </tr>
             </thead>
             <tbody id="rooms-table-body">
-              <tr><td colspan="8" class="admin-empty-cell">Загрузка справочника помещений…</td></tr>
+              <tr><td colspan="9" class="admin-empty-cell">Загрузка справочника помещений…</td></tr>
             </tbody>
           </table>
         </div>
@@ -869,6 +885,12 @@
             <label for="edit-room-desc">Описание / дополнительная информация (description)</label>
             <textarea id="edit-room-desc" class="admin-textarea" rows="3" placeholder="Дополнительное описание, часы работы или ориентиры…"></textarea>
           </div>
+          <div class="admin-form-group" style="grid-column: 1 / -1; margin-bottom: 0">
+            <label class="admin-checkbox-row">
+              <input type="checkbox" id="edit-room-hidden">
+              <span>Скрыть помещение от пользователей на карте</span>
+            </label>
+          </div>
         </div>
       </div>
       <div class="modal-footer admin-modal-footer">
@@ -904,6 +926,6 @@
   <!-- Контекстное поп-ап меню для строк таблиц (кнопка ⋮ или ПКМ по строке) -->
   <div id="users-context-menu" class="admin-context-menu" role="menu" aria-hidden="true"></div>
 
-  <script src="js/admin-v2.js?v=1.5.6"></script>
+  <script src="js/admin.js?v=1.6.0"></script>
 </body>
 </html>

@@ -555,15 +555,6 @@ let localMarkersVisible = (() => {
     return true;
   }
 })();
-const CAMPUS_CHAT_ENABLED = false;
-let chatBubblesVisible = (() => {
-  try {
-    const saved = localStorage.getItem('radikmap_chat_bubbles');
-    return saved === null ? true : saved !== 'false';
-  } catch (e) {
-    return true;
-  }
-})();
 let communityState = {
   markers: [],
   reviews: [],
@@ -573,28 +564,7 @@ let communityState = {
 let poiLayer = null;
 let localMarkersLayer = null;
 let gpsLayer = null;
-let chatBubblesLayer = null;
 let addingPoiMode = false;
-let pickingChatPinMode = false;
-let chatState = {
-  messages: [],
-  open: false,
-  unread: 0,
-  ws: null,
-  reconnectTimer: null,
-  reconnectAttempt: 0,
-  pendingPin: null,
-  highlightId: null,
-  pendingEchoes: [],
-  ownIds: (() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem('radikmap_my_chat_msgs') || '[]');
-      return new Set(Array.isArray(raw) ? raw.slice(-60) : []);
-    } catch (e) {
-      return new Set();
-    }
-  })()
-};
 let gpsState = {
   active: false,
   watchId: null,
@@ -640,15 +610,12 @@ map.createPane('poiPane');
 map.getPane('poiPane').style.zIndex = 460;
 map.createPane('gpsPane');
 map.getPane('gpsPane').style.zIndex = 470;
-map.createPane('chatBubblesPane');
-map.getPane('chatBubblesPane').style.zIndex = 475;
 
 routeLayer = L.layerGroup().addTo(map);
 routePickLayer = L.layerGroup().addTo(map);
 poiLayer = L.layerGroup().addTo(map);
 localMarkersLayer = L.layerGroup().addTo(map);
 gpsLayer = L.layerGroup().addTo(map);
-chatBubblesLayer = L.layerGroup().addTo(map);
 
 function syncMapRotationTransform() {
   if (!map) return;
@@ -656,7 +623,7 @@ function syncMapRotationTransform() {
   const centerLayerPt = map.latLngToLayerPoint(L.latLng((H || 1000) / 2, (W || 1000) / 2));
   const originStr = `${Math.round(centerLayerPt.x)}px ${Math.round(centerLayerPt.y)}px`;
   const rotStr = mapBearingDeg ? `rotate(${mapBearingDeg}deg)` : '';
-  ['overlayPane', 'routePane', 'poiPane', 'gpsPane', 'chatBubblesPane', 'markerPane', 'shadowPane', 'tooltipPane', 'popupPane'].forEach(paneName => {
+  ['overlayPane', 'routePane', 'poiPane', 'gpsPane', 'markerPane', 'shadowPane', 'tooltipPane', 'popupPane'].forEach(paneName => {
     const p = map.getPane(paneName);
     if (p) {
       p.style.transformOrigin = originStr;
@@ -723,17 +690,60 @@ map.on('dragstart', () => {
 
 // ================ СИНХРОНИЗАЦИЯ КНОПОК РЕЖИМОВ ================
 
+function openUserDropdown({ updateHistory = false } = {}) {
+  const backdrop = document.getElementById('user-profile-backdrop');
+  const dropdown = document.getElementById('user-dropdown');
+  const btn = document.getElementById('user-menu-btn');
+  if (!dropdown) return;
+  closeSearchDropdown();
+  const panel = document.getElementById('panel');
+  if (panel && panel.classList.contains('open')) {
+    if (panelMode === 'room') closeRoomPanel();
+    else if (panelMode === 'ai') closeAiPanel();
+    else collapseFreePanel();
+  }
+  dropdown.classList.remove('hidden');
+  if (backdrop) backdrop.classList.remove('hidden');
+  if (btn) {
+    btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('open-active');
+  }
+  document.body.classList.add('mobile-profile-open');
+  updateUserMenuUI();
+  if (!userProfile.telegramLinked) {
+    startBrowserDeepLinkSession();
+  }
+  if (updateHistory && !isPoppingState) {
+    try {
+      const url = new URL(location.href);
+      url.searchParams.set('view', 'profile');
+      history.replaceState({ view: 'profile' }, '', url);
+    } catch (e) {}
+  }
+}
+
 function closeUserDropdown() {
   const backdrop = document.getElementById('user-profile-backdrop');
+  const dropdown = document.getElementById('user-dropdown');
   const btn = document.getElementById('user-menu-btn');
   const suggestions = document.getElementById('user-target-suggestions');
   if (backdrop) backdrop.classList.add('hidden');
+  if (dropdown) dropdown.classList.add('hidden');
   if (btn) {
     btn.setAttribute('aria-expanded', 'false');
     btn.classList.remove('open-active');
   }
   if (suggestions) suggestions.classList.add('hidden');
   document.body.classList.remove('mobile-profile-open');
+  if (!isPoppingState) {
+    try {
+      const url = new URL(location.href);
+      if (url.searchParams.get('view') === 'profile' || url.searchParams.get('view') === 'my') {
+        url.searchParams.delete('view');
+        history.replaceState({}, '', url);
+      }
+    } catch (e) {}
+  }
 }
 
 function closeSearchDropdown() {
@@ -1503,20 +1513,41 @@ window.addEventListener('popstate', async () => {
   isPoppingState = true;
   try {
     const params = new URLSearchParams(location.search);
-    const viewParam = params.get('view');
+    const viewParam = (params.get('view') || params.get('tab') || '').trim().toLowerCase();
     const typeParam = params.get('type');
     const nameParam = params.get('name');
-    const roomId = params.get('room');
+    const resolvedRoomId = resolveRoomIdFromParam(params.get('room'));
     if (viewParam === 'schedule') {
-      if (typeParam && nameParam) {
-        await openEntitySchedule(typeParam, nameParam);
+      if (nameParam) {
+        const inferredType = typeParam || (/^\d/.test(nameParam.trim()) ? 'group' : 'lecturer');
+        await openEntitySchedule(inferredType, nameParam);
       } else {
-        await openScheduleDirectory();
+        await openScheduleDirectory(null, { forceOpen: true, fromDeepLink: true });
       }
+    } else if (viewParam === 'profile' || viewParam === 'my') {
+      if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
+      openUserDropdown();
+    } else if (viewParam === 'free') {
+      if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
+      closeUserDropdown();
+      if (!freeModeOn) await toggleFreeMode();
+    } else if (viewParam === 'ai') {
+      if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
+      closeUserDropdown();
+      openAiPanel(params.get('q') || params.get('query') || null);
+    } else if (viewParam === 'route') {
+      if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
+      closeUserDropdown();
+      openRoutePanel();
+    } else if (viewParam === 'guide') {
+      if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
+      closeUserDropdown();
+      await openSiteGuideModal();
     } else {
       if (scheduleViewOpen) closeScheduleView({ updateHistory: false });
-      if (roomId && roomsMeta[roomId]) {
-        await navigateToRoom(roomId);
+      closeUserDropdown();
+      if (resolvedRoomId && roomsMeta[resolvedRoomId]) {
+        await navigateToRoom(resolvedRoomId);
       } else {
         if (panelMode === 'room') closeRoomPanel();
         else if (panelMode === 'route') closeRoutePanel();
@@ -3742,10 +3773,6 @@ function updateUserMenuUI() {
   if (notifyCheck) {
     notifyCheck.checked = userProfile.notificationsEnabled !== false;
   }
-  const chatBubblesCheck = document.getElementById('user-chat-bubbles-checkbox');
-  if (chatBubblesCheck) {
-    chatBubblesCheck.checked = Boolean(chatBubblesVisible);
-  }
   const activeThemePref = userProfile.theme || document.documentElement.dataset.themePref || localStorage.getItem('theme') || 'system';
   document.querySelectorAll('[data-theme-val]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.themeVal === activeThemePref);
@@ -3905,22 +3932,7 @@ function setupUserProfileAndTheme() {
     e.stopPropagation();
     const isHidden = backdrop ? backdrop.classList.contains('hidden') : dropdown.classList.contains('hidden');
     if (isHidden) {
-      closeSearchDropdown();
-      const panel = document.getElementById('panel');
-      if (panel && panel.classList.contains('open')) {
-        if (panelMode === 'room') closeRoomPanel();
-        else if (panelMode === 'ai') closeAiPanel();
-        else collapseFreePanel();
-      }
-      dropdown.classList.remove('hidden');
-      if (backdrop) backdrop.classList.remove('hidden');
-      btn.setAttribute('aria-expanded', 'true');
-      btn.classList.add('open-active');
-      document.body.classList.add('mobile-profile-open');
-      updateUserMenuUI();
-      if (!userProfile.telegramLinked) {
-        startBrowserDeepLinkSession();
-      }
+      openUserDropdown();
     } else {
       closeUserDropdown();
     }
@@ -4122,14 +4134,6 @@ function setupUserProfileAndTheme() {
     });
   }
 
-  const chatBubblesCheck = document.getElementById('user-chat-bubbles-checkbox');
-  if (chatBubblesCheck) {
-    chatBubblesCheck.checked = Boolean(chatBubblesVisible);
-    chatBubblesCheck.addEventListener('change', () => {
-      toggleChatBubblesLayer(chatBubblesCheck.checked);
-    });
-  }
-
   if (logoutBtn) {
     logoutBtn.addEventListener('click', () => {
       currentUserId = '';
@@ -4215,6 +4219,10 @@ function setupUserProfileAndTheme() {
             if (scheduleViewOpen) {
               const view = document.getElementById('schedule-view');
               if (view) updateScheduleSidebarListInPlace(view);
+              if (!currentEntitySchedule && userProfile.targetName) {
+                const entityType = userProfile.role === 'lecturer' ? 'lecturer' : 'group';
+                selectScheduleEntity(entityType, userProfile.targetName, { switchMobileToDetail: true });
+              }
             }
             return;
           }
@@ -4255,6 +4263,10 @@ function setupUserProfileAndTheme() {
             if (scheduleViewOpen) {
               const view = document.getElementById('schedule-view');
               if (view) updateScheduleSidebarListInPlace(view);
+              if (!currentEntitySchedule && userProfile.targetName) {
+                const entityType = userProfile.role === 'lecturer' ? 'lecturer' : 'group';
+                selectScheduleEntity(entityType, userProfile.targetName, { switchMobileToDetail: true });
+              }
             }
           } else if (userProfile.telegramLinked || userProfile.targetName || userProfile.firstName || userProfile.username) {
             await syncUserProfileToServer({
@@ -4317,12 +4329,41 @@ function resetView() {
 
 // ================ НАВИГАЦИЯ ================
 
+function resolveRoomIdFromParam(rawRoomId) {
+  if (!rawRoomId || !roomsMeta) return null;
+  const trimmed = String(rawRoomId).trim();
+  if (!trimmed) return null;
+  if (roomsMeta[trimmed]) return trimmed;
+
+  const lower = trimmed.toLowerCase();
+  const normalizeRoomToken = (val) => String(val || '')
+    .toLowerCase()
+    .replace(/^(ауд\.?|аудитория|каб\.?|кабинет)\s*/i, '')
+    .replace(/\s+/g, '')
+    .replace(/а/g, 'a')
+    .replace(/б/g, 'b')
+    .replace(/в/g, 'v')
+    .replace(/г/g, 'g');
+  const normTarget = normalizeRoomToken(trimmed);
+
+  for (const [id, meta] of Object.entries(roomsMeta)) {
+    if (id.toLowerCase() === lower) return id;
+    const shortVal = meta.shortName || getRoomScheduleShortName(meta) || '';
+    if (shortVal && normalizeRoomToken(shortVal) === normTarget) return id;
+    if (meta.name && normalizeRoomToken(meta.name) === normTarget) return id;
+    if (id.toLowerCase() === `c_auditori_${normTarget}`) return id;
+  }
+  return null;
+}
+
 async function navigateToRoom(roomId) {
+  const resolvedId = resolveRoomIdFromParam(roomId) || roomId;
   if (scheduleViewOpen) {
     closeScheduleView({ updateHistory: false });
   }
-  const meta = roomsMeta[roomId];
+  const meta = roomsMeta[resolvedId];
   if (!meta) return;
+  roomId = resolvedId;
   const b = BUILDINGS[meta.building];
   if (!b) return;
 
@@ -4492,7 +4533,7 @@ async function showFloor(buildingCode, floorNum) {
   });
 
   svgEl.addEventListener('click', (e) => {
-    if (addingPoiMode || pickingChatPinMode || (gpsState.active && gpsState.calibratingClick)) return;
+    if (addingPoiMode || (gpsState.active && gpsState.calibratingClick)) return;
     const id = findRoomIdForShape(e.target);
     if (!id) return;
     e.stopPropagation();
@@ -4513,7 +4554,6 @@ async function showFloor(buildingCode, floorNum) {
   try { renderCommunityPoiMarkers(); } catch (e) {}
   try { renderLocalMarkers(); } catch (e) {}
   try { renderGpsPositionOnMap(); } catch (e) {}
-  try { renderChatMapBubbles(); } catch (e) {}
 
   if (selectedRoomId && roomShapes[selectedRoomId]) selectRoom(selectedRoomId);
   if (pendingHighlight && roomShapes[pendingHighlight]) {
@@ -6143,8 +6183,8 @@ function closeScheduleView({ updateHistory = true } = {}) {
   }, 380);
 }
 
-async function openScheduleDirectory(tab = null) {
-  if (scheduleViewOpen && !tab) {
+async function openScheduleDirectory(tab = null, { forceOpen = false, fromDeepLink = false } = {}) {
+  if (scheduleViewOpen && !tab && !forceOpen) {
     closeScheduleView();
     return;
   }
@@ -6175,13 +6215,13 @@ async function openScheduleDirectory(tab = null) {
   }
 
   if (!currentEntitySchedule) {
-    if (userProfile.telegramLinked && userProfile.targetName) {
+    if (userProfile.targetName) {
       const entityType = userProfile.role === 'lecturer' ? 'lecturer' : 'group';
-      await selectScheduleEntity(entityType, userProfile.targetName, { switchMobileToDetail: false });
+      await selectScheduleEntity(entityType, userProfile.targetName, { switchMobileToDetail: Boolean(fromDeepLink) });
       return;
     }
     if (window.innerWidth > 768) {
-      const favFirst = userProfile.telegramLinked && Array.isArray(userProfile.favorites) ? userProfile.favorites[0] : '';
+      const favFirst = Array.isArray(userProfile.favorites) ? userProfile.favorites[0] : '';
       if (favFirst && favFirst.includes(':')) {
         const [fType, ...fRest] = favFirst.split(':');
         const fName = fRest.join(':');
@@ -6697,7 +6737,7 @@ function processAndStoreSemesterBundle(type, name, bundleData) {
     }
 
     if (typeof window !== 'undefined' && 'caches' in window) {
-      caches.open('rgrtu-map-v1.5.6').then(cache => {
+      caches.open('rgrtu-map-v1.6.0').then(cache => {
         for (const [wVal, wData] of Object.entries(weeksMap)) {
           if (!wData || !Array.isArray(wData.days)) continue;
           const targetUrl = `/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&date=${encodeURIComponent(wVal)}`;
@@ -11382,14 +11422,6 @@ function updatePoiToggleBtnUI() {
   if (localLayerCheck) {
     localLayerCheck.checked = Boolean(localMarkersVisible);
   }
-  const chatModalCheck = document.getElementById('modal-layer-toggle-chat');
-  if (chatModalCheck) {
-    chatModalCheck.checked = Boolean(chatBubblesVisible);
-  }
-  const chatProfileCheck = document.getElementById('user-chat-bubbles-checkbox');
-  if (chatProfileCheck) {
-    chatProfileCheck.checked = Boolean(chatBubblesVisible);
-  }
 }
 
 function openMapLayersModal() {
@@ -11440,13 +11472,6 @@ function openMapLayersModal() {
           <input type="checkbox" id="modal-layer-toggle-local" class="user-layer-checkbox" ${localMarkersVisible ? 'checked' : ''}>
           <span class="user-layer-switch-ui" aria-hidden="true"></span>
         </label>
-        ${CAMPUS_CHAT_ENABLED ? `
-        <label class="layers-modal-row" for="modal-layer-toggle-chat">
-          <span class="user-layer-switch-text">Сообщения чата на карте</span>
-          <input type="checkbox" id="modal-layer-toggle-chat" class="user-layer-checkbox" ${chatBubblesVisible ? 'checked' : ''}>
-          <span class="user-layer-switch-ui" aria-hidden="true"></span>
-        </label>
-        ` : ''}
         <div class="layers-modal-divider"></div>
         <button type="button" class="community-btn primary" id="modal-open-25d-btn" style="width:100%;justify-content:center;gap:6px;margin:4px 0;">
           <i class="mdi ${is3dOpenNow ? 'mdi-map-outline' : 'mdi-layers-triple-outline'}"></i>
@@ -11464,7 +11489,6 @@ function openMapLayersModal() {
       const rectorateCheck = bodyEl.querySelector('#modal-layer-toggle-rectorate');
       const poiCheck = bodyEl.querySelector('#modal-layer-toggle-poi');
       const localCheck = bodyEl.querySelector('#modal-layer-toggle-local');
-      const chatCheck = bodyEl.querySelector('#modal-layer-toggle-chat');
       const open25dBtn = bodyEl.querySelector('#modal-open-25d-btn');
 
       const refreshActiveHighlight3dIfOpen = async () => {
@@ -11529,11 +11553,6 @@ function openMapLayersModal() {
           toggleLocalMarkersLayer(localCheck.checked);
         });
       }
-      if (chatCheck && CAMPUS_CHAT_ENABLED) {
-        chatCheck.addEventListener('change', () => {
-          toggleChatBubblesLayer(chatCheck.checked);
-        });
-      }
     }
   );
 }
@@ -11556,17 +11575,6 @@ function toggleLocalMarkersLayer(forcedState = null) {
   updatePoiToggleBtnUI();
   renderLocalMarkers();
   showToast(localMarkersVisible ? 'Слой локальных меток включён' : 'Слой локальных меток скрыт');
-}
-
-function toggleChatBubblesLayer(forcedState = null) {
-  if (!CAMPUS_CHAT_ENABLED) return;
-  chatBubblesVisible = forcedState !== null ? Boolean(forcedState) : !chatBubblesVisible;
-  try {
-    localStorage.setItem('radikmap_chat_bubbles', chatBubblesVisible ? 'true' : 'false');
-  } catch (e) {}
-  updatePoiToggleBtnUI();
-  renderChatMapBubbles();
-  showToast(chatBubblesVisible ? 'Сообщения чата видны на карте' : 'Сообщения чата скрыты на карте');
 }
 
 function renderCommunityPoiMarkers() {
@@ -13097,18 +13105,6 @@ function setupHybridGpsTracking() {
     if (!svgPt) return;
     const { x: svgX, y: svgY } = svgPt;
 
-    if (pickingChatPinMode) {
-      finishChatPinPicking({
-        building: currentBuilding,
-        floor: Number(currentFloor),
-        x: Math.round(svgX),
-        y: Math.round(svgY),
-        source: 'map',
-        label: `${BUILDINGS[currentBuilding]?.shortName || currentBuilding} · ${Math.round(currentFloor)} эт.`
-      });
-      return;
-    }
-
     if (addingPoiMode) {
       addingPoiMode = false;
       if (addPoiBtn) addPoiBtn.classList.remove('active');
@@ -13130,500 +13126,6 @@ function setupHybridGpsTracking() {
       showToast('Местоположение привязано к выбранной точке коридора');
     }
   });
-}
-
-// ================ ГЛОБАЛЬНЫЙ ЧАТ КАМПУСА И РАДАР НАСТРОЕНИЯ ================
-
-function formatChatTime(ts) {
-  const d = new Date(Number(ts) || Date.now());
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-}
-
-function getChatAuthorDisplayName() {
-  const isLinked = Boolean(userProfile.telegramLinked || userProfile.isTelegramLinked || userProfile.telegramId);
-  if (!isLinked) return 'Гость';
-  return userProfile.firstName || (userProfile.username ? `@${userProfile.username}` : 'Студент');
-}
-
-function updateChatUnreadDot() {
-  const dot = document.getElementById('map-chat-unread-dot');
-  if (!dot) return;
-  dot.classList.toggle('hidden', !(chatState.unread > 0 && !chatState.open));
-}
-
-function cancelChatPinPicking({ reopenModal = false } = {}) {
-  pickingChatPinMode = false;
-  const banner = document.getElementById('chat-pin-pick-banner');
-  if (banner) banner.classList.add('hidden');
-  const mapEl = document.getElementById('map');
-  if (mapEl) mapEl.style.cursor = addingPoiMode ? 'crosshair' : '';
-  if (reopenModal) openCampusChatModal();
-}
-
-function finishChatPinPicking(pinObj) {
-  pickingChatPinMode = false;
-  const banner = document.getElementById('chat-pin-pick-banner');
-  if (banner) banner.classList.add('hidden');
-  const mapEl = document.getElementById('map');
-  if (mapEl) mapEl.style.cursor = addingPoiMode ? 'crosshair' : '';
-  chatState.pendingPin = pinObj || null;
-  syncChatPinChipUI();
-  openCampusChatModal();
-  const input = document.getElementById('campus-chat-input');
-  if (input) setTimeout(() => input.focus(), 60);
-}
-
-function syncChatPinChipUI() {
-  const chip = document.getElementById('campus-chat-pin-chip');
-  const labelEl = document.getElementById('campus-chat-pin-label');
-  if (!chip || !labelEl) return;
-  if (chatState.pendingPin) {
-    const p = chatState.pendingPin;
-    labelEl.textContent = p.label || `${BUILDINGS[p.building]?.shortName || p.building} · ${p.floor} этаж`;
-    chip.classList.remove('hidden');
-  } else {
-    chip.classList.add('hidden');
-  }
-}
-
-async function focusChatMessagePin(msg) {
-  if (!msg || !msg.pin) return;
-  const pin = msg.pin;
-  closeCampusChatModal();
-  const bld = (pin.building && BUILDINGS[pin.building]) ? pin.building : currentBuilding;
-  const flr = Number(pin.floor);
-  if (currentBuilding !== bld || Number(currentFloor) !== flr) {
-    await showFloor(bld, Number.isFinite(flr) ? flr : currentFloor);
-  }
-  const targetLatLng = svgCoordsToScreenLatLng(pin.x, pin.y);
-  if (map && targetLatLng) {
-    const targetZoom = Math.max(map.getZoom(), 0.5);
-    map.flyTo(targetLatLng, targetZoom, { animate: true, duration: 0.55 });
-  }
-  if (!chatBubblesVisible) {
-    toggleChatBubblesLayer(true);
-  } else {
-    renderChatMapBubbles();
-  }
-  setTimeout(() => {
-    const bubbleEl = document.querySelector(`.map-chat-bubble[data-msg-id="${CSS.escape(String(msg.id))}"]`);
-    if (bubbleEl) {
-      bubbleEl.classList.add('is-pulsing');
-      setTimeout(() => bubbleEl.classList.remove('is-pulsing'), 1800);
-    }
-  }, 150);
-}
-
-function renderChatMapBubbles() {
-  if (!chatBubblesLayer) return;
-  chatBubblesLayer.clearLayers();
-  if (!CAMPUS_CHAT_ENABLED || !chatBubblesVisible) return;
-  const { H } = currentSvgViewBox;
-  if (!H) return;
-
-  const now = Date.now();
-  const activePins = (chatState.messages || []).filter(m => {
-    if (!m || !m.pin) return false;
-    if (m.pin.expiresAt && Number(m.pin.expiresAt) < now) return false;
-    const bld = m.pin.building || 'C';
-    return bld === currentBuilding && Number(m.pin.floor) === Number(currentFloor);
-  });
-
-  activePins.forEach((m) => {
-    const pin = m.pin;
-    const latlng = L.latLng(H - Number(pin.y || 0), Number(pin.x || 0));
-    const authorLabel = m.isAnonymous !== false ? 'Аноним' : (m.authorName || 'Студент');
-    const icon = L.divIcon({
-      className: 'map-chat-bubble-wrap',
-      html: `
-        <div class="map-chat-bubble" data-msg-id="${escapeHtml(m.id)}" title="${escapeHtml(m.text)}">
-          <div class="map-chat-bubble-author">${escapeHtml(authorLabel)}</div>
-          <div class="map-chat-bubble-text">${escapeHtml(m.text)}</div>
-        </div>
-      `,
-      iconSize: [0, 0],
-      iconAnchor: [0, 0]
-    });
-    const marker = L.marker(latlng, { pane: 'chatBubblesPane', icon });
-    marker.on('click', (e) => {
-      L.DomEvent.stopPropagation(e);
-      chatState.highlightId = m.id;
-      openCampusChatModal();
-    });
-    marker.addTo(chatBubblesLayer);
-  });
-}
-
-function renderCampusChatMessages({ scrollToBottom = false } = {}) {
-  const listEl = document.getElementById('campus-chat-messages');
-  if (!listEl) return;
-  const messages = Array.isArray(chatState.messages) ? chatState.messages : [];
-  if (!messages.length) {
-    listEl.innerHTML = `<div class="campus-chat-empty">Пока тихо. Напишите первым, что происходит в корпусе, или поставьте облачко на карту!</div>`;
-    return;
-  }
-
-  const uid = currentUserId || (typeof ensureUserId === 'function' ? ensureUserId() : '');
-  const now = Date.now();
-  listEl.innerHTML = messages.map((m) => {
-    const isAnon = m.isAnonymous !== false;
-    const author = isAnon ? 'Аноним' : (m.authorName || 'Студент');
-    const targetTag = (!isAnon && m.authorTarget) ? `<span class="campus-chat-target">${escapeHtml(m.authorTarget)}</span>` : '';
-    const canDelete = Boolean((uid && m.authorId && m.authorId === uid) || chatState.ownIds.has(m.id));
-    const hasActivePin = Boolean(m.pin && (!m.pin.expiresAt || Number(m.pin.expiresAt) > now));
-    const pinLabel = hasActivePin
-      ? (m.pin.label || `${BUILDINGS[m.pin.building]?.shortName || m.pin.building || 'Корпус'} · ${m.pin.floor} эт.`)
-      : '';
-    return `
-      <div class="campus-chat-msg" data-msg-id="${escapeHtml(m.id)}">
-        <div class="campus-chat-msg-head">
-          <span class="campus-chat-author-wrap">
-            <span class="campus-chat-author ${isAnon ? 'is-anon' : ''}">${escapeHtml(author)}</span>
-            ${targetTag}
-          </span>
-          <span class="campus-chat-meta-right">
-            <span class="campus-chat-time">${escapeHtml(formatChatTime(m.createdAt))}</span>
-            ${canDelete ? `<button type="button" class="campus-chat-del-btn" data-del-msg="${escapeHtml(m.id)}" title="Удалить сообщение" aria-label="Удалить"><i class="mdi mdi-delete-outline"></i></button>` : ''}
-          </span>
-        </div>
-        <div class="campus-chat-text">${escapeHtml(m.text)}</div>
-        ${hasActivePin ? `<button type="button" class="campus-chat-pin-link" data-pin-msg="${escapeHtml(m.id)}"><i class="mdi mdi-map-marker"></i><span>${escapeHtml(pinLabel)}</span></button>` : ''}
-      </div>
-    `;
-  }).join('');
-
-  if (chatState.highlightId) {
-    const target = listEl.querySelector(`.campus-chat-msg[data-msg-id="${CSS.escape(String(chatState.highlightId))}"]`);
-    if (target) {
-      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      target.style.borderColor = 'var(--btn-flr-active)';
-      setTimeout(() => { target.style.borderColor = ''; }, 1600);
-    }
-    chatState.highlightId = null;
-  } else if (scrollToBottom) {
-    listEl.scrollTop = listEl.scrollHeight;
-  }
-}
-
-function openCampusChatModal() {
-  if (!CAMPUS_CHAT_ENABLED) return;
-  const backdrop = document.getElementById('campus-chat-backdrop');
-  if (!backdrop) return;
-  if (pickingChatPinMode) cancelChatPinPicking({ reopenModal: false });
-  chatState.open = true;
-  chatState.unread = 0;
-  updateChatUnreadDot();
-  backdrop.classList.remove('hidden');
-  syncChatPinChipUI();
-  renderCampusChatMessages({ scrollToBottom: !chatState.highlightId });
-}
-
-function closeCampusChatModal() {
-  const backdrop = document.getElementById('campus-chat-backdrop');
-  if (backdrop) backdrop.classList.add('hidden');
-  chatState.open = false;
-  updateChatUnreadDot();
-}
-
-function rememberOwnChatMessageId(id) {
-  if (!id) return;
-  chatState.ownIds.add(id);
-  try {
-    const arr = Array.from(chatState.ownIds).slice(-60);
-    chatState.ownIds = new Set(arr);
-    localStorage.setItem('radikmap_my_chat_msgs', JSON.stringify(arr));
-  } catch (e) {}
-}
-
-function upsertChatMessage(msg) {
-  if (!msg || !msg.id) return false;
-  if (chatState.pendingEchoes.length) {
-    const now = Date.now();
-    chatState.pendingEchoes = chatState.pendingEchoes.filter(item => now - item.at < 15000);
-    const matchIdx = chatState.pendingEchoes.findIndex(item => item.text === msg.text);
-    if (matchIdx !== -1) {
-      chatState.pendingEchoes.splice(matchIdx, 1);
-      rememberOwnChatMessageId(msg.id);
-    }
-  }
-  const idx = chatState.messages.findIndex(item => item.id === msg.id);
-  if (idx !== -1) {
-    chatState.messages[idx] = msg;
-    return false;
-  }
-  chatState.messages.push(msg);
-  if (chatState.messages.length > 120) {
-    chatState.messages = chatState.messages.slice(-120);
-  }
-  return true;
-}
-
-function connectCampusChatSocket() {
-  if (!CAMPUS_CHAT_ENABLED) return;
-  if (chatState.ws && (chatState.ws.readyState === WebSocket.OPEN || chatState.ws.readyState === WebSocket.CONNECTING)) {
-    return;
-  }
-  if (chatState.reconnectTimer) {
-    clearTimeout(chatState.reconnectTimer);
-    chatState.reconnectTimer = null;
-  }
-  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  let ws;
-  try {
-    ws = new WebSocket(`${proto}//${location.host}/ws/chat`);
-  } catch (e) {
-    return;
-  }
-  chatState.ws = ws;
-
-  ws.addEventListener('open', () => {
-    chatState.reconnectAttempt = 0;
-  });
-
-  ws.addEventListener('message', (ev) => {
-    try {
-      const payload = JSON.parse(String(ev.data || '{}'));
-      if (payload.type === 'chat:init' && Array.isArray(payload.messages)) {
-        chatState.messages = payload.messages;
-        renderCampusChatMessages({ scrollToBottom: chatState.open });
-        renderChatMapBubbles();
-      } else if (payload.type === 'chat:message' && payload.message) {
-        const isNew = upsertChatMessage(payload.message);
-        if (isNew && !chatState.open) {
-          chatState.unread += 1;
-          updateChatUnreadDot();
-        }
-        renderCampusChatMessages({ scrollToBottom: chatState.open });
-        renderChatMapBubbles();
-      } else if (payload.type === 'chat:delete' && payload.id) {
-        chatState.messages = chatState.messages.filter(m => m.id !== payload.id);
-        renderCampusChatMessages();
-        renderChatMapBubbles();
-      } else if (payload.type === 'chat:error' && payload.error) {
-        showToast(payload.error);
-      }
-    } catch (e) {}
-  });
-
-  ws.addEventListener('close', () => {
-    chatState.ws = null;
-    chatState.reconnectAttempt = Math.min(6, chatState.reconnectAttempt + 1);
-    const delay = Math.min(12000, 1500 * Math.pow(1.6, chatState.reconnectAttempt - 1));
-    chatState.reconnectTimer = setTimeout(connectCampusChatSocket, delay);
-  });
-}
-
-async function fetchCampusChatInitial() {
-  if (!CAMPUS_CHAT_ENABLED) return;
-  try {
-    const res = await fetch('/api/chat/messages');
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data.ok && Array.isArray(data.messages)) {
-      chatState.messages = data.messages;
-      renderCampusChatMessages({ scrollToBottom: chatState.open });
-      renderChatMapBubbles();
-    }
-  } catch (e) {}
-}
-
-async function deleteCampusChatMessage(id) {
-  if (!id) return;
-  const uid = currentUserId || (typeof ensureUserId === 'function' ? ensureUserId() : '');
-  try {
-    const res = await fetch('/api/chat/messages', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, userId: uid })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      showToast(data.error || 'Не удалось удалить сообщение');
-      return;
-    }
-    chatState.messages = chatState.messages.filter(m => m.id !== id);
-    renderCampusChatMessages();
-    renderChatMapBubbles();
-  } catch (e) {
-    showToast('Ошибка удаления сообщения');
-  }
-}
-
-function setupCampusChat() {
-  const openBtn = document.getElementById('map-chat-btn');
-  const backdrop = document.getElementById('campus-chat-backdrop');
-  const closeBtn = document.getElementById('campus-chat-close');
-  const form = document.getElementById('campus-chat-form');
-  const input = document.getElementById('campus-chat-input');
-  const anonCheck = document.getElementById('campus-chat-anon');
-  const pickMapBtn = document.getElementById('campus-chat-pick-map');
-  const pickGpsBtn = document.getElementById('campus-chat-pick-gps');
-  const pinClearBtn = document.getElementById('campus-chat-pin-clear');
-  const pinBannerCancel = document.getElementById('chat-pin-pick-cancel');
-  const listEl = document.getElementById('campus-chat-messages');
-
-  if (!CAMPUS_CHAT_ENABLED) {
-    if (openBtn) openBtn.classList.add('hidden');
-    if (backdrop) backdrop.classList.add('hidden');
-    const profileSection = document.getElementById('user-chat-bubbles-section');
-    if (profileSection) profileSection.classList.add('hidden');
-    const pinBanner = document.getElementById('chat-pin-pick-banner');
-    if (pinBanner) pinBanner.classList.add('hidden');
-    if (chatBubblesLayer) chatBubblesLayer.clearLayers();
-    pickingChatPinMode = false;
-    return;
-  }
-
-  if (openBtn) {
-    openBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openCampusChatModal();
-    });
-  }
-  if (closeBtn) closeBtn.addEventListener('click', closeCampusChatModal);
-  if (backdrop) {
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeCampusChatModal();
-    });
-  }
-  if (pinClearBtn) {
-    pinClearBtn.addEventListener('click', () => {
-      chatState.pendingPin = null;
-      syncChatPinChipUI();
-    });
-  }
-  if (pinBannerCancel) {
-    pinBannerCancel.addEventListener('click', () => {
-      cancelChatPinPicking({ reopenModal: true });
-    });
-  }
-  if (pickMapBtn) {
-    pickMapBtn.addEventListener('click', () => {
-      closeCampusChatModal();
-      pickingChatPinMode = true;
-      const banner = document.getElementById('chat-pin-pick-banner');
-      if (banner) banner.classList.remove('hidden');
-      const mapEl = document.getElementById('map');
-      if (mapEl) mapEl.style.cursor = 'crosshair';
-    });
-  }
-  if (pickGpsBtn) {
-    pickGpsBtn.addEventListener('click', () => {
-      if (gpsState.active && gpsState.snapped) {
-        const bld = gpsState.building || currentBuilding;
-        const flr = Number(gpsState.floor ?? currentFloor);
-        chatState.pendingPin = {
-          building: bld,
-          floor: flr,
-          x: Math.round(gpsState.snapped.x),
-          y: Math.round(gpsState.snapped.y),
-          source: 'gps',
-          label: `Моё место · ${BUILDINGS[bld]?.shortName || bld} ${flr} эт.`
-        };
-        syncChatPinChipUI();
-        showToast('Текущая позиция GPS прикреплена');
-        return;
-      }
-      if (!navigator.geolocation) {
-        showToast('Геолокация недоступна — выберите точку на карте');
-        return;
-      }
-      showToast('Определяем ваше местоположение…');
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
-          const acc = pos.coords.accuracy || 25;
-          const rawPt = projectLatLonToSvgFloor(lat, lon, currentBuilding);
-          const geo = evaluateCampusGeofence(lat, lon, rawPt, acc, currentBuilding);
-          const snapped = snapSvgPointToCorridor(geo.clampedPt, currentBuilding, currentFloor);
-          chatState.pendingPin = {
-            building: currentBuilding,
-            floor: Number(currentFloor),
-            x: Math.round(snapped.x),
-            y: Math.round(snapped.y),
-            source: 'gps',
-            label: `Моё место · ${BUILDINGS[currentBuilding]?.shortName || currentBuilding} ${Math.round(currentFloor)} эт.`
-          };
-          syncChatPinChipUI();
-          showToast(geo.inCampus ? 'Текущая позиция прикреплена' : 'Вы вне кампуса — прикреплена ближайшая точка этажа');
-        },
-        () => {
-          showToast('Не удалось получить GPS — укажите точку на карте');
-        },
-        { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 }
-      );
-    });
-  }
-
-  if (listEl) {
-    listEl.addEventListener('click', (e) => {
-      const delBtn = e.target.closest('[data-del-msg]');
-      if (delBtn) {
-        deleteCampusChatMessage(delBtn.dataset.delMsg);
-        return;
-      }
-      const pinBtn = e.target.closest('[data-pin-msg]');
-      if (pinBtn) {
-        const msg = chatState.messages.find(item => item.id === pinBtn.dataset.pinMsg);
-        if (msg) focusChatMessagePin(msg);
-      }
-    });
-  }
-
-  if (form && input) {
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const text = input.value.trim();
-      if (!text) return;
-      const uid = currentUserId || (typeof ensureUserId === 'function' ? ensureUserId() : '');
-      const isAnonymous = anonCheck ? anonCheck.checked : true;
-      const authorName = isAnonymous ? '' : getChatAuthorDisplayName();
-      const payload = {
-        userId: uid,
-        isAnonymous,
-        authorName,
-        text,
-        pin: chatState.pendingPin || null
-      };
-
-      input.value = '';
-      chatState.pendingPin = null;
-      syncChatPinChipUI();
-
-      if (chatState.ws && chatState.ws.readyState === WebSocket.OPEN) {
-        try {
-          chatState.pendingEchoes.push({ text, at: Date.now() });
-          chatState.ws.send(JSON.stringify({ type: 'chat:send', ...payload }));
-          return;
-        } catch (err) {}
-      }
-
-      try {
-        const res = await fetch('/api/chat/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (res.ok && data.ok && data.message) {
-          rememberOwnChatMessageId(data.message.id);
-          upsertChatMessage(data.message);
-          renderCampusChatMessages({ scrollToBottom: true });
-          renderChatMapBubbles();
-        } else {
-          showToast(data.error || 'Не удалось отправить сообщение');
-        }
-      } catch (err) {
-        showToast('Ошибка отправки сообщения');
-      }
-    });
-  }
-
-  fetchCampusChatInitial();
-  connectCampusChatSocket();
-  setInterval(() => { renderChatMapBubbles(); }, 60000);
 }
 
 // ================ СТАРТ ================
@@ -13672,7 +13174,6 @@ function setupCampusChat() {
   setupMobilePanelSheet();
   setupMapRotation();
   setupHybridGpsTracking();
-  setupCampusChat();
   setupHotkeys();
 
   // Глобальный делегированный обработчик клика по кнопке/плашке заметки к паре
@@ -13718,7 +13219,7 @@ function setupCampusChat() {
   }
 
   try {
-    roomsMeta = await fetch('data/rooms.json?v=1.5.6', { cache: 'no-cache' }).then(r => r.json());
+    roomsMeta = await fetch('data/rooms.json?v=1.6.0', { cache: 'no-cache' }).then(r => r.json());
   } catch (e) {
     console.warn('[init] Не удалось загрузить rooms.json:', e.message);
     roomsMeta = {};
@@ -13738,37 +13239,80 @@ function setupCampusChat() {
   dirPromise.then(() => setTimeout(precacheUserScheduleInBackground, 400));
 
   const params = new URLSearchParams(location.search);
-  const viewParam = params.get('view');
-  const entityTypeParam = params.get('type');
-  const entityNameParam = params.get('name');
-  const roomId = params.get('room');
+  const tgStartParam = String(
+    params.get('tgWebAppStartParam')
+    || (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.start_param)
+    || ''
+  ).trim();
+
+  let viewParam = (params.get('view') || params.get('tab') || '').trim().toLowerCase();
+  let entityTypeParam = params.get('type');
+  let entityNameParam = params.get('name');
+  let rawRoomParam = params.get('room');
   const buildingParam = params.get('building');
   const floorParam = params.get('floor');
   const fromParam = params.get('from');
   const toParam = params.get('to');
   const outdoorParam = params.get('outdoor');
 
+  if (!viewParam && !rawRoomParam && tgStartParam) {
+    const spLower = tgStartParam.toLowerCase();
+    if (spLower === 'profile' || spLower === 'my') viewParam = 'profile';
+    else if (spLower === 'schedule') viewParam = 'schedule';
+    else if (spLower === 'free') viewParam = 'free';
+    else if (spLower === 'ai') viewParam = 'ai';
+    else if (spLower === 'route') viewParam = 'route';
+    else if (spLower === 'guide') viewParam = 'guide';
+    else if (spLower.startsWith('room_')) rawRoomParam = tgStartParam.slice(5);
+    else if (spLower.startsWith('schedule_')) {
+      viewParam = 'schedule';
+      entityNameParam = tgStartParam.slice(9);
+    }
+  }
+
   if (outdoorParam === '1') routeIncludeOutdoor = true;
 
-  if (fromParam && toParam && roomsMeta[fromParam] && roomsMeta[toParam]) {
-    await showFloor(roomsMeta[fromParam].building || 'C', roomsMeta[fromParam].floor ?? 1);
-    await executeRouteBetween(fromParam, toParam);
-  } else if (roomId && roomsMeta[roomId]) {
+  const resolvedFromId = resolveRoomIdFromParam(fromParam);
+  const resolvedToId = resolveRoomIdFromParam(toParam);
+  const resolvedRoomId = resolveRoomIdFromParam(rawRoomParam);
+
+  if (resolvedFromId && resolvedToId && roomsMeta[resolvedFromId] && roomsMeta[resolvedToId]) {
+    await showFloor(roomsMeta[resolvedFromId].building || 'C', roomsMeta[resolvedFromId].floor ?? 1);
+    await executeRouteBetween(resolvedFromId, resolvedToId);
+  } else if (resolvedRoomId && roomsMeta[resolvedRoomId]) {
     isPoppingState = true;
-    await navigateToRoom(roomId);
+    await navigateToRoom(resolvedRoomId);
     isPoppingState = false;
   } else {
     const startBld = (buildingParam && BUILDINGS[buildingParam]) ? buildingParam : 'C';
     const startFlr = (floorParam !== null && BUILDINGS[startBld]?.floors?.[Number(floorParam)])
       ? Number(floorParam)
       : 1;
-    await showFloor(startBld, startFlr);
+
     if (viewParam === 'schedule') {
+      // Открываем экран расписания сразу, не дожидаясь загрузки тяжёлого SVG карты
+      const floorTask = showFloor(startBld, startFlr).catch(() => {});
       await dirPromise;
-      if (entityTypeParam && entityNameParam) {
-        await openEntitySchedule(entityTypeParam, entityNameParam);
+      if (entityNameParam) {
+        const inferredType = entityTypeParam || (/^\d/.test(entityNameParam.trim()) ? 'group' : 'lecturer');
+        await openEntitySchedule(inferredType, entityNameParam);
       } else {
-        await openScheduleDirectory();
+        await openScheduleDirectory(null, { forceOpen: true, fromDeepLink: true });
+      }
+      await floorTask;
+    } else if (viewParam === 'profile' || viewParam === 'my') {
+      openUserDropdown();
+      await showFloor(startBld, startFlr);
+    } else {
+      await showFloor(startBld, startFlr);
+      if (viewParam === 'free') {
+        if (!freeModeOn) await toggleFreeMode();
+      } else if (viewParam === 'ai') {
+        openAiPanel(params.get('q') || params.get('query') || null);
+      } else if (viewParam === 'route') {
+        openRoutePanel();
+      } else if (viewParam === 'guide') {
+        await openSiteGuideModal();
       }
     }
   }

@@ -2,7 +2,7 @@
   "entities": {
     "UserStoreSnapshot": {
       "title": "UserStoreSnapshot",
-      "description": "Persistent snapshot of RadikMap user profiles, Telegram auth codes, and browser auth sessions.",
+      "description": "Persistent snapshot of RadikMap user profiles and browser auth sessions.",
       "type": "object",
       "properties": {
         "appKey": {
@@ -13,32 +13,56 @@
           "type": "string",
           "description": "Serialized JSON map of user profiles"
         },
-        "authCodesJson": {
-          "type": "string",
-          "description": "Serialized JSON map of active Telegram login codes"
-        },
         "authSessionsJson": {
           "type": "string",
           "description": "Serialized JSON map of browser login sessions"
+        },
+        "templateSchemaVersion": {
+          "type": "number",
+          "description": "Schema version of customizable Telegram bot message templates"
+        },
+        "botConfigJson": {
+          "type": "string",
+          "description": "Serialized JSON configuration of the Telegram bot"
         },
         "botTemplatesJson": {
           "type": "string",
           "description": "Serialized JSON map of customizable Telegram bot message templates"
         },
-        "chatMessagesJson": {
+        "botTemplateConfigsJson": {
           "type": "string",
-          "description": "Serialized JSON array of global campus chat messages and temporary mood pins"
+          "description": "Serialized JSON map of Telegram bot template settings and buttons"
+        },
+        "mapMarkersJson": {
+          "type": "string",
+          "description": "Serialized JSON array of community map markers"
+        },
+        "roomReviewsJson": {
+          "type": "string",
+          "description": "Serialized JSON array of user room reviews"
+        },
+        "descriptionSuggestionsJson": {
+          "type": "string",
+          "description": "Serialized JSON array of room description edit suggestions"
+        },
+        "gpsConfigJson": {
+          "type": "string",
+          "description": "Serialized JSON GPS calibration parameters"
         },
         "knowledgeBaseJson": {
           "type": "string",
           "description": "Serialized JSON object containing siteGuide markdown and admin customFacts for AI assistant"
+        },
+        "chatMessagesJson": {
+          "type": "string",
+          "description": "Serialized JSON array of global campus chat messages and temporary mood pins"
         },
         "updatedAt": {
           "type": "number",
           "description": "Epoch timestamp in milliseconds of last update"
         }
       },
-      "required": ["appKey", "usersJson", "authCodesJson", "authSessionsJson", "updatedAt"]
+      "required": ["appKey", "usersJson", "authSessionsJson", "updatedAt"]
     },
     "UserProfile": {
       "title": "UserProfile",

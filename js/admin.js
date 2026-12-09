@@ -26,6 +26,7 @@ const state = {
   moderationFilter: 'all',
   roomFloorFilter: 'all',
   roomTypeFilter: 'all',
+  roomVisibilityFilter: 'all',
   roomSearch: '',
   editingUserId: null,
   editingRoomId: null,
@@ -39,14 +40,24 @@ const state = {
 
 const ROOM_TYPE_LABELS = {
   classroom: 'Учебная аудитория',
+  room: 'Помещение / ауд.',
   department: 'Кафедра / преп.',
+  kafedra: 'Кафедра',
   lab: 'Лаборатория',
   deanery: 'Деканат / отдел',
+  dekanat: 'Деканат',
+  admin: 'Администрация',
   buffet: 'Буфет / столовая',
   wc: 'Туалет (WC)',
   gym: 'Спортзал',
   entrance: 'Вход',
-  wardrobe: 'Гардероб',
+  wardrobe: 'Гардероб / раздевалка',
+  stairs: 'Лестница',
+  corridor: 'Фойе / коридор',
+  utility: 'Служебное',
+  archive: 'Архив',
+  computing: 'ВЦ / серверная',
+  museum: 'Музей',
   medical: 'Медпункт'
 };
 
@@ -56,6 +67,12 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function renderSecretValue(value, fallback = '—') {
+  const str = String(value == null ? '' : value).trim();
+  if (!str || str === '—') return escapeHtml(fallback);
+  return `<span class="admin-blur-secret" tabindex="0" title="Наведите курсор, чтобы посмотреть">${escapeHtml(str)}</span>`;
 }
 
 const SUBSCRIPT_MAP_PREVIEW = {
@@ -740,6 +757,30 @@ function setupAuthForm() {
 
 // ================ НАВИГАЦИЯ ПО РАЗДЕЛАМ ================
 
+function updateNavIndicator(instant = false) {
+  const nav = document.querySelector('.admin-topbar-nav');
+  const indicator = document.getElementById('admin-topbar-indicator');
+  const activeBtn = nav ? nav.querySelector('.admin-topbar-tab.active') : null;
+  if (!nav || !indicator || !activeBtn) return;
+
+  const cs = getComputedStyle(activeBtn);
+  const padLeft = parseFloat(cs.paddingLeft) || 0;
+  const padRight = parseFloat(cs.paddingRight) || 0;
+  const left = activeBtn.offsetLeft + padLeft;
+  const width = Math.max(16, activeBtn.offsetWidth - padLeft - padRight);
+
+  if (instant) {
+    indicator.style.transition = 'none';
+  }
+  indicator.style.transform = `translateX(${left}px)`;
+  indicator.style.width = `${width}px`;
+  indicator.style.opacity = '1';
+  if (instant) {
+    void indicator.offsetWidth;
+    indicator.style.transition = '';
+  }
+}
+
 function switchTab(tabId) {
   state.activeTab = tabId;
   document.querySelectorAll('[data-tab]').forEach(btn => {
@@ -748,12 +789,18 @@ function switchTab(tabId) {
   document.querySelectorAll('.admin-panel').forEach(panel => {
     panel.classList.toggle('active', panel.id === `tab-${tabId}`);
   });
+  updateNavIndicator(false);
 }
 
 function setupNavigation() {
   document.querySelectorAll('[data-tab]').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
+  requestAnimationFrame(() => updateNavIndicator(true));
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => updateNavIndicator(true)).catch(() => {});
+  }
+  window.addEventListener('resize', () => updateNavIndicator(true));
 }
 
 // ================ ЗАГРУЗКА ДАННЫХ ================
@@ -865,14 +912,14 @@ function renderUsersTab() {
       <tr class="admin-table-row admin-user-row" data-row-kind="user" data-row-id="${escapeHtml(u.id)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
         <td>
           ${renderRowLeadCell('user', u.id, `
-            <div class="admin-row-title">${escapeHtml(displayName)}</div>
-            <div class="admin-row-sub tabular-nums">${escapeHtml(u.id)} · тема: ${escapeHtml(u.theme || 'system')}</div>
+            <div class="admin-row-title">${renderSecretValue(displayName)}</div>
+            <div class="admin-row-sub tabular-nums">${renderSecretValue(u.id)} · тема: ${escapeHtml(u.theme || 'system')}</div>
           `)}
         </td>
-        <td class="tabular-nums">${escapeHtml(tgMeta)}</td>
+        <td class="tabular-nums">${u.telegramId || u.username ? renderSecretValue(tgMeta) : escapeHtml(tgMeta)}</td>
         <td>
           <div class="admin-row-title">${escapeHtml(roleLabel)}</div>
-          <div class="admin-row-sub">${escapeHtml(targetLabel)}</div>
+          <div class="admin-row-sub">${u.targetName ? renderSecretValue(targetLabel) : escapeHtml(targetLabel)}</div>
         </td>
         <td>
           <div>${escapeHtml(notifStatus)}</div>
@@ -968,6 +1015,11 @@ function openRowContextMenu(kind, itemId, clientX, clientY, rowEl) {
     const r = state.rooms[itemId];
     if (!r) return;
     headerText = r.name || itemId;
+    items.push({
+      action: 'toggle-room-vis',
+      icon: r.hidden ? 'mdi-eye-outline' : 'mdi-eye-off-outline',
+      label: r.hidden ? 'Показать на карте' : 'Скрыть с карты'
+    });
     items.push({ action: 'edit-room', icon: 'mdi-pencil-outline', label: 'Изменить помещение' });
     items.push({ action: 'delete-room', icon: 'mdi-delete-outline', label: 'Удалить помещение', danger: true });
   } else if (kind === 'mod-description') {
@@ -1073,6 +1125,9 @@ function openRowContextMenu(kind, itemId, clientX, clientY, rowEl) {
           });
           showToast('Сессия удалена');
           await loadAllAdminData();
+        } else if (action === 'toggle-room-vis') {
+          const curRoom = state.rooms[targetId];
+          if (curRoom) await toggleRoomVisibility(targetId, !curRoom.hidden);
         } else if (action === 'edit-room') {
           openRoomModal(targetId);
         } else if (action === 'delete-room') {
@@ -1364,7 +1419,9 @@ function renderSelectedTemplateEditor() {
     const vars = Array.isArray(tpl.variables) ? tpl.variables : [];
     const extraVars = [
       { key: 'webappUrl', label: 'Ссылка на Карту', sample: baseWebUrl },
-      { key: 'scheduleUrl', label: 'Ссылка на Расписание', sample: `${baseWebUrl}?view=schedule` }
+      { key: 'profileUrl', label: 'Ссылка на Профиль', sample: `${baseWebUrl}?view=profile` },
+      { key: 'scheduleUrl', label: 'Ссылка на Расписание', sample: `${baseWebUrl}?view=schedule` },
+      { key: 'freeUrl', label: 'Ссылка на Свободные аудитории', sample: `${baseWebUrl}?view=free` }
     ];
     const allVars = [...vars];
     for (const ev of extraVars) {
@@ -1553,13 +1610,15 @@ function updateLiveTemplatePreview() {
   const baseWebUrl = String((state.botConfig && state.botConfig.webappUrl) || 'https://radikmap.ai.studio/').replace(/\/?$/, '/');
   const sampleVars = {
     webappUrl: baseWebUrl,
+    profileUrl: `${baseWebUrl}?view=profile`,
     scheduleUrl: `${baseWebUrl}?view=schedule`,
+    freeUrl: `${baseWebUrl}?view=free`,
     roomUrl: `${baseWebUrl}?room=322`,
     name: 'Роман',
     username: 'r0mchik22',
     role: 'Студент',
     target: '546М',
-    notifStatus: 'Включены ✅'
+    notifStatus: 'включены ✅'
   };
   for (const v of (tpl.variables || [])) {
     sampleVars[v.key] = v.sample || '';
@@ -1628,10 +1687,10 @@ function renderCloudTab() {
       sessBody.innerHTML = state.authSessions.map(item => `
         <tr class="admin-table-row" data-row-kind="session" data-row-id="${escapeHtml(item.token)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
           <td class="tabular-nums">
-            ${renderRowLeadCell('session', item.token, `${escapeHtml(item.token.slice(0, 12))}…`)}
+            ${renderRowLeadCell('session', item.token, renderSecretValue(`${item.token.slice(0, 12)}…`))}
           </td>
           <td>${item.status === 'verified' ? 'Подтверждена' : 'Ожидает в боте'}</td>
-          <td class="tabular-nums">${escapeHtml(item.userId || '—')}</td>
+          <td class="tabular-nums">${item.userId ? renderSecretValue(item.userId) : '—'}</td>
           <td class="tabular-nums">${escapeHtml(formatTimeLeft(item.expiresAt))}</td>
         </tr>
       `).join('');
@@ -1645,9 +1704,9 @@ function renderCloudTab() {
 function classifyRoomFilterGroup(type) {
   const t = String(type || '').toLowerCase();
   if (t === 'classroom' || t === 'auditorium' || t === 'lecture') return 'classroom';
-  if (t === 'department' || t === 'chair' || t === 'teacher') return 'department';
+  if (t === 'department' || t === 'kafedra' || t === 'chair' || t === 'teacher') return 'department';
   if (t === 'lab' || t === 'laboratory') return 'lab';
-  if (t === 'deanery' || t === 'admin' || t === 'office') return 'deanery';
+  if (t === 'deanery' || t === 'dekanat' || t === 'admin' || t === 'office') return 'deanery';
   if (t === 'buffet' || t === 'canteen' || t === 'cafe') return 'buffet';
   if (t === 'wc' || t === 'toilet' || t === 'restroom') return 'wc';
   if (t === 'gym' || t === 'sport') return 'gym';
@@ -1655,10 +1714,42 @@ function classifyRoomFilterGroup(type) {
   return 'other';
 }
 
+async function toggleRoomVisibility(roomId, nextHidden, triggerBtn = null) {
+  const target = state.rooms[roomId];
+  if (!target) return;
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    await adminFetch('/api/admin/rooms/save', {
+      method: 'POST',
+      body: JSON.stringify({ mode: 'toggle-hidden', roomId, hidden: Boolean(nextHidden) })
+    });
+    if (nextHidden) {
+      target.hidden = true;
+    } else {
+      delete target.hidden;
+    }
+    renderRoomsTab();
+    showToast(nextHidden
+      ? `Помещение «${target.name || roomId}» скрыто с карты`
+      : `Помещение «${target.name || roomId}» снова отображается на карте`);
+  } catch (e) {
+    if (triggerBtn) triggerBtn.disabled = false;
+    showToast(e.message || 'Не удалось изменить видимость помещения');
+  }
+}
+
 function renderRoomsTab() {
   const entries = Object.entries(state.rooms || {});
   const q = state.roomSearch.toLowerCase().replace(/ё/g, 'е').trim();
   const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+
+  let totalVisible = 0;
+  let totalHidden = 0;
+  for (const [, r] of entries) {
+    if (!r) continue;
+    if (r.hidden) totalHidden += 1;
+    else totalVisible += 1;
+  }
 
   const filtered = entries
     .filter(([roomId, r]) => {
@@ -1668,6 +1759,8 @@ function renderRoomsTab() {
         const group = classifyRoomFilterGroup(r.type);
         if (group !== state.roomTypeFilter && String(r.type || '') !== state.roomTypeFilter) return false;
       }
+      if (state.roomVisibilityFilter === 'visible' && r.hidden) return false;
+      if (state.roomVisibilityFilter === 'hidden' && !r.hidden) return false;
       if (!q) return true;
       const hay = `${roomId} ${r.shortName || ''} ${r.name || ''} ${r.classroom || ''} ${r.description || ''}`
         .toLowerCase()
@@ -1682,27 +1775,37 @@ function renderRoomsTab() {
 
   const countEl = document.getElementById('rooms-count-caption');
   if (countEl) {
-    countEl.textContent = filtered.length === entries.length
+    const shownPart = filtered.length === entries.length
       ? `Выведено помещений: ${filtered.length}`
       : `Выведено помещений: ${filtered.length} из ${entries.length}`;
+    countEl.textContent = `${shownPart} · Показаны: ${totalVisible} · Скрыты: ${totalHidden}`;
   }
 
   const tbody = document.getElementById('rooms-table-body');
   if (!tbody) return;
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="admin-empty-cell">Помещения по запросу не найдены</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="admin-empty-cell">Помещения по запросу не найдены</td></tr>`;
     return;
   }
 
   tbody.innerHTML = filtered.map(([roomId, r]) => {
+    const isHidden = Boolean(r.hidden);
     const typeLabel = ROOM_TYPE_LABELS[r.type] || r.type || '—';
     const svgFloors = Array.isArray(state.svgRoomUsage?.[roomId]) ? state.svgRoomUsage[roomId] : [];
     const svgBadge = svgFloors.length > 0
       ? `<span class="admin-svg-badge is-used" title="Используется на векторных планах: ${escapeHtml(svgFloors.join(', '))} эт."><i class="mdi mdi-check-circle-outline"></i><span>Используется (${escapeHtml(svgFloors.join(', '))} эт.)</span></span>`
       : `<span class="admin-svg-badge is-unused" title="ID не найден ни на одном векторном плане этажа"><i class="mdi mdi-minus-circle-outline"></i><span>Не используется</span></span>`;
+    const eyeTitle = isHidden
+      ? 'Скрыто от пользователей. Нажмите, чтобы показать на карте'
+      : 'Показывается на карте. Нажмите, чтобы скрыть от пользователей';
     return `
-      <tr class="admin-table-row" data-row-kind="room" data-row-id="${escapeHtml(roomId)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+      <tr class="admin-table-row${isHidden ? ' is-room-hidden' : ''}" data-row-kind="room" data-row-id="${escapeHtml(roomId)}" title="Нажмите ⋮ или ПКМ для открытия меню действий">
+        <td class="admin-room-vis-cell">
+          <button type="button" class="admin-room-eye-btn ${isHidden ? 'is-hidden' : 'is-visible'}" data-toggle-room-vis="${escapeHtml(roomId)}" title="${escapeHtml(eyeTitle)}" aria-label="${escapeHtml(eyeTitle)}">
+            <i class="mdi ${isHidden ? 'mdi-eye-off-outline' : 'mdi-eye-outline'}"></i>
+          </button>
+        </td>
         <td class="tabular-nums">
           ${renderRowLeadCell('room', roomId, escapeHtml(roomId))}
         </td>
@@ -1716,6 +1819,17 @@ function renderRoomsTab() {
       </tr>
     `;
   }).join('');
+
+  tbody.querySelectorAll('[data-toggle-room-vis]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const roomId = btn.dataset.toggleRoomVis;
+      const curRoom = state.rooms[roomId];
+      if (!curRoom) return;
+      toggleRoomVisibility(roomId, !curRoom.hidden, btn);
+    });
+  });
 
   bindRowMenuHandlers(tbody);
 }
@@ -1731,6 +1845,7 @@ function openRoomModal(roomId = null) {
   const clsInput = document.getElementById('edit-room-classroom');
   const bldInput = document.getElementById('edit-room-building');
   const descInput = document.getElementById('edit-room-desc');
+  const hiddenCheck = document.getElementById('edit-room-hidden');
   const delBtn = document.getElementById('btn-room-modal-delete');
 
   const existing = roomId ? state.rooms[roomId] : null;
@@ -1748,6 +1863,7 @@ function openRoomModal(roomId = null) {
   if (clsInput) clsInput.value = existing ? (existing.classroom || '') : '';
   if (bldInput) bldInput.value = existing ? (existing.building || 'C') : 'C';
   if (descInput) descInput.value = existing ? (existing.description || '') : '';
+  if (hiddenCheck) hiddenCheck.checked = Boolean(existing && existing.hidden);
 
   if (delBtn) delBtn.style.display = existing ? 'inline-flex' : 'none';
   if (modal) modal.classList.add('open');
@@ -1768,7 +1884,8 @@ async function saveRoomFromModal() {
     type: document.getElementById('edit-room-type')?.value.trim() || 'classroom',
     classroom: document.getElementById('edit-room-classroom')?.value.trim() || '',
     building: document.getElementById('edit-room-building')?.value.trim() || 'C',
-    description: document.getElementById('edit-room-desc')?.value.trim() || ''
+    description: document.getElementById('edit-room-desc')?.value.trim() || '',
+    hidden: Boolean(document.getElementById('edit-room-hidden')?.checked)
   };
 
   try {
@@ -1898,7 +2015,7 @@ function renderModerationTab() {
               `)}
             </td>
             <td style="max-width:340px;white-space:pre-wrap">${escapeHtml(item.description)}</td>
-            <td>${escapeHtml(item.authorName || 'Студент')}</td>
+            <td>${renderSecretValue(item.authorName || 'Студент')}</td>
             <td>${statusBadgeHtml(item.status)}</td>
             <td class="tabular-nums">${escapeHtml(formatDateTime(item.createdAt))}</td>
           </tr>
@@ -1928,7 +2045,7 @@ function renderModerationTab() {
             </td>
             <td style="color:#f59e0b;font-weight:700" class="tabular-nums">${'★'.repeat(Number(item.rating) || 5)} (${escapeHtml(item.rating)})</td>
             <td style="max-width:320px;white-space:pre-wrap">${escapeHtml(item.text || '—')}</td>
-            <td>${escapeHtml(item.authorName || 'Студент')}</td>
+            <td>${renderSecretValue(item.authorName || 'Студент')}</td>
             <td>${statusBadgeHtml(item.status)}</td>
           </tr>
         `;
@@ -1952,7 +2069,7 @@ function renderModerationTab() {
           </td>
           <td class="tabular-nums">Корпус ${escapeHtml(item.building)} · ${escapeHtml(item.floor)} эт. (${escapeHtml(item.x)}, ${escapeHtml(item.y)})</td>
           <td style="max-width:260px">${escapeHtml(item.description || '—')}</td>
-          <td>${escapeHtml(item.authorName || 'Администратор')}</td>
+          <td>${renderSecretValue(item.authorName || 'Администратор')}</td>
           <td>${statusBadgeHtml(item.status)}</td>
         </tr>
       `).join('');
@@ -2529,6 +2646,10 @@ function setupEventHandlers() {
   });
   document.getElementById('rooms-type-filter')?.addEventListener('change', (e) => {
     state.roomTypeFilter = e.target.value;
+    renderRoomsTab();
+  });
+  document.getElementById('rooms-visibility-filter')?.addEventListener('change', (e) => {
+    state.roomVisibilityFilter = e.target.value;
     renderRoomsTab();
   });
   document.getElementById('btn-add-room')?.addEventListener('click', () => openRoomModal(null));

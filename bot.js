@@ -38,6 +38,23 @@ function getScheduleWebAppUrl(extraQuery = '') {
   return extraQuery ? `${base}&${extraQuery.replace(/^[?&]+/, '')}` : base;
 }
 
+function getProfileWebAppUrl() {
+  return `${getWebAppUrl()}?view=profile`;
+}
+
+function getFreeRoomsWebAppUrl(floorFilter = 'all') {
+  const base = `${getWebAppUrl()}?view=free`;
+  const fl = String(floorFilter == null ? 'all' : floorFilter).trim();
+  if (fl && fl !== 'all' && /^[0-4]$/.test(fl)) {
+    return `${base}&floor=${encodeURIComponent(fl)}`;
+  }
+  return base;
+}
+
+function getAiWebAppUrl() {
+  return `${getWebAppUrl()}?view=ai`;
+}
+
 function getMainReplyKeyboard(chatType = 'private') {
   if (chatType && chatType !== 'private') return {};
   const webUrl = getWebAppUrl();
@@ -72,16 +89,37 @@ function normalizeButtonStyle(rawStyle, btnType) {
   return '';
 }
 
-function sanitizeWebAppTargetUrl(rawUrl) {
+function sanitizeWebAppTargetUrl(rawUrl, btnText = '') {
   let val = String(rawUrl || '').trim();
   const canonical = getWebAppUrl();
-  if (!val) return canonical;
+  if (!val) val = canonical;
   // Заменяем устаревшие временные домены Cloud Run на канонический адрес сайта
   if (/https?:\/\/ais-(?:pre|dev)-[^/\s]+\.run\.app\/?/i.test(val)) {
     val = val.replace(/https?:\/\/ais-(?:pre|dev)-[^/\s]+\.run\.app\/?/i, canonical);
   }
   if (!/^(?:https?:\/\/|tg:\/\/)/i.test(val)) {
-    return `${canonical}${val.replace(/^\/+/, '')}`;
+    val = `${canonical}${val.replace(/^\/+/, '')}`;
+  }
+  // Если в кнопке указан базовый URL без параметров, но подпись кнопки явно указывает на вкладку — открываем нужную вкладку
+  const cleanCanonical = canonical.replace(/\/+$/, '');
+  const cleanVal = val.replace(/\/+$/, '');
+  if (cleanVal === cleanCanonical && btnText) {
+    const label = String(btnText).trim();
+    if (/профил|настро[йи]ть\s+профил|аккаунт/i.test(label)) {
+      return getProfileWebAppUrl();
+    }
+    if (/расписан/i.test(label)) {
+      return getScheduleWebAppUrl();
+    }
+    if (/свободн\w*\s+аудитор/i.test(label)) {
+      return getFreeRoomsWebAppUrl();
+    }
+    if (/ии['’]?шк|ассистент/i.test(label)) {
+      return getAiWebAppUrl();
+    }
+    if (/маршрут/i.test(label)) {
+      return `${canonical}?view=route`;
+    }
   }
   return val;
 }
@@ -99,10 +137,10 @@ function buildInlineButtonObject(btn, { chatType = 'private' } = {}) {
     if (!val) return null;
     obj = { text, copy_text: { text: val.slice(0, 256) } };
   } else if (type === 'webapp') {
-    const targetUrl = sanitizeWebAppTargetUrl(val);
+    const targetUrl = sanitizeWebAppTargetUrl(val, text);
     obj = isPrivate ? { text, web_app: { url: targetUrl } } : { text, url: targetUrl };
   } else if (type === 'url') {
-    const targetUrl = sanitizeWebAppTargetUrl(val);
+    const targetUrl = sanitizeWebAppTargetUrl(val, text);
     obj = { text, url: targetUrl };
   } else {
     obj = { text, callback_data: (val || 'noop').slice(0, 64) };
@@ -137,14 +175,14 @@ function buildRichButtonRowsHtml(buttons = [], { chatType = 'private', buttonsPe
       if (!val) continue;
       tags.push(`<tg-button type="copy_text" text="${escTgHtml(val.slice(0, 256))}"${styleAttr}>${escTgHtml(text)}</tg-button>`);
     } else if (type === 'webapp') {
-      const targetUrl = sanitizeWebAppTargetUrl(val);
+      const targetUrl = sanitizeWebAppTargetUrl(val, text);
       if (isPrivate) {
         tags.push(`<tg-button type="web_app" url="${escTgHtml(targetUrl)}"${styleAttr}>${escTgHtml(text)}</tg-button>`);
       } else {
         tags.push(`<tg-button type="url" url="${escTgHtml(targetUrl)}"${styleAttr}>${escTgHtml(text)}</tg-button>`);
       }
     } else if (type === 'url') {
-      const targetUrl = sanitizeWebAppTargetUrl(val);
+      const targetUrl = sanitizeWebAppTargetUrl(val, text);
       tags.push(`<tg-button type="url" url="${escTgHtml(targetUrl)}"${styleAttr}>${escTgHtml(text)}</tg-button>`);
     } else {
       tags.push(`<tg-button type="callback_data" data="${escTgHtml((val || 'noop').slice(0, 64))}"${styleAttr}>${escTgHtml(text)}</tg-button>`);
@@ -764,10 +802,51 @@ async function sendRichThinkingDraft(ctx, label = 'ИИ\'шка проверяе
   } catch (e) {}
 }
 
+// Кэш тестовых сообщений из админки по ключу `${chatId}:${messageId}`,
+// чтобы нажатие интерактивных кнопок (например toggle_notif) в тестовом сообщении
+// сохраняло именно тестируемый шаблон и кнопки, а не сбрасывало их к старой версии.
+const testMessageTemplateCache = new Map();
+const TEST_MESSAGE_CACHE_TTL_MS = 2 * 60 * 60 * 1000;
+
+function registerTestMessageTemplate(chatId, messageId, snapshot = {}) {
+  if (!chatId || !messageId || !snapshot || !snapshot.markdownText) return;
+  const key = `${chatId}:${messageId}`;
+  if (testMessageTemplateCache.size >= 300) {
+    const oldestKey = testMessageTemplateCache.keys().next().value;
+    if (oldestKey) testMessageTemplateCache.delete(oldestKey);
+  }
+  testMessageTemplateCache.set(key, {
+    templateId: snapshot.templateId || null,
+    markdownText: String(snapshot.markdownText),
+    customButtons: Array.isArray(snapshot.customButtons)
+      ? snapshot.customButtons.map(b => ({ ...b }))
+      : null,
+    buttonMode: snapshot.buttonMode || 'inline',
+    buttonsPerRow: Number(snapshot.buttonsPerRow) === 2 ? 2 : 1,
+    customVars: (snapshot.customVars && typeof snapshot.customVars === 'object')
+      ? { ...snapshot.customVars }
+      : {},
+    createdAt: Date.now()
+  });
+}
+
+function getTestMessageTemplate(chatId, messageId) {
+  if (!chatId || !messageId) return null;
+  const key = `${chatId}:${messageId}`;
+  const entry = testMessageTemplateCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.createdAt > TEST_MESSAGE_CACHE_TTL_MS) {
+    testMessageTemplateCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
 /**
  * Отправка шаблонного сообщения через Telegram Bot API Rich Messages (sendRichMessage) с полным fallback.
  */
 async function replyWithRenderedTemplate(ctx, templateId, variables = {}, extraMarkup = {}) {
+  userStore.reloadIfChanged(true);
   if (!userStore.isBotTemplateEnabled(templateId)) {
     return null;
   }
@@ -780,6 +859,9 @@ async function replyWithRenderedTemplate(ctx, templateId, variables = {}, extraM
   const fullVars = {
     webappUrl: webUrl,
     scheduleUrl: schedUrl,
+    profileUrl: getProfileWebAppUrl(),
+    freeUrl: getFreeRoomsWebAppUrl(),
+    aiUrl: getAiWebAppUrl(),
     ...variables
   };
   const rendered = userStore.renderBotMessage(templateId, fullVars);
@@ -816,14 +898,57 @@ async function replyWithRenderedTemplate(ctx, templateId, variables = {}, extraM
 }
 
 async function editMessageWithRenderedTemplate(ctx, chatId, messageId, templateId, variables = {}, customReplyMarkup = null) {
+  if (!messageId) return null;
+  const chatType = ctx?.chat?.type || 'private';
+  const baseVars = {
+    webappUrl: getWebAppUrl(),
+    scheduleUrl: getScheduleWebAppUrl(),
+    profileUrl: getProfileWebAppUrl(),
+    freeUrl: getFreeRoomsWebAppUrl(),
+    aiUrl: getAiWebAppUrl()
+  };
+
+  const testOverride = getTestMessageTemplate(chatId, messageId);
+  if (testOverride && (!testOverride.templateId || testOverride.templateId === templateId)) {
+    const mergedVars = {
+      ...baseVars,
+      ...(testOverride.customVars || {}),
+      ...variables
+    };
+    const raw = testOverride.markdownText;
+    const richHtml = renderTelegramMarkdownToRichHtml(raw, mergedVars);
+    const html = renderTelegramMarkdownToHtml(raw, mergedVars);
+    const plain = renderTelegramPlainText(raw, mergedVars);
+    const buttonMode = testOverride.buttonMode || 'inline';
+    const buttonsPerRow = testOverride.buttonsPerRow || 1;
+    let inlineOnlyButtons = [];
+    if (buttonMode !== 'none' && Array.isArray(testOverride.customButtons)) {
+      inlineOnlyButtons = testOverride.customButtons
+        .map(b => ({
+          text: renderTelegramPlainText(b.text || '', mergedVars),
+          type: b.type || 'callback',
+          value: renderTelegramPlainText(b.value || '', mergedVars),
+          ...(b.style ? { style: b.style } : {})
+        }))
+        .filter(b => b.text && b.value && b.type !== 'reply');
+    }
+    return editRichOrFallback(ctx, chatId, messageId, {
+      richHtml,
+      html,
+      plain,
+      inlineButtons: inlineOnlyButtons,
+      buttonsPerRow,
+      markup: customReplyMarkup,
+      chatType
+    });
+  }
+
+  userStore.reloadIfChanged(true);
   if (!userStore.isBotTemplateEnabled(templateId)) {
     return null;
   }
-  if (!messageId) return null;
-  const chatType = ctx?.chat?.type || 'private';
   const fullVars = {
-    webappUrl: getWebAppUrl(),
-    scheduleUrl: getScheduleWebAppUrl(),
+    ...baseVars,
     ...variables
   };
   const rendered = userStore.renderBotMessage(templateId, fullVars);
@@ -1042,12 +1167,18 @@ function buildLessonReminderVariables(item = {}, { recalculateLive = false } = {
   );
 
   const webUrl = getWebAppUrl();
-  const schedUrl = getScheduleWebAppUrl();
+  const targetStr = String(item.targetName || '').trim();
+  const targetType = item.role === 'lecturer' ? 'lecturer' : 'group';
+  const schedUrl = targetStr
+    ? getScheduleWebAppUrl(`type=${encodeURIComponent(targetType)}&name=${encodeURIComponent(targetStr)}`)
+    : getScheduleWebAppUrl();
   const roomQueryTarget = l.roomId || roomClean;
 
   return {
     webappUrl: webUrl,
     scheduleUrl: schedUrl,
+    profileUrl: getProfileWebAppUrl(),
+    freeUrl: getFreeRoomsWebAppUrl(),
     roomUrl: roomQueryTarget ? `${webUrl}?room=${encodeURIComponent(roomQueryTarget)}` : webUrl,
     minutesLeft: String(dynamicMinutesLeft),
     dayName: cleanDayNote,
@@ -1160,12 +1291,20 @@ function buildNextDayReminderVariables(item = {}) {
     ].join('\n')
     : '';
 
+  const targetStr = String(item.targetName || '').trim();
+  const targetType = item.role === 'lecturer' ? 'lecturer' : 'group';
+  const schedUrl = targetStr
+    ? getScheduleWebAppUrl(`type=${encodeURIComponent(targetType)}&name=${encodeURIComponent(targetStr)}`)
+    : getScheduleWebAppUrl();
+
   return {
     webappUrl: getWebAppUrl(),
-    scheduleUrl: getScheduleWebAppUrl(),
+    scheduleUrl: schedUrl,
+    profileUrl: getProfileWebAppUrl(),
+    freeUrl: getFreeRoomsWebAppUrl(),
     dayName: String(item.dayName || 'Завтра').trim(),
     date: String(item.date || '').trim(),
-    target: String(item.targetName || '').trim(),
+    target: targetStr,
     lessonsCount: String(slotGroups.length || item.lessonsCount || 0),
     firstLessonTime,
     lessonsList: tableStr,
@@ -1397,8 +1536,9 @@ function buildFreeRoomsViewPayload(freeData, { floorFilter = 'all', page = 1, na
     ]);
   }
 
+  const freeMapUrl = getFreeRoomsWebAppUrl(normFloor);
   const mapBtn = buildInlineButtonObject(
-    { text: '🗺 Посмотреть на карте', type: 'webapp', value: getWebAppUrl(), style: 'success' },
+    { text: '🗺 Посмотреть на карте', type: 'webapp', value: freeMapUrl, style: 'success' },
     { chatType }
   );
   if (mapBtn) {
@@ -1413,7 +1553,7 @@ function buildFreeRoomsViewPayload(freeData, { floorFilter = 'all', page = 1, na
     return {
       isEmpty: true,
       templateId: 'free_empty',
-      variables: { name, floorLabel, pageInfo },
+      variables: { name, floorLabel, pageInfo, freeUrl: freeMapUrl },
       replyMarkup
     };
   }
@@ -1434,7 +1574,8 @@ function buildFreeRoomsViewPayload(freeData, { floorFilter = 'all', page = 1, na
       floorLabel,
       pageInfo,
       roomsList: roomsTableMd,
-      moreFooter: footer
+      moreFooter: footer,
+      freeUrl: freeMapUrl
     },
     replyMarkup
   };
@@ -1579,8 +1720,8 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
       if (!label.startsWith('🗺')) label = `🗺 ${label}`;
       style = 'primary';
     } else if (btn.type === 'open_guide') {
-      label = '📖 Открыть карту';
-      url = webUrl;
+      label = '📖 Открыть справку';
+      url = `${webUrl}?view=guide`;
     }
     if (url && !seenLabels.has(label)) {
       seenLabels.add(label);
@@ -1591,7 +1732,7 @@ function formatAiPayloadForTelegram(data = {}, { chatType = 'private' } = {}) {
   if (inlineButtons.length === 0 && (data.openFreePanel || (Array.isArray(data.roomIds) && data.roomIds.length > 0))) {
     const targetUrl = (Array.isArray(data.roomIds) && data.roomIds.length === 1)
       ? `${webUrl}?room=${encodeURIComponent(data.roomIds[0])}`
-      : webUrl;
+      : (data.openFreePanel ? getFreeRoomsWebAppUrl(data.map_action?.floor ?? 'all') : webUrl);
     inlineButtons.push({ text: '🗺 Открыть на карте', type: 'webapp', value: targetUrl, style: 'primary' });
   }
 
@@ -1794,19 +1935,25 @@ if (bot) {
   });
 
   async function replyWithProfile(ctx, { editExisting = false } = {}) {
+    userStore.reloadIfChanged(true);
     const u = userStore.getUserByTelegramId(ctx.from.id);
     const name = (u && u.firstName) || ctx.from.first_name || 'друг';
     const username = (u && u.username) || ctx.from.username || '';
     const roleLabel = u && u.role === 'lecturer' ? 'Преподаватель' : 'Студент';
     const targetLabel = u && u.targetName ? u.targetName : 'не выбрано (укажи на сайте в меню 👤)';
-    const notifLabel = u && u.notificationsEnabled ? 'Включены ✅' : 'Выключены 🔕';
+    const notifLabel = u && u.notificationsEnabled ? 'включены ✅' : 'выключены 🔕';
+    const schedUrl = (u && u.targetName)
+      ? getScheduleWebAppUrl(`type=${encodeURIComponent(u.role === 'lecturer' ? 'lecturer' : 'group')}&name=${encodeURIComponent(u.targetName)}`)
+      : getScheduleWebAppUrl();
 
     const vars = {
       name,
       username,
       role: roleLabel,
       target: targetLabel,
-      notifStatus: notifLabel
+      notifStatus: notifLabel,
+      profileUrl: getProfileWebAppUrl(),
+      scheduleUrl: schedUrl
     };
 
     const msgId = ctx.callbackQuery?.message?.message_id;
@@ -2098,6 +2245,9 @@ async function sendAdminTelegramMessage(telegramId, markdownText, variables = {}
   const fullVars = {
     webappUrl: getWebAppUrl(),
     scheduleUrl: getScheduleWebAppUrl(),
+    profileUrl: getProfileWebAppUrl(),
+    freeUrl: getFreeRoomsWebAppUrl(),
+    aiUrl: getAiWebAppUrl(),
     ...variables
   };
   const richHtml = renderTelegramMarkdownToRichHtml(raw, fullVars);
@@ -2130,7 +2280,7 @@ async function sendAdminTelegramMessage(telegramId, markdownText, variables = {}
   }
 
   try {
-    await sendRichOrFallback(bot.telegram, telegramId, {
+    const sent = await sendRichOrFallback(bot.telegram, telegramId, {
       richHtml,
       html,
       plain,
@@ -2141,7 +2291,18 @@ async function sendAdminTelegramMessage(telegramId, markdownText, variables = {}
       priority: 'interactive',
       chatType: 'private'
     });
-    return { ok: true, renderedRichHtml: richHtml, renderedHtml: html, renderedText: plain };
+    const messageId = sent && sent.message_id ? sent.message_id : null;
+    if (messageId) {
+      registerTestMessageTemplate(telegramId, messageId, {
+        templateId: options.templateId || null,
+        markdownText: raw,
+        customButtons,
+        buttonMode,
+        buttonsPerRow,
+        customVars: fullVars
+      });
+    }
+    return { ok: true, messageId, renderedRichHtml: richHtml, renderedHtml: html, renderedText: plain };
   } catch (e) {
     return { ok: false, error: e.message || 'Ошибка отправки в Telegram' };
   }
@@ -2455,6 +2616,10 @@ module.exports = {
   getBotUsername,
   getWebAppUrl,
   getScheduleWebAppUrl,
+  getProfileWebAppUrl,
+  getFreeRoomsWebAppUrl,
+  getAiWebAppUrl,
+  sanitizeWebAppTargetUrl,
   buildInlineButtonObject,
   buildRichButtonRowsHtml,
   buildTelegramMarkupFromTemplateButtons,
@@ -2469,6 +2634,9 @@ module.exports = {
   buildTelegramAiPayload,
   sendRichOrFallback,
   editRichOrFallback,
+  editMessageWithRenderedTemplate,
+  registerTestMessageTemplate,
+  getTestMessageTemplate,
   buildLessonReminderVariables,
   buildNextDayReminderVariables,
   checkUpcomingLessonNotifications,

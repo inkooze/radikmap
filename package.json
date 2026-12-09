@@ -4,8 +4,8 @@
   "description": "Интерактивная карта РГРТУ с Telegram-ботом",
   "scripts": {
     "dev": "node server.js",
-    "build": "node --check server.js && node --check bot.js && node --check js/user-store.js && node --check js/graph-utils.js && node --check js/app.js && node --check js/editor.js && node --check js/admin.js",
-    "lint": "node --check server.js && node --check bot.js && node --check js/user-store.js && node --check js/graph-utils.js && node --check js/app.js && node --check js/editor.js && node --check js/admin.js",
+    "build": "node --check server.js && node --check bot.js && node --check js/user-store.js && node --check js/graph-utils.js && node --check js/ai-orchestrator.js && node --check js/app.js && node --check js/editor.js && node --check js/admin.js",
+    "lint": "node --check server.js && node --check bot.js && node --check js/user-store.js && node --check js/graph-utils.js && node --check js/ai-orchestrator.js && node --check js/app.js && node --check js/editor.js && node --check js/admin.js",
     "start": "node server.js",
     "bot": "node bot.js"
   },
@@ -13,7 +13,6 @@
     "@google/genai": "^2.32.0",
     "cheerio": "^1.0.0",
     "dotenv": "^16.4.5",
-    "telegraf": "^4.16.3",
-    "ws": "^8.23.0"
+    "telegraf": "^4.16.3"
   }
 }

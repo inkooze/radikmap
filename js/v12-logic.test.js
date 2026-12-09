@@ -125,7 +125,7 @@ test('parseScheduleCellHtml handles missing lecturer, missing classroom, multipl
     classroomToRoomMap
   });
   assert.equal(noRoomParsed.length, 1);
-  assert.equal(noRoomParsed[0].subject, 'Учебная практика/Учебная практика');
+  assert.equal(noRoomParsed[0].subject, 'Учебная практика');
   assert.equal(noRoomParsed[0].lecturer, 'доц. Гостин А.М.');
   assert.equal(noRoomParsed[0].roomId, null);
   assert.equal(noRoomParsed[0].roomShort, '');

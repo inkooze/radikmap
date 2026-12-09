@@ -664,12 +664,12 @@ function createAiOrchestrator(deps) {
       };
     }
 
-    // 3. Wing Entrance fallback
-    const entrances = ['C_entrance_c', 'C_entrance_l', 'C_entrance_r'].filter(id => roomsMeta[id]);
-    const defaultEntrId = entrances[0] || Object.keys(roomsMeta).find(k => roomsMeta[k].type === 'entrance') || 'C_entrance_c';
+    // 3. Wing Entrance / Foyer fallback
+    const entrances = ['C_entrance_c', 'C_entrance_l', 'C_entrance_r', 'C_hall_f1_main', 'C_hall_f1_l', 'C_hall_f1_r'].filter(id => roomsMeta[id]);
+    const defaultEntrId = entrances[0] || Object.keys(roomsMeta).find(k => roomsMeta[k].type === 'entrance') || 'C_hall_f1_main';
     const entMeta = roomsMeta[defaultEntrId];
     const rawShort = entMeta && entMeta.shortName ? String(entMeta.shortName).trim() : '';
-    const cleanShort = (rawShort && !/[\u{1F300}-\u{1FAFF}🚪]/u.test(rawShort)) ? rawShort : 'Центр. вход';
+    const cleanShort = (rawShort && !/[\u{1F300}-\u{1FAFF}🚪]/u.test(rawShort)) ? rawShort : 'Главный вход';
     return {
       kind: 'entrance',
       roomId: defaultEntrId,

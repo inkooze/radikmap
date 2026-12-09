@@ -5,7 +5,6 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 const { URL } = require('url');
 const cheerio = require('cheerio');
-const { WebSocketServer } = require('ws');
 require('dotenv').config({ path: path.join(__dirname, '.env'), override: true });
 const {
   formatWeekTriggerLabel,
@@ -30,7 +29,6 @@ const GRAPH_BACKUP_FILE = path.join(ROOT, 'data', 'graph.backup.json');
 const USERS_FILE = path.join(ROOT, 'data', 'users.json');
 const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 const ENTITY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
-const CAMPUS_CHAT_ENABLED = false;
 
 const userStore = defaultUserStore;
 
@@ -96,7 +94,48 @@ const MIME = {
 const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.json', '.svg', '.webmanifest']);
 
 let roomsMeta = {};
+let visibleRoomsMetaCache = null;
+let roomsVisibilityVersion = 1;
 let classroomToRoomMap = {};
+
+function invalidateVisibleRoomsCache() {
+  visibleRoomsMetaCache = null;
+  roomsVisibilityVersion += 1;
+  freeNowSnapshotCache.clear();
+}
+
+function getVisibleRoomsMeta() {
+  if (!visibleRoomsMetaCache) {
+    const out = {};
+    for (const [id, meta] of Object.entries(roomsMeta || {})) {
+      if (meta && !meta.hidden) {
+        out[id] = meta;
+      }
+    }
+    visibleRoomsMetaCache = out;
+  }
+  return visibleRoomsMetaCache;
+}
+
+function applyRoomVisibilityOverridesFromStore() {
+  const overrides = userStore.getRoomVisibilityOverrides();
+  if (!overrides || typeof overrides !== 'object') return false;
+  let changed = false;
+  for (const [roomId, hiddenFlag] of Object.entries(overrides)) {
+    const meta = roomsMeta[roomId];
+    if (!meta) continue;
+    const isHiddenNow = Boolean(meta.hidden);
+    if (Boolean(hiddenFlag) !== isHiddenNow) {
+      if (hiddenFlag) meta.hidden = true;
+      else delete meta.hidden;
+      changed = true;
+    }
+  }
+  if (changed) {
+    invalidateVisibleRoomsCache();
+  }
+  return changed;
+}
 let raspDirectoryMeta = {
   departments: [],
   lecturersInRasp: [],
@@ -203,8 +242,10 @@ function loadCampusGraphFromDisk() {
 try {
   const roomsPath = path.join(ROOT, 'data', 'rooms.json');
   roomsMeta = JSON.parse(fs.readFileSync(roomsPath, 'utf8'));
+  applyRoomVisibilityOverridesFromStore();
+  invalidateVisibleRoomsCache();
   rebuildClassroomMap();
-  console.log(`[init] Помещения: ${Object.keys(roomsMeta).length}, аудиторий в карте: ${Object.keys(classroomToRoomMap).length}`);
+  console.log(`[init] Помещения: ${Object.keys(roomsMeta).length} (видимых: ${Object.keys(getVisibleRoomsMeta()).length}), аудиторий в карте: ${Object.keys(classroomToRoomMap).length}`);
 } catch (e) {
   console.error('[init] Ошибка чтения rooms.json:', e.message);
 }
@@ -1913,7 +1954,7 @@ function getAcademicWeekParity(now = new Date()) {
 
 const aiOrchestrator = createAiOrchestrator({
   rootDir: ROOT,
-  getRoomsMeta: () => roomsMeta,
+  getRoomsMeta: () => getVisibleRoomsMeta(),
   getCampusGraph: () => campusGraph,
   getScheduleCache: () => scheduleCache,
   getCacheStatus: () => cacheStatus,
@@ -2179,13 +2220,15 @@ const server = http.createServer(async (req, res) => {
           const baseWebApp = String((botCfg && botCfg.webappUrl) || 'https://radikmap.ai.studio/').replace(/\/?$/, '/');
           const sampleVars = {
             webappUrl: baseWebApp,
+            profileUrl: `${baseWebApp}?view=profile`,
             scheduleUrl: `${baseWebApp}?view=schedule`,
+            freeUrl: `${baseWebApp}?view=free`,
             roomUrl: `${baseWebApp}?room=322`,
             name: (u && u.firstName) || (tgId === 1252333122 ? 'Роман' : 'Студент'),
             username: (u && u.username) || (tgId === 1252333122 ? 'r0mchik22' : ''),
             role: u && u.role === 'lecturer' ? 'Преподаватель' : 'Студент',
             target: (u && u.targetName) || '546М',
-            notifStatus: u && u.notificationsEnabled === false ? 'Выключены 🔕' : 'Включены ✅'
+            notifStatus: u && u.notificationsEnabled === false ? 'выключены 🔕' : 'включены ✅'
           };
           for (const v of (tplMeta.variables || [])) {
             if (v && v.key && v.sample !== undefined) {
@@ -2196,8 +2239,12 @@ const server = http.createServer(async (req, res) => {
             if (u.firstName) sampleVars.name = u.firstName;
             if (u.username) sampleVars.username = u.username;
             sampleVars.role = u.role === 'lecturer' ? 'Преподаватель' : 'Студент';
-            if (u.targetName) sampleVars.target = u.targetName;
-            sampleVars.notifStatus = u.notificationsEnabled !== false ? 'Включены ✅' : 'Выключены 🔕';
+            if (u.targetName) {
+              sampleVars.target = u.targetName;
+              const eType = u.role === 'lecturer' ? 'lecturer' : 'group';
+              sampleVars.scheduleUrl = `${baseWebApp}?view=schedule&type=${encodeURIComponent(eType)}&name=${encodeURIComponent(u.targetName)}`;
+            }
+            sampleVars.notifStatus = u.notificationsEnabled !== false ? 'включены ✅' : 'выключены 🔕';
           }
           const customOverrides = (body.customVars && typeof body.customVars === 'object')
             ? body.customVars
@@ -2211,6 +2258,8 @@ const server = http.createServer(async (req, res) => {
           const rawToTest = typeof body.text === 'string' && body.text.trim() ? body.text : tplMeta.text;
           const buttonsToTest = Array.isArray(body.buttons) ? body.buttons : tplMeta.buttons;
           const sendOptions = {
+            templateId,
+            customVars: customOverrides,
             buttonMode: body.buttonMode || tplMeta.buttonMode || 'inline',
             buttonsPerRow: Number(body.buttonsPerRow || tplMeta.buttonsPerRow) === 2 ? 2 : 1
           };
@@ -2441,7 +2490,7 @@ const server = http.createServer(async (req, res) => {
             username: (u && u.username) || '',
             role: u && u.role === 'lecturer' ? 'Преподаватель' : 'Студент',
             target: (u && u.targetName) || 'не выбрано',
-            notifStatus: u && u.notificationsEnabled !== false ? 'Включены ✅' : 'Выключены 🔕'
+            notifStatus: u && u.notificationsEnabled !== false ? 'включены ✅' : 'выключены 🔕'
           };
           const result = await sendAdminTelegramMessage(tgId, text, userVars);
           sendJsonCompressed(req, res, result.ok ? 200 : 400, result);
@@ -2475,7 +2524,7 @@ const server = http.createServer(async (req, res) => {
               username: rec.username || '',
               role: rec.role === 'lecturer' ? 'Преподаватель' : 'Студент',
               target: rec.targetName || 'не выбрано',
-              notifStatus: rec.notificationsEnabled !== false ? 'Включены ✅' : 'Выключены 🔕'
+              notifStatus: rec.notificationsEnabled !== false ? 'включены ✅' : 'выключены 🔕'
             };
             const r = await sendAdminTelegramMessage(rec.telegramId, text, userVars);
             if (r.ok) sentCount++;
@@ -2565,6 +2614,10 @@ const server = http.createServer(async (req, res) => {
           } else {
             delete updatedRoom.classroom;
           }
+          if (roomData.hidden !== undefined) {
+            if (roomData.hidden) updatedRoom.hidden = true;
+            else delete updatedRoom.hidden;
+          }
 
           if (isRename && roomsMeta[previousRoomId]) {
             const nextRoomsMeta = {};
@@ -2628,6 +2681,20 @@ const server = http.createServer(async (req, res) => {
           } else {
             roomsMeta[roomId] = updatedRoom;
           }
+          if (roomData.hidden !== undefined) {
+            userStore.setRoomVisibility(roomId, Boolean(roomData.hidden));
+            userStore.pushToCloud([]).catch(() => {});
+          }
+        } else if (mode === 'toggle-hidden') {
+          const roomId = String(body.roomId || '').trim();
+          if (!roomId || !roomsMeta[roomId]) {
+            throw new Error('Помещение не найдено');
+          }
+          const nextHidden = body.hidden !== undefined ? Boolean(body.hidden) : !Boolean(roomsMeta[roomId].hidden);
+          if (nextHidden) roomsMeta[roomId].hidden = true;
+          else delete roomsMeta[roomId].hidden;
+          userStore.setRoomVisibility(roomId, nextHidden);
+          userStore.pushToCloud([]).catch(() => {});
         } else if (mode === 'delete') {
           const roomId = String(body.roomId || '').trim();
           if (!roomId || !roomsMeta[roomId]) {
@@ -2644,6 +2711,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         fs.writeFileSync(roomsPath, JSON.stringify(roomsMeta, null, 2), 'utf8');
+        invalidateVisibleRoomsCache();
         rebuildClassroomMap();
         rebuildScheduleIndex();
         loadCampusGraphFromDisk();
@@ -2651,7 +2719,8 @@ const server = http.createServer(async (req, res) => {
 
         sendJsonCompressed(req, res, 200, {
           ok: true,
-          roomsCount: Object.keys(roomsMeta).length
+          roomsCount: Object.keys(roomsMeta).length,
+          visibleCount: Object.keys(getVisibleRoomsMeta()).length
         });
       } catch (e) {
         sendJsonCompressed(req, res, 400, { ok: false, error: e.message });
@@ -2887,7 +2956,7 @@ const server = http.createServer(async (req, res) => {
     const classroomsRaw = [];
 
     for (const [roomId, meta] of Object.entries(roomsMeta)) {
-      if (!meta || !meta.classroom) continue;
+      if (!meta || meta.hidden || !meta.classroom) continue;
       const cid = String(meta.classroom);
       seenClassroomIds.add(cid);
       const shortName = getRoomScheduleShortName(meta);
@@ -3751,67 +3820,6 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // --- API: Глобальный чат кампуса и радар настроения/движа на карте ---
-  if (url.pathname === '/api/chat/messages' && !CAMPUS_CHAT_ENABLED) {
-    sendJsonCompressed(req, res, 404, { ok: false, error: 'Глобальный чат временно отключён' });
-    return;
-  }
-
-  if (url.pathname === '/api/chat/messages' && req.method === 'GET') {
-    await userStore.init().catch(() => {});
-    const messages = userStore.getChatMessages();
-    sendJsonCompressed(req, res, 200, { ok: true, messages, serverNow: Date.now() });
-    return;
-  }
-
-  if (url.pathname === '/api/chat/messages' && req.method === 'POST') {
-    try {
-      await userStore.init().catch(() => {});
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const userId = String(body.userId || '').trim();
-      const isAnonymous = body.isAnonymous !== false;
-      const text = String(body.text || '').trim();
-      if (!text) {
-        sendJsonCompressed(req, res, 400, { ok: false, error: 'Введите текст сообщения' });
-        return;
-      }
-      const message = userStore.addChatMessage({
-        userId,
-        isAnonymous,
-        authorName: body.authorName || '',
-        text,
-        pin: body.pin || null
-      });
-      userStore.pushToCloud([]).catch(() => {});
-      broadcastChatEvent({ type: 'chat:message', message, serverNow: Date.now() });
-      sendJsonCompressed(req, res, 200, { ok: true, message, serverNow: Date.now() });
-    } catch (e) {
-      sendJsonCompressed(req, res, 400, { ok: false, error: e.message });
-    }
-    return;
-  }
-
-  if (url.pathname === '/api/chat/messages' && req.method === 'DELETE') {
-    try {
-      await userStore.init().catch(() => {});
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const id = String(body.id || url.searchParams.get('id') || '').trim();
-      const userId = String(body.userId || '').trim();
-      const isAdmin = isEditorAuthorized(req);
-      const removed = userStore.deleteChatMessage(id, { userId, isAdmin });
-      if (!removed) {
-        sendJsonCompressed(req, res, 403, { ok: false, error: 'Сообщение не найдено или нет прав на удаление' });
-        return;
-      }
-      userStore.pushToCloud([]).catch(() => {});
-      broadcastChatEvent({ type: 'chat:delete', id, serverNow: Date.now() });
-      sendJsonCompressed(req, res, 200, { ok: true, id });
-    } catch (e) {
-      sendJsonCompressed(req, res, 400, { ok: false, error: e.message });
-    }
-    return;
-  }
-
   // --- API: Экспорт PNG (мгновенное сохранение без блокировки и без лишней подписи в Telegram) ---
   if (url.pathname === '/api/export-png' && req.method === 'POST') {
     try {
@@ -3888,10 +3896,41 @@ const server = http.createServer(async (req, res) => {
 
   let urlPath = decodeURIComponent(url.pathname);
   if (urlPath === '/') urlPath = '/index.html';
-  if (urlPath === '/css/admin-v2.css') urlPath = '/css/admin.css';
-  if (urlPath === '/js/admin-v2.js') urlPath = '/js/admin.js';
-  if (urlPath === '/css/style-v2.css') urlPath = '/css/style.css';
-  if (urlPath === '/css/editor-v2.css') urlPath = '/css/editor.css';
+
+  // Отдаём публичному клиенту только видимые помещения (без hidden: true)
+  if (urlPath === '/data/rooms.json' && req.method === 'GET') {
+    const etag = `"rooms-vis-v${roomsVisibilityVersion}"`;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache, no-store, must-revalidate' });
+      res.end();
+      return;
+    }
+    const payload = Buffer.from(JSON.stringify(getVisibleRoomsMeta()), 'utf8');
+    const headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      'Access-Control-Allow-Origin': '*',
+      ETag: etag
+    };
+    const acceptEncoding = req.headers['accept-encoding'] || '';
+    if (payload.length > 1024 && acceptEncoding.includes('gzip')) {
+      zlib.gzip(payload, (gzErr, compressed) => {
+        if (gzErr) {
+          res.writeHead(200, headers);
+          res.end(payload);
+          return;
+        }
+        headers['Content-Encoding'] = 'gzip';
+        res.writeHead(200, headers);
+        res.end(compressed);
+      });
+    } else {
+      res.writeHead(200, headers);
+      res.end(payload);
+    }
+    return;
+  }
+
   const filePath = path.join(ROOT, urlPath);
   if (!filePath.startsWith(ROOT)) { res.writeHead(403); res.end('Forbidden'); return; }
 
@@ -3948,74 +3987,6 @@ const server = http.createServer(async (req, res) => {
     });
   });
 });
-
-let chatWss = null;
-
-function broadcastChatEvent(payload) {
-  if (!CAMPUS_CHAT_ENABLED || !chatWss) return;
-  const serialized = JSON.stringify(payload);
-  chatWss.clients.forEach((client) => {
-    if (client.readyState === 1) {
-      try {
-        client.send(serialized);
-      } catch (e) {}
-    }
-  });
-}
-
-if (CAMPUS_CHAT_ENABLED) {
-  chatWss = new WebSocketServer({ server, path: '/ws/chat' });
-  chatWss.on('connection', async (ws) => {
-    ws.isAlive = true;
-    ws.on('pong', () => { ws.isAlive = true; });
-
-    try {
-      await userStore.init().catch(() => {});
-      const messages = userStore.getChatMessages();
-      ws.send(JSON.stringify({ type: 'chat:init', messages, serverNow: Date.now() }));
-    } catch (e) {}
-
-    ws.on('message', async (raw) => {
-      try {
-        const msg = JSON.parse(String(raw || '{}'));
-        if (!msg || typeof msg !== 'object') return;
-        if (msg.type === 'chat:ping') {
-          ws.send(JSON.stringify({ type: 'chat:pong', serverNow: Date.now() }));
-          return;
-        }
-        if (msg.type === 'chat:send') {
-          await userStore.init().catch(() => {});
-          const created = userStore.addChatMessage({
-            userId: msg.userId || '',
-            isAnonymous: msg.isAnonymous !== false,
-            authorName: msg.authorName || '',
-            text: msg.text || '',
-            pin: msg.pin || null
-          });
-          userStore.pushToCloud([]).catch(() => {});
-          broadcastChatEvent({ type: 'chat:message', message: created, serverNow: Date.now() });
-        }
-      } catch (e) {
-        try {
-          ws.send(JSON.stringify({ type: 'chat:error', error: e.message || 'Ошибка отправки' }));
-        } catch (err) {}
-      }
-    });
-  });
-
-  const chatHeartbeat = setInterval(() => {
-    if (!chatWss) return;
-    chatWss.clients.forEach((ws) => {
-      if (ws.isAlive === false) {
-        try { ws.terminate(); } catch (e) {}
-        return;
-      }
-      ws.isAlive = false;
-      try { ws.ping(); } catch (e) {}
-    });
-  }, 30000);
-  if (chatHeartbeat && typeof chatHeartbeat.unref === 'function') chatHeartbeat.unref();
-}
 
 function resolveEntityByTypeAndName(type, name) {
   if (!type || !name) return null;
@@ -4076,6 +4047,7 @@ function computeFreeNowPayload(buildingFilter = null) {
   const free = [];
   const busy = [];
   for (const [id, meta] of Object.entries(roomsMeta)) {
+    if (!meta || meta.hidden) continue;
     if (buildingFilter && meta.building !== buildingFilter) continue;
     if (!meta.classroom) continue;
     const st = computeFreeStatus(id);
@@ -4226,7 +4198,11 @@ server.listen(PORT, '0.0.0.0', () => {
     loadEntityCacheFromDisk();
     loadCacheFromDisk();
 
-    userStore.init().catch(e => {
+    userStore.init().then(() => {
+      if (applyRoomVisibilityOverridesFromStore()) {
+        aiOrchestrator.invalidateGraphCaches();
+      }
+    }).catch(e => {
       console.warn('[users/db] Ошибка инициализации облачной базы:', e.message);
     });
 

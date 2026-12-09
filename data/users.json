@@ -1,5 +1,6 @@
 {
   "templateSchemaVersion": 5,
+  "botTemplatesUpdatedAt": 1795012814615,
   "users": {
     "web_rspu2t1k0mvzddsxq": {
       "id": "web_rspu2t1k0mvzddsxq",
@@ -23,21 +24,21 @@
       "id": "tg_1252333122",
       "telegramId": 1252333122,
       "firstName": "Роман",
-      "username": "",
+      "username": "inkooze",
       "role": "student",
       "targetName": "546",
       "notificationsEnabled": true,
       "theme": "light",
       "createdAt": 1793634767503,
-      "updatedAt": 1795002336336,
-      "lastNotifiedSlot": "2026-11-17|815",
+      "updatedAt": 1796841414676,
+      "lastNotifiedSlot": "nextday|2026-12-10",
       "favorites": [
         "group:546"
       ],
       "recentViews": {
         "group:546": {
-          "count": 121,
-          "lastViewedAt": 1795001627314
+          "count": 124,
+          "lastViewedAt": 1795036988422
         },
         "group:546М": {
           "count": 21,
@@ -126,13 +127,37 @@
         "2026-11-16|700",
         "nextday|2026-11-17",
         "2026-11-17|700",
-        "2026-11-17|815"
+        "2026-11-17|815",
+        "nextday|2026-11-19",
+        "nextday|2026-11-20",
+        "2026-11-20|815",
+        "nextday|2026-11-23",
+        "nextday|2026-11-24",
+        "nextday|2026-11-25",
+        "2026-11-25|700",
+        "2026-11-25|815",
+        "nextday|2026-11-26",
+        "nextday|2026-11-27",
+        "2026-11-27|815",
+        "nextday|2026-11-30",
+        "2026-11-30|700",
+        "nextday|2026-12-01",
+        "2026-12-01|490",
+        "nextday|2026-12-03",
+        "nextday|2026-12-04",
+        "nextday|2026-12-07",
+        "2026-12-07|815",
+        "nextday|2026-12-08",
+        "2026-12-08|700",
+        "nextday|2026-12-09",
+        "2026-12-09|595",
+        "nextday|2026-12-10"
       ],
       "lessonNotes": {
         "Понедельник|09:55–11:30|Высшая математика": "может быть проверка ргр-2",
         "Понедельник|13:35–15:10|Интеллектуальные методы оптимизации": "сделать домашку, которую он дал по обиде",
         "Вторник|13:35–15:10|Иностранный язык": "прроверка заметки",
-        "Вторник|09:55–11:30|Теория вероятностей и математическая статистика": "ещё заме"
+        "Вторник|09:55–11:30|Теория вероятностей и математическая статистика": "ещё заметка"
       },
       "localMarkers": [
         {
@@ -203,24 +228,80 @@
       "firstName": "Степа",
       "username": "stepan_matveev",
       "role": "student",
-      "targetName": "",
+      "targetName": "5425",
       "notificationsEnabled": true,
       "theme": "system",
       "favorites": [
+        "lecturer:доц. Устюков Д.И.",
+        "lecturer:доц. Тарасов А.С.",
+        "lecturer:асс. Бурцев Н.В.",
+        "classroom:324",
+        "lecturer:доц. Нелюхин С.А.",
+        "classroom:261а",
+        "lecturer:ст. преп. Кутузова И.В.",
         "group:546",
         "group:5425"
       ],
       "recentViews": {
         "group:5425": {
-          "count": 10,
-          "lastViewedAt": 1794751128088
+          "count": 46,
+          "lastViewedAt": 1796841416718
+        },
+        "group:546": {
+          "count": 2,
+          "lastViewedAt": 1796115461680
+        },
+        "classroom:261а": {
+          "count": 2,
+          "lastViewedAt": 1796108484583
+        },
+        "group:015": {
+          "count": 1,
+          "lastViewedAt": 1795423785961
+        },
+        "group:014": {
+          "count": 1,
+          "lastViewedAt": 1795423807640
+        },
+        "lecturer:ст. преп. Соколова О.В.": {
+          "count": 1,
+          "lastViewedAt": 1796115470743
+        },
+        "lecturer:доц. Устюков Д.И.": {
+          "count": 1,
+          "lastViewedAt": 1796742053246
         }
       },
       "lessonNotes": {},
       "createdAt": 1794127259993,
-      "updatedAt": 1794751127967,
-      "lastNotifiedSlot": null,
-      "notifiedSlots": [],
+      "updatedAt": 1796841416911,
+      "lastNotifiedSlot": "nextday|2026-12-10",
+      "notifiedSlots": [
+        "nextday|2026-11-19",
+        "2026-11-19|920",
+        "nextday|2026-11-20",
+        "nextday|2026-11-23",
+        "nextday|2026-11-24",
+        "nextday|2026-11-25",
+        "2026-11-25|700",
+        "nextday|2026-11-26",
+        "nextday|2026-11-27",
+        "2026-11-27|815",
+        "nextday|2026-11-30",
+        "2026-11-30|700",
+        "2026-11-30|815",
+        "nextday|2026-12-01",
+        "2026-12-01|490",
+        "nextday|2026-12-03",
+        "nextday|2026-12-04",
+        "nextday|2026-12-07",
+        "2026-12-07|815",
+        "nextday|2026-12-08",
+        "2026-12-08|700",
+        "nextday|2026-12-09",
+        "2026-12-09|595",
+        "nextday|2026-12-10"
+      ],
       "localMarkers": []
     },
     "tg_641598805": {
@@ -255,8 +336,8 @@
       ],
       "recentViews": {
         "group:546": {
-          "count": 3,
-          "lastViewedAt": 1793793644738
+          "count": 4,
+          "lastViewedAt": 1795008403702
         },
         "lecturer:доц. Сюсюкалов А.И.": {
           "count": 4,
@@ -273,7 +354,7 @@
       },
       "lessonNotes": {},
       "createdAt": 1794148971833,
-      "updatedAt": 1794336088585,
+      "updatedAt": 1795008401605,
       "lastNotifiedSlot": null,
       "notifiedSlots": [],
       "localMarkers": []
@@ -294,13 +375,17 @@
           "lastViewedAt": 1793949578013
         },
         "group:546": {
+          "count": 2,
+          "lastViewedAt": 1796277628358
+        },
+        "lecturer:доц. Горин В.С.": {
           "count": 1,
-          "lastViewedAt": 1794518918009
+          "lastViewedAt": 1796277633100
         }
       },
       "lessonNotes": {},
       "createdAt": 1794169206453,
-      "updatedAt": 1794518918118,
+      "updatedAt": 1796277633164,
       "lastNotifiedSlot": null,
       "notifiedSlots": [],
       "localMarkers": []
@@ -323,8 +408,8 @@
       },
       "lessonNotes": {},
       "createdAt": 1794213167042,
-      "updatedAt": 1794910832562,
-      "lastNotifiedSlot": "2026-11-17|815",
+      "updatedAt": 1796841414975,
+      "lastNotifiedSlot": "nextday|2026-12-10",
       "notifiedSlots": [
         "2026-11-09|11:40–13:15|Интеллектуальные методы оптимизации|C_auditori_301",
         "2026-11-11|09:55–11:30|ЭВМ и периферийные устройства|C_auditori_346",
@@ -334,7 +419,30 @@
         "2026-11-16|700",
         "nextday|2026-11-17",
         "2026-11-17|700",
-        "2026-11-17|815"
+        "2026-11-17|815",
+        "nextday|2026-11-19",
+        "nextday|2026-11-20",
+        "nextday|2026-11-23",
+        "nextday|2026-11-24",
+        "nextday|2026-11-25",
+        "2026-11-25|700",
+        "2026-11-25|815",
+        "nextday|2026-11-26",
+        "nextday|2026-11-27",
+        "2026-11-27|815",
+        "nextday|2026-11-30",
+        "2026-11-30|700",
+        "nextday|2026-12-01",
+        "2026-12-01|490",
+        "nextday|2026-12-03",
+        "nextday|2026-12-04",
+        "nextday|2026-12-07",
+        "2026-12-07|815",
+        "nextday|2026-12-08",
+        "2026-12-08|700",
+        "nextday|2026-12-09",
+        "2026-12-09|595",
+        "nextday|2026-12-10"
       ],
       "localMarkers": []
     },
@@ -590,11 +698,16 @@
       "notificationsEnabled": true,
       "theme": "system",
       "favorites": [],
-      "recentViews": {},
+      "recentViews": {
+        "group:546": {
+          "count": 1,
+          "lastViewedAt": 1796656076651
+        }
+      },
       "lessonNotes": {},
       "localMarkers": [],
       "createdAt": 1794843170472,
-      "updatedAt": 1794847616429,
+      "updatedAt": 1796656077096,
       "lastNotifiedSlot": null,
       "notifiedSlots": []
     },
@@ -615,6 +728,244 @@
       "updatedAt": 1794950002422,
       "lastNotifiedSlot": null,
       "notifiedSlots": []
+    },
+    "web_jvkgerimomwm7pska": {
+      "id": "web_jvkgerimomwm7pska",
+      "telegramId": null,
+      "firstName": "",
+      "username": "",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {
+        "group:546": {
+          "count": 1,
+          "lastViewedAt": 1795011867543
+        }
+      },
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1795011867552,
+      "updatedAt": 1795011867553,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "web_gftfr0oabmw2320m3": {
+      "id": "web_gftfr0oabmw2320m3",
+      "telegramId": null,
+      "firstName": "",
+      "username": "",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {
+        "group:6ПОДГОТОВИТЕЛЬНЫЕ КУРСЫ": {
+          "count": 1,
+          "lastViewedAt": 1793794710171
+        },
+        "group:0020": {
+          "count": 1,
+          "lastViewedAt": 1793794982436
+        },
+        "group:0046": {
+          "count": 1,
+          "lastViewedAt": 1793794991671
+        },
+        "group:120": {
+          "count": 5,
+          "lastViewedAt": 1793795029253
+        },
+        "group:215": {
+          "count": 2,
+          "lastViewedAt": 1793795040372
+        },
+        "group:113": {
+          "count": 1,
+          "lastViewedAt": 1793795037036
+        },
+        "group:135": {
+          "count": 3,
+          "lastViewedAt": 1793795063662
+        },
+        "group:219": {
+          "count": 3,
+          "lastViewedAt": 1793795078099
+        },
+        "group:318М": {
+          "count": 1,
+          "lastViewedAt": 1793795084970
+        },
+        "group:546": {
+          "count": 4,
+          "lastViewedAt": 1795036513693
+        },
+        "group:640": {
+          "count": 1,
+          "lastViewedAt": 1795036540227
+        }
+      },
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1795036518766,
+      "updatedAt": 1795036545300,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "tg_5531326351": {
+      "id": "tg_5531326351",
+      "telegramId": 5531326351,
+      "firstName": "Edge_2",
+      "username": "Edge_II",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {},
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1795275222478,
+      "updatedAt": 1795275222479,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "tg_1842178668": {
+      "id": "tg_1842178668",
+      "telegramId": 1842178668,
+      "firstName": "Макс",
+      "username": "I_Kerosin_I",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {},
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1795302575786,
+      "updatedAt": 1795302575787,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "web_y50ifolxrmwjfb78u": {
+      "id": "web_y50ifolxrmwjfb78u",
+      "telegramId": null,
+      "firstName": "",
+      "username": "",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {
+        "group:546": {
+          "count": 4,
+          "lastViewedAt": 1795942591212
+        }
+      },
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1795361078869,
+      "updatedAt": 1795942592037,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "tg_586650630": {
+      "id": "tg_586650630",
+      "telegramId": 586650630,
+      "firstName": "KillKeni",
+      "username": "killkeni",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {
+        "group:546": {
+          "count": 1,
+          "lastViewedAt": 1795575543672
+        },
+        "group:5425": {
+          "count": 1,
+          "lastViewedAt": 1795575554668
+        }
+      },
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1795575525626,
+      "updatedAt": 1795575555312,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "web_ted9yzcu9mx1wchcn": {
+      "id": "web_ted9yzcu9mx1wchcn",
+      "telegramId": null,
+      "firstName": "",
+      "username": "",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {
+        "group:546": {
+          "count": 1,
+          "lastViewedAt": 1796064188854
+        }
+      },
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1796064188975,
+      "updatedAt": 1796064188976,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "web_vqy8ttvn7mxcz3cnm": {
+      "id": "web_vqy8ttvn7mxcz3cnm",
+      "telegramId": null,
+      "firstName": "",
+      "username": "",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [
+        "group:5425"
+      ],
+      "recentViews": {
+        "group:5425": {
+          "count": 1,
+          "lastViewedAt": 1796629974043
+        }
+      },
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1796629971866,
+      "updatedAt": 1796629973465,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
+    },
+    "tg_5252906826": {
+      "id": "tg_5252906826",
+      "telegramId": 5252906826,
+      "firstName": "Софка",
+      "username": "gaichks",
+      "role": "student",
+      "targetName": "",
+      "notificationsEnabled": true,
+      "theme": "system",
+      "favorites": [],
+      "recentViews": {},
+      "lessonNotes": {},
+      "localMarkers": [],
+      "createdAt": 1796656056905,
+      "updatedAt": 1796656056906,
+      "lastNotifiedSlot": null,
+      "notifiedSlots": []
     }
   },
   "authSessions": {},
@@ -629,16 +980,114 @@
     "defaultButtonMode": "inline",
     "defaultButtonsPerRow": 1
   },
-  "botTemplates": {},
+  "botTemplates": {
+    "start_welcome": "### Добро пожаловать, {{name}}!\n• 🗺️ *Интерактивная карта* корпусов, этажей и маршрутов в 2.5D\n• 🗓️ *Актуальное расписание* групп, преподавателей и общих окон\n• ⚡️ *Свободные аудитории* в реальном времени по этажам\n• 🔔 *Напоминания* за 15 мин до каждой пары и вечерняя сводка\n• 📝 *Личные заметки* к парам и полезные метки Wi-Fi / розеток\n>>> *Оффлайн-доступ:* открой карту с интернетом хотя бы один раз — планы этажей и загруженные расписания будут работать даже без сети!",
+    "lesson_reminder": "### Через {{minutesLeft}} мин пара!\n| *{{typeTagEmoji}} {{typeTag}}* {{subject}} |\n| :--- |\n| *{{room}}* (_{{building}}, {{floor}} этаж_) |\n| {{lecturer}} |\n[--*{{time}}* (_перерыв: {{breakTime}}_)--]",
+    "next_day_reminder": "### Завтра {{date}} ({{dayName}}) пары!\n\n{{lessonsList}}",
+    "help_command": "### Команды и возможности\n\n| Команда | Назначение |\n| :--- | :--- |\n| `/start` | Главное меню и быстрые действия |\n| `/schedule` | Расписание группы или преподавателя (`546`, `Скворцов`) |\n| `/free` | Свободные аудитории сейчас (с фильтром по этажам) |\n| `/my` | Профиль и напоминания за 15 минут до пар |\n| `/map` | Открыть интерактивную 2.5D-карту РГРТУ |\n\n>>> А можно просто написать вопрос обычным текстом - например, «какие пары завтра», «где сейчас Скворцов» или «свободные на 3 этаже».",
+    "profile_card": "### Твой профиль, {{name}}\n\n| *{{role}} {{target}}* |\n| :--- | :--- |\n| Напоминания (за сутки и за 15 минут) *{{notifStatus}}* |\n\n>>> Сменить учебную группу или преподавателя можно на сайте в меню профиля.",
+    "map_command": "### Интерактивная карта\n\n>>> Нажми кнопку ниже, чтобы открыть 2.5D-карту корпусов, маршруты между аудиториями и слои кампуса (деканаты, кафедры, буфеты, ректорат). Карта работает в том числе в оффлайн-режиме после первой загрузки - но на сайте!",
+    "schedule_command": "### Расписание\n\n>>> Напиши номер группы или фамилию преподавателя прямо в чат или после команды: `/schedule 546` или `/schedule Скворцов`. Или открой полную интерактивную таблицу семестра по кнопке ниже."
+  },
   "botTemplateConfigs": {
     "start_welcome": {
-      "enabled": true
+      "enabled": true,
+      "buttonMode": "none",
+      "buttonsPerRow": 1
     },
     "start_menu_prompt": {
       "enabled": false
     },
     "start_webauth_success": {
-      "enabled": true
+      "enabled": false,
+      "buttonMode": "inline",
+      "buttonsPerRow": 1
+    },
+    "lesson_reminder": {
+      "enabled": true,
+      "buttons": [
+        {
+          "text": "Открыть ({{room}} на карте)",
+          "type": "webapp",
+          "value": "{{roomUrl}}"
+        },
+        {
+          "text": "Открыть (Расписание {{target}})",
+          "type": "webapp",
+          "value": "{{scheduleUrl}}"
+        }
+      ],
+      "buttonMode": "inline",
+      "buttonsPerRow": 1
+    },
+    "next_day_reminder": {
+      "enabled": true,
+      "buttonMode": "none",
+      "buttonsPerRow": 1
+    },
+    "help_command": {
+      "enabled": true,
+      "buttonMode": "none",
+      "buttonsPerRow": 1
+    },
+    "start_webauth_manage_prompt": {
+      "enabled": false
+    },
+    "profile_card": {
+      "enabled": true,
+      "buttons": [
+        {
+          "text": "Уведомления {{notifStatus}}",
+          "type": "callback",
+          "value": "toggle_notif"
+        },
+        {
+          "text": "Открыть (Профиль)",
+          "type": "webapp",
+          "value": "{{profileUrl}}"
+        }
+      ],
+      "buttonMode": "inline",
+      "buttonsPerRow": 1
+    },
+    "map_command": {
+      "enabled": true,
+      "buttons": [
+        {
+          "text": "Открыть (Карта)",
+          "type": "webapp",
+          "value": "{{webappUrl}}"
+        }
+      ],
+      "buttonMode": "inline",
+      "buttonsPerRow": 1
+    },
+    "schedule_command": {
+      "enabled": true,
+      "buttons": [
+        {
+          "text": "Открыть (Расписание)",
+          "type": "webapp",
+          "value": "{{scheduleUrl}}"
+        }
+      ],
+      "buttonMode": "inline",
+      "buttonsPerRow": 1
+    },
+    "free_loading": {
+      "enabled": true,
+      "buttonMode": "inline",
+      "buttonsPerRow": 1
+    },
+    "free_warming": {
+      "enabled": true,
+      "buttonMode": "inline",
+      "buttonsPerRow": 1
+    },
+    "free_empty": {
+      "enabled": true,
+      "buttonMode": "inline",
+      "buttonsPerRow": 1
     }
   },
   "mapMarkers": [
@@ -1067,46 +1516,18 @@
         "svgY": 12
       },
       {
-        "id": "anc_1794600774444",
-        "label": "Ориентир 1 эт. (1658, 763)",
+        "id": "anc_1794601010535",
+        "label": "Ориентир 1 эт. (2365, 500)",
         "roomId": "",
         "building": "C",
         "floor": 1,
-        "lat": 54.613632,
-        "lon": 39.722923,
-        "lng": 39.722923,
-        "x": 1658,
-        "y": 763,
-        "svgX": 1658,
-        "svgY": 763
-      },
-      {
-        "id": "anc_1794600833810",
-        "label": "Ориентир 1 эт. (1861, 536)",
-        "roomId": "",
-        "building": "C",
-        "floor": 1,
-        "lat": 54.613366,
-        "lon": 39.722939,
-        "lng": 39.722939,
-        "x": 1861,
-        "y": 536,
-        "svgX": 1861,
-        "svgY": 536
-      },
-      {
-        "id": "anc_1794600858709",
-        "label": "Ориентир 1 эт. (1930, 536)",
-        "roomId": "",
-        "building": "C",
-        "floor": 1,
-        "lat": 54.613326,
-        "lon": 39.722861,
-        "lng": 39.722861,
-        "x": 1930,
-        "y": 536,
-        "svgX": 1930,
-        "svgY": 536
+        "lat": 54.612961,
+        "lon": 39.722258,
+        "lng": 39.722258,
+        "x": 2365,
+        "y": 500,
+        "svgX": 2365,
+        "svgY": 500
       },
       {
         "id": "anc_1794600931467",
@@ -1123,18 +1544,46 @@
         "svgY": 721
       },
       {
-        "id": "anc_1794601010535",
-        "label": "Ориентир 1 эт. (2365, 500)",
+        "id": "anc_1794600858709",
+        "label": "Ориентир 1 эт. (1930, 536)",
         "roomId": "",
         "building": "C",
         "floor": 1,
-        "lat": 54.612961,
-        "lon": 39.722258,
-        "lng": 39.722258,
-        "x": 2365,
-        "y": 500,
-        "svgX": 2365,
-        "svgY": 500
+        "lat": 54.613326,
+        "lon": 39.722861,
+        "lng": 39.722861,
+        "x": 1930,
+        "y": 536,
+        "svgX": 1930,
+        "svgY": 536
+      },
+      {
+        "id": "anc_1794600833810",
+        "label": "Ориентир 1 эт. (1861, 536)",
+        "roomId": "",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613366,
+        "lon": 39.722939,
+        "lng": 39.722939,
+        "x": 1861,
+        "y": 536,
+        "svgX": 1861,
+        "svgY": 536
+      },
+      {
+        "id": "anc_1794600774444",
+        "label": "Ориентир 1 эт. (1658, 763)",
+        "roomId": "",
+        "building": "C",
+        "floor": 1,
+        "lat": 54.613632,
+        "lon": 39.722923,
+        "lng": 39.722923,
+        "x": 1658,
+        "y": 763,
+        "svgX": 1658,
+        "svgY": 763
       },
       {
         "id": "anc_1794601053981",
@@ -1287,46 +1736,18 @@
             "svgY": 12
           },
           {
-            "id": "anc_1794600774444",
-            "label": "Ориентир 1 эт. (1658, 763)",
+            "id": "anc_1794601010535",
+            "label": "Ориентир 1 эт. (2365, 500)",
             "roomId": "",
             "building": "C",
             "floor": 1,
-            "lat": 54.613632,
-            "lon": 39.722923,
-            "lng": 39.722923,
-            "x": 1658,
-            "y": 763,
-            "svgX": 1658,
-            "svgY": 763
-          },
-          {
-            "id": "anc_1794600833810",
-            "label": "Ориентир 1 эт. (1861, 536)",
-            "roomId": "",
-            "building": "C",
-            "floor": 1,
-            "lat": 54.613366,
-            "lon": 39.722939,
-            "lng": 39.722939,
-            "x": 1861,
-            "y": 536,
-            "svgX": 1861,
-            "svgY": 536
-          },
-          {
-            "id": "anc_1794600858709",
-            "label": "Ориентир 1 эт. (1930, 536)",
-            "roomId": "",
-            "building": "C",
-            "floor": 1,
-            "lat": 54.613326,
-            "lon": 39.722861,
-            "lng": 39.722861,
-            "x": 1930,
-            "y": 536,
-            "svgX": 1930,
-            "svgY": 536
+            "lat": 54.612961,
+            "lon": 39.722258,
+            "lng": 39.722258,
+            "x": 2365,
+            "y": 500,
+            "svgX": 2365,
+            "svgY": 500
           },
           {
             "id": "anc_1794600931467",
@@ -1343,18 +1764,46 @@
             "svgY": 721
           },
           {
-            "id": "anc_1794601010535",
-            "label": "Ориентир 1 эт. (2365, 500)",
+            "id": "anc_1794600858709",
+            "label": "Ориентир 1 эт. (1930, 536)",
             "roomId": "",
             "building": "C",
             "floor": 1,
-            "lat": 54.612961,
-            "lon": 39.722258,
-            "lng": 39.722258,
-            "x": 2365,
-            "y": 500,
-            "svgX": 2365,
-            "svgY": 500
+            "lat": 54.613326,
+            "lon": 39.722861,
+            "lng": 39.722861,
+            "x": 1930,
+            "y": 536,
+            "svgX": 1930,
+            "svgY": 536
+          },
+          {
+            "id": "anc_1794600833810",
+            "label": "Ориентир 1 эт. (1861, 536)",
+            "roomId": "",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613366,
+            "lon": 39.722939,
+            "lng": 39.722939,
+            "x": 1861,
+            "y": 536,
+            "svgX": 1861,
+            "svgY": 536
+          },
+          {
+            "id": "anc_1794600774444",
+            "label": "Ориентир 1 эт. (1658, 763)",
+            "roomId": "",
+            "building": "C",
+            "floor": 1,
+            "lat": 54.613632,
+            "lon": 39.722923,
+            "lng": 39.722923,
+            "x": 1658,
+            "y": 763,
+            "svgX": 1658,
+            "svgY": 763
           },
           {
             "id": "anc_1794601053981",
@@ -1405,7 +1854,7 @@
         "label": "Центральный коридор 3 этажа"
       }
     ],
-    "updatedAt": 1794601054619
+    "updatedAt": 1796773196642
   },
   "knowledgeBase": {
     "siteGuide": "## Поиск по кампусу и расписанию\nВ верхней строке поиска можно ввести номер аудитории (например, `100`, `050`, `302`), название места или синоним (`столовая`, `туалет`, `деканат ФВТ`, `медпункт`, `клоповник`), номер учебной группы (`546М`) или фамилию преподавателя.\nНажатие на аудиторию на карте или в поиске открывает карточку кабинета: этаж, описание, текущее расписание, статус («Свободна» / «Занята»), отзывы и кнопки «Сюда» / «Отсюда».\n\n## Свободные аудитории сейчас\nКнопка со значком двери/слоя включает режим свободных аудиторий: свободные подсвечиваются зелёным, занятые — красным, а карта показывает время до следующей пары. Переключатель этажей слева (`0`–`4`) позволяет быстро просматривать разные этажи.\n\n## Маршруты 2D и 2.5D стек этажей\nНажмите синюю кнопку маршрута в верхней панели или кнопку «Сюда» в карточке аудитории, выберите начальную и конечную точки — система построит кратчайший путь по графу коридоров, лестниц и переходов (с расчётом метров, минут и калорий).\nВ построенном маршруте доступен переключатель `2D` / `2.5D`: режим `2.5D` раскрывает этажи объёмным стеком и позволяет пошагово пролистать переходы между лестницами. Галочка «Также через улицу» разрешает уличные переходы между крыльями.\n\n## Гибридный GPS и геопозиция\nКнопка геопозиции (прицел) включает отслеживание: сигнал GPS пересчитывается в координаты SVG-плана корпуса и автоматически примагничивается (Map-Matching) к ближайшему коридору.\nЕсли GPS активен, ИИ'шка и конструктор маршрутов автоматически строят путь от вашей текущей точки (`__GPS__`).\n\n## Расписание, шпаргалка группы и заметки к парам\nВкладка «Расписание» и кнопка в профиле открывают полную сетку пар по неделям (Числитель / Знаменатель) для любой группы, преподавателя или аудитории.\nДля учебных групп доступна кнопка «Шпаргалка» — единая сводка по всем предметам, преподавателям и кафедрам группы. Внутри любой пары авторизованные пользователи могут оставлять личные заметки.\n\n## Пользовательские метки (розетки, кофе, Wi-Fi) и отзывы\nАвторизованные через Telegram пользователи могут ставить личные метки (розетки, Wi-Fi, кофе-поинты, перекрытия) прямо на карте и отправлять их на модерацию, чтобы они стали видимы всем студентам, а также оставлять отзывы к помещениям.\n\n## Умная ИИ'шка v1.5\nНажмите кнопку «ИИ'шка» в поисковой панели. Помощник знает текущее московское время, номер и чётность недели, ваш профиль и геопозицию. Спрашивайте: расписание на конкретный день, свободные аудитории на этаже, «где сейчас преподаватель», «успею ли поесть на перемене», «общие окна с группой», «тихая аудитория с розеткой», а также вопросы по работе сайта.\nПри полном закрытии чата ИИ'шки (кнопка `✕`) подсветка свободных или найденных аудиторий на карте автоматически отключается.\n\n## Telegram-бот и уведомления\nПривяжите аккаунт через кнопку «Войти через Telegram» в меню профиля справа сверху. После входа сохраняются группа/ФИО, избранные места, заметки к парам и включаются напоминания за 15 минут до начала пары (с номером аудитории и ссылкой на карту).\n\n## Офлайн-режим и PWA\nКарта и кэшированные расписания работают даже без интернета (приложение автоматически переходит в офлайн при потере сети или ручном переключении в меню профиля). Сайт можно установить на экран телефона как PWA.",
@@ -1413,5 +1862,7 @@
     "updatedAt": 1794853691902,
     "isDefaultGuide": true
   },
-  "chatMessages": []
+  "roomVisibilityOverrides": {
+    "C_buffet_f1_c": true
+  }
 }

@@ -112,7 +112,9 @@ const DEFAULT_BOT_TEMPLATES = {
       { key: 'username', label: 'Telegram @username', sample: 'roman_rsreu' },
       { key: 'role', label: 'Роль (Студент / Преподаватель)', sample: 'Студент' },
       { key: 'target', label: 'Выбранная группа или ФИО', sample: '546' },
-      { key: 'notifStatus', label: 'Статус уведомлений', sample: 'Включены ✅' },
+      { key: 'notifStatus', label: 'Статус уведомлений', sample: 'включены ✅' },
+      { key: 'profileUrl', label: 'Ссылка на профиль', sample: 'https://radikmap.ai.studio/?view=profile' },
+      { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
     ],
     defaultText:
@@ -125,7 +127,7 @@ const DEFAULT_BOT_TEMPLATES = {
       '> 💡 Сменить учебную группу или преподавателя можно на сайте в меню профиля (👤) — бот подхватит изменения мгновенно.',
     defaultButtons: [
       { text: '🔔 Уведомления (Вкл / Выкл)', type: 'callback', value: 'toggle_notif', style: 'primary' },
-      { text: '📅 Настроить профиль на сайте', type: 'webapp', value: '{{webappUrl}}' }
+      { text: '📅 Настроить профиль на сайте', type: 'webapp', value: '{{profileUrl}}' }
     ]
   },
   lesson_reminder: {
@@ -335,6 +337,7 @@ const DEFAULT_BOT_TEMPLATES = {
           '| *130* | ==до конца дня== |'
       },
       { key: 'moreFooter', label: 'Подпись под таблицей', sample: 'Показаны 1–10 из 86 · выбери этаж или листай страницы кнопками ниже' },
+      { key: 'freeUrl', label: 'Ссылка на свободные аудитории на карте', sample: 'https://radikmap.ai.studio/?view=free' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
     ],
     defaultText:
@@ -343,7 +346,7 @@ const DEFAULT_BOT_TEMPLATES = {
       '{{roomsList}}\n\n' +
       '[--{{moreFooter}}--]',
     defaultButtons: [
-      { text: '🗺 Посмотреть на карте', type: 'webapp', value: '{{webappUrl}}', style: 'success' }
+      { text: '🗺 Посмотреть на карте', type: 'webapp', value: '{{freeUrl}}', style: 'success' }
     ]
   },
   free_callback_hint: {
@@ -1414,9 +1417,6 @@ function sanitizeLocalMarkers(list) {
   return out;
 }
 
-const CHAT_MAX_MESSAGES = 120;
-const CHAT_PIN_TTL_MS = 6 * 60 * 60 * 1000;
-
 const DEFAULT_SITE_GUIDE = [
   '## Поиск по кампусу и расписанию',
   'В верхней строке поиска можно ввести номер аудитории (например, `100`, `050`, `302`), название места или синоним (`столовая`, `туалет`, `деканат ФВТ`, `медпункт`, `клоповник`), номер учебной группы (`546М`) или фамилию преподавателя.',
@@ -1481,49 +1481,6 @@ function normalizeKnowledgeBase(raw) {
     customFacts,
     updatedAt,
     isDefaultGuide: !hasGuide || siteGuide.trim() === DEFAULT_SITE_GUIDE.trim()
-  };
-}
-
-function sanitizeChatMessageItem(m) {
-  if (!m || typeof m !== 'object') return null;
-  const text = String(m.text || '').replace(/\r\n/g, '\n').trim().slice(0, 280);
-  if (!text) return null;
-  const createdAt = Number(m.createdAt) || Date.now();
-  const isAnonymous = Boolean(m.isAnonymous);
-  const authorId = isAnonymous ? '' : String(m.authorId || '').trim().slice(0, 80);
-  const rawName = String(m.authorName || '').trim().slice(0, 64);
-  const authorName = isAnonymous ? 'Аноним' : (rawName || 'Студент');
-  const authorTarget = isAnonymous ? '' : String(m.authorTarget || '').trim().slice(0, 80);
-
-  let pin = null;
-  if (m.pin && typeof m.pin === 'object') {
-    const px = Math.round(Number(m.pin.x));
-    const py = Math.round(Number(m.pin.y));
-    const pFloor = Number(m.pin.floor);
-    const expiresAt = Number(m.pin.expiresAt) || (createdAt + CHAT_PIN_TTL_MS);
-    if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pFloor)) {
-      pin = {
-        building: String(m.pin.building || 'C').trim().slice(0, 10) || 'C',
-        floor: pFloor,
-        x: px,
-        y: py,
-        source: m.pin.source === 'gps' ? 'gps' : 'map',
-        label: String(m.pin.label || '').trim().slice(0, 80),
-        expiresAt
-      };
-    }
-  }
-
-  return {
-    id: String(m.id || `chat_${createdAt}_${crypto.randomBytes(4).toString('hex')}`).slice(0, 80),
-    text,
-    isAnonymous,
-    ...(authorId ? { authorId } : {}),
-    ...(authorId ? { ownerHash: m.ownerHash ? String(m.ownerHash).slice(0, 40) : '' } : (m.ownerHash ? { ownerHash: String(m.ownerHash).slice(0, 40) } : {})),
-    authorName,
-    ...(authorTarget ? { authorTarget } : {}),
-    ...(pin ? { pin } : {}),
-    createdAt
   };
 }
 
@@ -1648,6 +1605,7 @@ class UserStore {
     this.filePath = filePath;
     this.data = {
       templateSchemaVersion: BOT_TEMPLATE_SCHEMA_VERSION,
+      botTemplatesUpdatedAt: 0,
       users: {},              // userId -> userRecord
       authSessions: {},       // sessionToken -> { status: 'pending'|'verified', userId, expiresAt }
       botConfig: { ...DEFAULT_BOT_CONFIG },
@@ -1658,7 +1616,7 @@ class UserStore {
       descriptionSuggestions: [],
       gpsConfig: JSON.parse(JSON.stringify(DEFAULT_GPS_CONFIG)),
       knowledgeBase: normalizeKnowledgeBase(null),
-      chatMessages: []
+      roomVisibilityOverrides: {}
     };
     this._saveTimer = null;
     this._cloudPushTimer = null;
@@ -1761,7 +1719,7 @@ class UserStore {
       let cloudRoomReviews = null;
       let cloudDescriptionSuggestions = null;
       let cloudGpsConfig = null;
-      let cloudChatMessages = null;
+      let cloudRoomVisibilityOverrides = null;
       let snapshotExists = false;
       let changedLocally = false;
 
@@ -1772,6 +1730,7 @@ class UserStore {
       });
 
       let cloudTemplateSchemaVersion = 1;
+      let cloudBotTemplatesUpdatedAt = 0;
       if (resp.ok) {
         snapshotExists = true;
         const doc = await resp.json();
@@ -1784,6 +1743,9 @@ class UserStore {
         }
         if (f.templateSchemaVersion) {
           cloudTemplateSchemaVersion = Number(f.templateSchemaVersion.integerValue || f.templateSchemaVersion.stringValue || 1);
+        }
+        if (f.botTemplatesUpdatedAt) {
+          cloudBotTemplatesUpdatedAt = Number(f.botTemplatesUpdatedAt.integerValue || f.botTemplatesUpdatedAt.stringValue || 0);
         }
         if (f.botConfigJson && f.botConfigJson.stringValue) {
           try { cloudBotConfig = JSON.parse(f.botConfigJson.stringValue) || null; } catch (e) {}
@@ -1831,8 +1793,8 @@ class UserStore {
             }
           } catch (e) {}
         }
-        if (f.chatMessagesJson && f.chatMessagesJson.stringValue) {
-          try { cloudChatMessages = JSON.parse(f.chatMessagesJson.stringValue); } catch (e) {}
+        if (f.roomVisibilityOverridesJson && f.roomVisibilityOverridesJson.stringValue) {
+          try { cloudRoomVisibilityOverrides = JSON.parse(f.roomVisibilityOverridesJson.stringValue); } catch (e) {}
         }
       } else if (resp.status !== 404) {
         const errText = await resp.text().catch(() => '');
@@ -1892,18 +1854,38 @@ class UserStore {
         }
       }
 
-      if (cloudBotConfig && typeof cloudBotConfig === 'object') {
-        this.data.botConfig = normalizeBotConfig({ ...this.data.botConfig, ...cloudBotConfig });
+      const localTplUpdatedAt = Number(this.data.botTemplatesUpdatedAt) || 0;
+      const cloudTplIsNewer = cloudBotTemplatesUpdatedAt > localTplUpdatedAt;
+
+      if (cloudBotConfig && typeof cloudBotConfig === 'object' && (cloudTplIsNewer || localTplUpdatedAt === 0)) {
+        const nextBotCfg = normalizeBotConfig({ ...this.data.botConfig, ...cloudBotConfig });
+        if (JSON.stringify(nextBotCfg) !== JSON.stringify(this.data.botConfig)) {
+          this.data.botConfig = nextBotCfg;
+          changedLocally = true;
+        }
       }
 
       if (cloudBotTemplates && typeof cloudBotTemplates === 'object') {
         if (!this.data.botTemplates || typeof this.data.botTemplates !== 'object') {
           this.data.botTemplates = {};
         }
-        for (const [tplId, tplVal] of Object.entries(cloudBotTemplates)) {
-          if (DEFAULT_BOT_TEMPLATES[tplId] && typeof tplVal === 'string' && this.data.botTemplates[tplId] === undefined) {
-            this.data.botTemplates[tplId] = tplVal;
+        if (cloudTplIsNewer) {
+          const nextTpls = {};
+          for (const [tplId, tplVal] of Object.entries(cloudBotTemplates)) {
+            if (DEFAULT_BOT_TEMPLATES[tplId] && typeof tplVal === 'string') {
+              nextTpls[tplId] = tplVal;
+            }
+          }
+          if (JSON.stringify(nextTpls) !== JSON.stringify(this.data.botTemplates)) {
+            this.data.botTemplates = nextTpls;
             changedLocally = true;
+          }
+        } else if (localTplUpdatedAt === 0) {
+          for (const [tplId, tplVal] of Object.entries(cloudBotTemplates)) {
+            if (DEFAULT_BOT_TEMPLATES[tplId] && typeof tplVal === 'string' && this.data.botTemplates[tplId] === undefined) {
+              this.data.botTemplates[tplId] = tplVal;
+              changedLocally = true;
+            }
           }
         }
       }
@@ -1912,12 +1894,30 @@ class UserStore {
         if (!this.data.botTemplateConfigs || typeof this.data.botTemplateConfigs !== 'object') {
           this.data.botTemplateConfigs = {};
         }
-        for (const [tplId, cfgVal] of Object.entries(cloudBotTemplateConfigs)) {
-          if (DEFAULT_BOT_TEMPLATES[tplId] && cfgVal && typeof cfgVal === 'object' && this.data.botTemplateConfigs[tplId] === undefined) {
-            this.data.botTemplateConfigs[tplId] = cfgVal;
+        if (cloudTplIsNewer) {
+          const nextCfgs = {};
+          for (const [tplId, cfgVal] of Object.entries(cloudBotTemplateConfigs)) {
+            if (DEFAULT_BOT_TEMPLATES[tplId] && cfgVal && typeof cfgVal === 'object') {
+              nextCfgs[tplId] = cfgVal;
+            }
+          }
+          if (JSON.stringify(nextCfgs) !== JSON.stringify(this.data.botTemplateConfigs)) {
+            this.data.botTemplateConfigs = nextCfgs;
             changedLocally = true;
           }
+        } else if (localTplUpdatedAt === 0) {
+          for (const [tplId, cfgVal] of Object.entries(cloudBotTemplateConfigs)) {
+            if (DEFAULT_BOT_TEMPLATES[tplId] && cfgVal && typeof cfgVal === 'object' && this.data.botTemplateConfigs[tplId] === undefined) {
+              this.data.botTemplateConfigs[tplId] = cfgVal;
+              changedLocally = true;
+            }
+          }
         }
+      }
+
+      if (cloudTplIsNewer) {
+        this.data.botTemplatesUpdatedAt = cloudBotTemplatesUpdatedAt;
+        changedLocally = true;
       }
 
       if (Array.isArray(cloudMapMarkers) && cloudMapMarkers.length > 0) {
@@ -1936,22 +1936,16 @@ class UserStore {
         this.data.gpsConfig = normalizeGpsConfig(cloudGpsConfig);
         changedLocally = true;
       }
-      if (Array.isArray(cloudChatMessages) && cloudChatMessages.length > 0) {
-        const mergedMap = new Map();
-        (Array.isArray(this.data.chatMessages) ? this.data.chatMessages : []).forEach(msg => {
-          const clean = sanitizeChatMessageItem(msg);
-          if (clean) mergedMap.set(clean.id, clean);
-        });
-        cloudChatMessages.forEach(msg => {
-          const clean = sanitizeChatMessageItem(msg);
-          if (clean && !mergedMap.has(clean.id)) {
-            mergedMap.set(clean.id, clean);
+      if (cloudRoomVisibilityOverrides && typeof cloudRoomVisibilityOverrides === 'object' && !Array.isArray(cloudRoomVisibilityOverrides)) {
+        if (!this.data.roomVisibilityOverrides || typeof this.data.roomVisibilityOverrides !== 'object') {
+          this.data.roomVisibilityOverrides = {};
+        }
+        for (const [rid, hiddenVal] of Object.entries(cloudRoomVisibilityOverrides)) {
+          if (rid && typeof hiddenVal === 'boolean' && this.data.roomVisibilityOverrides[rid] !== hiddenVal) {
+            this.data.roomVisibilityOverrides[rid] = hiddenVal;
             changedLocally = true;
           }
-        });
-        this.data.chatMessages = Array.from(mergedMap.values())
-          .sort((a, b) => a.createdAt - b.createdAt)
-          .slice(-CHAT_MAX_MESSAGES);
+        }
       }
 
       this.cleanupExpired();
@@ -2006,6 +2000,7 @@ class UserStore {
           usersJson: { stringValue: JSON.stringify(this.data.users || {}) },
           authSessionsJson: { stringValue: JSON.stringify(this.data.authSessions || {}) },
           templateSchemaVersion: { integerValue: String(BOT_TEMPLATE_SCHEMA_VERSION) },
+          botTemplatesUpdatedAt: { integerValue: String(Number(this.data.botTemplatesUpdatedAt) || 0) },
           botConfigJson: { stringValue: JSON.stringify(normalizeBotConfig(this.data.botConfig)) },
           botTemplatesJson: { stringValue: JSON.stringify(this.data.botTemplates || {}) },
           botTemplateConfigsJson: { stringValue: JSON.stringify(this.data.botTemplateConfigs || {}) },
@@ -2014,7 +2009,7 @@ class UserStore {
           descriptionSuggestionsJson: { stringValue: JSON.stringify(this.data.descriptionSuggestions || []) },
           gpsConfigJson: { stringValue: JSON.stringify(this.data.gpsConfig || DEFAULT_GPS_CONFIG) },
           knowledgeBaseJson: { stringValue: JSON.stringify(normalizeKnowledgeBase(this.data.knowledgeBase)) },
-          chatMessagesJson: { stringValue: JSON.stringify(this.data.chatMessages || []) },
+          roomVisibilityOverridesJson: { stringValue: JSON.stringify(this.data.roomVisibilityOverrides || {}) },
           updatedAt: { integerValue: String(now) }
         }
       };
@@ -2128,7 +2123,17 @@ class UserStore {
                 const cleanCfg = {
                   enabled: cfg.enabled !== false
                 };
-                if (Array.isArray(cfg.buttons)) cleanCfg.buttons = sanitizeTemplateButtons(cfg.buttons);
+                if (Array.isArray(cfg.buttons)) {
+                  cleanCfg.buttons = sanitizeTemplateButtons(cfg.buttons).map(b => {
+                    if (tplId === 'profile_card' && b.value === '{{webappUrl}}' && /профил/i.test(b.text || '')) {
+                      return { ...b, value: '{{profileUrl}}' };
+                    }
+                    if (tplId === 'free_list' && b.value === '{{webappUrl}}') {
+                      return { ...b, value: '{{freeUrl}}' };
+                    }
+                    return b;
+                  });
+                }
                 if (['inline', 'embedded', 'none'].includes(cfg.buttonMode)) cleanCfg.buttonMode = cfg.buttonMode;
                 if (Number(cfg.buttonsPerRow) === 1 || Number(cfg.buttonsPerRow) === 2) cleanCfg.buttonsPerRow = Number(cfg.buttonsPerRow);
                 if (cfg.customVars && typeof cfg.customVars === 'object' && !Array.isArray(cfg.customVars)) {
@@ -2139,6 +2144,9 @@ class UserStore {
             }
           }
           this.data.templateSchemaVersion = BOT_TEMPLATE_SCHEMA_VERSION;
+          if (Number(parsed.botTemplatesUpdatedAt) > 0) {
+            this.data.botTemplatesUpdatedAt = Number(parsed.botTemplatesUpdatedAt);
+          }
           if (Array.isArray(parsed.mapMarkers)) {
             this.data.mapMarkers = parsed.mapMarkers;
           }
@@ -2158,12 +2166,13 @@ class UserStore {
           } else {
             this.data.knowledgeBase = normalizeKnowledgeBase(null);
           }
-          if (Array.isArray(parsed.chatMessages)) {
-            this.data.chatMessages = parsed.chatMessages
-              .map(sanitizeChatMessageItem)
-              .filter(Boolean)
-              .sort((a, b) => a.createdAt - b.createdAt)
-              .slice(-CHAT_MAX_MESSAGES);
+          if (parsed.roomVisibilityOverrides && typeof parsed.roomVisibilityOverrides === 'object' && !Array.isArray(parsed.roomVisibilityOverrides)) {
+            this.data.roomVisibilityOverrides = {};
+            for (const [rid, hiddenVal] of Object.entries(parsed.roomVisibilityOverrides)) {
+              if (rid && typeof hiddenVal === 'boolean') {
+                this.data.roomVisibilityOverrides[rid] = hiddenVal;
+              }
+            }
           }
           this._lastMtime = stat.mtimeMs;
           this._lastStatCheckAt = Date.now();
@@ -2177,7 +2186,7 @@ class UserStore {
   reloadIfChanged(force = false) {
     try {
       const now = Date.now();
-      if (!force && this._isDefaultStore && (now - this._lastStatCheckAt < 15000)) {
+      if (!force && this._isDefaultStore && (now - this._lastStatCheckAt < 300)) {
         return;
       }
       this._lastStatCheckAt = now;
@@ -2263,20 +2272,6 @@ class UserStore {
     for (const [token, info] of Object.entries(this.data.authSessions)) {
       if (!info || info.expiresAt < now) delete this.data.authSessions[token];
     }
-    if (Array.isArray(this.data.chatMessages)) {
-      this.data.chatMessages = this.data.chatMessages
-        .map(m => {
-          if (!m) return null;
-          if (m.pin && Number(m.pin.expiresAt || 0) <= now) {
-            const copy = { ...m };
-            delete copy.pin;
-            return copy;
-          }
-          return m;
-        })
-        .filter(Boolean)
-        .slice(-CHAT_MAX_MESSAGES);
-    }
   }
 
   // ================ ГЛОБАЛЬНЫЕ НАСТРОЙКИ И ШАБЛОНЫ СООБЩЕНИЙ БОТА ================
@@ -2291,6 +2286,7 @@ class UserStore {
     this.reloadIfChanged();
     const cur = this.getBotConfig();
     this.data.botConfig = normalizeBotConfig({ ...cur, ...patch });
+    this.data.botTemplatesUpdatedAt = Date.now();
     this.save(true);
     return { ...this.data.botConfig };
   }
@@ -2351,12 +2347,22 @@ class UserStore {
     }).trim();
 
     return buttons
-      .map(b => ({
-        text: interpolate(b.text),
-        type: b.type || 'webapp',
-        value: interpolate(b.value),
-        ...(b.style ? { style: b.style } : {})
-      }))
+      .map(b => {
+        let rawVal = b.value;
+        if (rawVal === '{{webappUrl}}') {
+          if ((templateId === 'profile_card' || /профил/i.test(b.text || '')) && variables.profileUrl) {
+            rawVal = '{{profileUrl}}';
+          } else if (templateId === 'free_list' && variables.freeUrl) {
+            rawVal = '{{freeUrl}}';
+          }
+        }
+        return {
+          text: interpolate(b.text),
+          type: b.type || 'webapp',
+          value: interpolate(rawVal),
+          ...(b.style ? { style: b.style } : {})
+        };
+      })
       .filter(b => b.text && b.value);
   }
 
@@ -2506,6 +2512,7 @@ class UserStore {
       }
     }
 
+    this.data.botTemplatesUpdatedAt = Date.now();
     this.save(true);
     return this.getBotTemplatesCatalog().find(t => t.id === templateId);
   }
@@ -2521,6 +2528,7 @@ class UserStore {
     if (this.data.botTemplateConfigs) {
       delete this.data.botTemplateConfigs[templateId];
     }
+    this.data.botTemplatesUpdatedAt = Date.now();
     this.save(true);
     return this.getBotTemplatesCatalog().find(t => t.id === templateId);
   }
@@ -2529,6 +2537,7 @@ class UserStore {
     this.reloadIfChanged();
     this.data.botTemplates = {};
     this.data.botTemplateConfigs = {};
+    this.data.botTemplatesUpdatedAt = Date.now();
     this.save(true);
     return this.getBotTemplatesCatalog();
   }
@@ -3390,116 +3399,23 @@ class UserStore {
     );
   }
 
-  // ================ ГЛОБАЛЬНЫЙ ЧАТ КАМПУСА И РАДАР НАСТРОЕНИЯ ================
+  // ================ ПЕРЕОПРЕДЕЛЕНИЕ ВИДИМОСТИ ПОМЕЩЕНИЙ ================
 
-  getChatMessages() {
+  getRoomVisibilityOverrides() {
     this.reloadIfChanged();
-    this.cleanupExpired();
-    const list = Array.isArray(this.data.chatMessages) ? this.data.chatMessages : [];
-    const now = Date.now();
-    return list.map(m => {
-      const hasActivePin = Boolean(m.pin && Number(m.pin.expiresAt || 0) > now);
-      return {
-        id: m.id,
-        text: m.text,
-        isAnonymous: Boolean(m.isAnonymous),
-        authorId: m.isAnonymous ? '' : (m.authorId || ''),
-        authorName: m.isAnonymous ? 'Аноним' : (m.authorName || 'Студент'),
-        authorTarget: m.isAnonymous ? '' : (m.authorTarget || ''),
-        ...(hasActivePin ? { pin: { ...m.pin } } : {}),
-        createdAt: m.createdAt
-      };
-    });
+    return (this.data.roomVisibilityOverrides && typeof this.data.roomVisibilityOverrides === 'object')
+      ? { ...this.data.roomVisibilityOverrides }
+      : {};
   }
 
-  addChatMessage(payload = {}) {
+  setRoomVisibility(roomId, hidden) {
     this.reloadIfChanged();
-    this.cleanupExpired();
-    if (!Array.isArray(this.data.chatMessages)) this.data.chatMessages = [];
-    const now = Date.now();
-    const rawUserId = String(payload.userId || '').trim();
-    const user = rawUserId ? this.data.users[rawUserId] : null;
-    const isAnonymous = payload.isAnonymous !== false;
-
-    let displayAuthorName = 'Аноним';
-    let displayTarget = '';
-    if (!isAnonymous && user && (user.telegramId || user.username)) {
-      displayAuthorName = user.firstName || (user.username ? `@${user.username}` : 'Студент');
-      displayTarget = user.targetName || '';
-    } else if (!isAnonymous && payload.authorName) {
-      displayAuthorName = String(payload.authorName).trim().slice(0, 64) || 'Гость';
-    } else if (!isAnonymous) {
-      displayAuthorName = 'Гость';
+    const id = String(roomId || '').trim();
+    if (!id) return false;
+    if (!this.data.roomVisibilityOverrides || typeof this.data.roomVisibilityOverrides !== 'object') {
+      this.data.roomVisibilityOverrides = {};
     }
-
-    const ownerHash = rawUserId
-      ? crypto.createHash('sha256').update(`chat_owner_${rawUserId}`).digest('hex').slice(0, 20)
-      : '';
-
-    let pin = null;
-    if (payload.pin && typeof payload.pin === 'object') {
-      const px = Math.round(Number(payload.pin.x));
-      const py = Math.round(Number(payload.pin.y));
-      const pFloor = Number(payload.pin.floor);
-      if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pFloor)) {
-        pin = {
-          building: String(payload.pin.building || 'C').trim().slice(0, 10) || 'C',
-          floor: pFloor,
-          x: px,
-          y: py,
-          source: payload.pin.source === 'gps' ? 'gps' : 'map',
-          label: String(payload.pin.label || '').trim().slice(0, 80),
-          expiresAt: now + CHAT_PIN_TTL_MS
-        };
-      }
-    }
-
-    const clean = sanitizeChatMessageItem({
-      id: `chat_${now}_${crypto.randomBytes(4).toString('hex')}`,
-      text: payload.text,
-      isAnonymous,
-      authorId: isAnonymous ? '' : rawUserId,
-      ownerHash,
-      authorName: displayAuthorName,
-      authorTarget: displayTarget,
-      pin,
-      createdAt: now
-    });
-    if (!clean) throw new Error('Сообщение не может быть пустым');
-
-    this.data.chatMessages.push(clean);
-    if (this.data.chatMessages.length > CHAT_MAX_MESSAGES) {
-      this.data.chatMessages = this.data.chatMessages.slice(-CHAT_MAX_MESSAGES);
-    }
-    this.save(true);
-    return {
-      id: clean.id,
-      text: clean.text,
-      isAnonymous: clean.isAnonymous,
-      authorId: clean.isAnonymous ? '' : (clean.authorId || ''),
-      authorName: clean.authorName,
-      authorTarget: clean.authorTarget || '',
-      ...(clean.pin ? { pin: { ...clean.pin } } : {}),
-      createdAt: clean.createdAt
-    };
-  }
-
-  deleteChatMessage(id, { userId = '', isAdmin = false } = {}) {
-    this.reloadIfChanged();
-    if (!Array.isArray(this.data.chatMessages)) return false;
-    const msgId = String(id || '').trim();
-    if (!msgId) return false;
-    const target = this.data.chatMessages.find(m => m && m.id === msgId);
-    if (!target) return false;
-    const ownerHash = userId
-      ? crypto.createHash('sha256').update(`chat_owner_${userId}`).digest('hex').slice(0, 20)
-      : '';
-    const isOwner = Boolean(
-      (userId && target.authorId && target.authorId === userId) ||
-      (ownerHash && target.ownerHash && target.ownerHash === ownerHash)
-    );
-    if (!isAdmin && !isOwner) return false;
-    this.data.chatMessages = this.data.chatMessages.filter(m => m && m.id !== msgId);
+    this.data.roomVisibilityOverrides[id] = Boolean(hidden);
     this.save(true);
     return true;
   }

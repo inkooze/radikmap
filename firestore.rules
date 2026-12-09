@@ -2,12 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function isValidSnapshot(data) {
-      return data.keys().hasAll(['appKey', 'usersJson', 'authCodesJson', 'authSessionsJson', 'updatedAt'])
+      return data.keys().hasAll(['appKey', 'usersJson', 'authSessionsJson', 'updatedAt'])
         && data.appKey == 'radikmap-v1-store'
         && data.usersJson is string
         && data.usersJson.size() <= 950000
-        && data.authCodesJson is string
-        && data.authCodesJson.size() <= 200000
         && data.authSessionsJson is string
         && data.authSessionsJson.size() <= 200000
         && (!('botTemplatesJson' in data) || (data.botTemplatesJson is string && data.botTemplatesJson.size() <= 200000))

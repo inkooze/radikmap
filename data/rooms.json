@@ -352,217 +352,248 @@
     "shortName": "045",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_047": {
     "name": "Помещение 047",
     "shortName": "047",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_049": {
     "name": "Помещение 049",
     "shortName": "049",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_043": {
     "name": "Переплетная (043)",
     "shortName": "043",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_041": {
     "name": "ОГЗ (041)",
     "shortName": "041",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_utility_f0_el": {
     "name": "Элеваторный узел (039)",
     "shortName": "039",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_38": {
     "name": "Служебное помещение АХР (038)",
     "shortName": "038",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_037": {
     "name": "Сл. помещение АХР (037)",
     "shortName": "037",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_035": {
     "name": "Служебное помещение АХР (035)",
     "shortName": "035",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_033": {
     "name": "Служебное помещение АХР (033)",
     "shortName": "033",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_031": {
     "name": "Служебное помещение АХР (031)",
     "shortName": "031",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_029": {
     "name": "Служебное помещение АХР (029)",
     "shortName": "029",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_027": {
     "name": "ТСО (027)",
     "shortName": "027",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_auditori_021a_kt": {
     "name": "Лаборатория кафедры КТ (021а)",
     "shortName": "021а",
     "type": "room",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_auditori_021_sapr": {
     "name": "Лаборатория кафедры САПР ВС (021)",
     "shortName": "021",
     "type": "room",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_034": {
     "name": "Отдел текущего ремонта (034)",
     "shortName": "034",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_032": {
     "name": "Кладовая кафедры ВПО (032)",
     "shortName": "032",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_archive_030": {
     "name": "Архив (030)",
     "shortName": "030",
     "type": "archive",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_028": {
     "name": "ОГМ (028)",
     "shortName": "028",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_026": {
     "name": "Помещение 026",
     "shortName": "026",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_024": {
     "name": "Кладовая кафедры ТОР (024)",
     "shortName": "024",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_022": {
     "name": "ОГМ (022)",
     "shortName": "022",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_018": {
     "name": "Служебное помещение АХР (018)",
     "shortName": "018",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_ahr": {
     "name": "Служебное помещение АХР",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_ahr_2": {
     "name": "Служебное помещение АХР (у центральной лестницы)",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_spec_038": {
     "name": "Архив (038)",
     "shortName": "038",
     "type": "archive",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_auditori_40": {
     "name": "Лабораторная кафедры МНЭЛ (040)",
     "shortName": "040",
     "type": "room",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_auditori_40a": {
     "name": "Мастерская кафедры МНЭЛ (040а)",
     "shortName": "040а",
     "type": "room",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_auditori_44": {
     "name": "Лаборатория кафедры МНЭЛ (044)",
     "shortName": "044",
     "type": "room",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_auditori_48": {
     "name": "Преподавательская кафедры КТ (048)",
     "shortName": "048",
     "type": "room",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_auditori_53": {
     "name": "Лаборатория кафедры ОиЭФ (053)",
     "shortName": "053",
     "type": "room",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_gym_basement": {
     "name": "Спортивный зал (подвал)",
@@ -590,14 +621,16 @@
     "shortName": "036",
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_utility_f0_2": {
     "name": "Элеваторный узел",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 0
+    "floor": 0,
+    "hidden": true
   },
   "C_wc_f0_l1": {
     "name": "Мужской туалет",
@@ -696,14 +729,16 @@
     "shortName": "116",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_114": {
     "name": "Преподавательская кафедры АСУ (112)",
     "shortName": "112",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_116": {
     "name": "Учебная аудитория кафедры АСУ (114)",
@@ -765,7 +800,8 @@
     "shortName": "125",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_125a": {
     "name": "Лаборатория кафедры АИТП (125а)",
@@ -796,7 +832,8 @@
     "shortName": "127а",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_128": {
     "name": "Аудитория 128",
@@ -811,14 +848,16 @@
     "shortName": "129",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_129a": {
     "name": "Лаборатория кафедры АСУ (129а)",
     "shortName": "129а",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_130": {
     "name": "Аудитория 130",
@@ -886,28 +925,32 @@
     "shortName": null,
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_telecom": {
     "name": "Отдел телекоммуникаций",
     "shortName": "📻",
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_security_chief": {
     "name": "Начальник управления безопасности",
     "shortName": "☎️",
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_testing_center": {
     "name": "Центр тестирования",
     "shortName": "📊",
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_prep_courses": {
     "name": "Подготовительные курсы",
@@ -915,21 +958,24 @@
     "type": "admin",
     "building": "C",
     "floor": 1,
-    "description": "Также - Копицентр"
+    "description": "Также - Копицентр",
+    "hidden": true
   },
   "C_admin_113b": {
     "name": "ОВР (113б)",
     "shortName": "113б",
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_admin_rektorat_right": {
     "name": "Секретарь совета ректоров",
     "shortName": null,
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_wc_f1_r1": {
     "name": "Женский туалет",
@@ -950,98 +996,112 @@
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_109_master": {
     "name": "Мастерская кафедры ИИБМТ (109)",
     "shortName": "109",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_iibmt_prep": {
     "name": "Преподавательская кафедры ИИБМТ (107)",
     "shortName": "107",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_iibmt_lab_103": {
     "name": "Лаборатория кафедры ИИБМТ (103)",
     "shortName": "103",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_iibmt_lab_105": {
     "name": "Лаборатория кафедры ИИБМТ (105)",
     "shortName": "105",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_iibmt_lab_101": {
     "name": "Метод. кабинет кафедры ИИБМТ (101)",
     "shortName": "101",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_iibmt_lab_102k": {
     "name": "Лаборатория кафедры ИИБМТ (102к)",
     "shortName": "102к",
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_iibmt_lab_102l": {
     "name": "Лаборатория кафедры ИИБМТ (102л)",
     "shortName": "102л",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_iibmt_lab_102m": {
     "name": "Отдел метрологии и стандартизации (102м)",
     "shortName": "102м",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_buffet_f1_108a": {
     "name": "Буфет (108а)",
     "shortName": "🍔",
     "type": "buffet",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_admin_director": {
     "name": "Директор ИДПО (104)",
     "shortName": "104",
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_133": {
     "name": "Начальник охраны (133)",
     "shortName": "133",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_134": {
     "name": "Охрана (134)",
     "shortName": "134",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_134a_aho": {
     "name": "АХО (134а)",
     "shortName": "134а",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_dekanat_FVT": {
     "name": "Деканат ФВТ (135)",
@@ -1056,35 +1116,40 @@
     "shortName": "135а",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_139a": {
     "name": "Начальник 2-го отдела (139а)",
     "shortName": "139а",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_139": {
     "name": "Военно-учётный стол (139)",
     "shortName": "139",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_145": {
     "name": "ОКИС ОИР (145)",
     "shortName": "145",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_admin_147": {
     "name": "Начальник управления телеком. и инфо. ресурсов (147)",
     "shortName": "147",
     "type": "admin",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_kafedra_KT": {
     "name": "Кафедра КТ (149)",
@@ -1099,35 +1164,40 @@
     "shortName": "151",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_151b": {
     "name": "Специализированное АМР (151б)",
     "shortName": "151б",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_153": {
     "name": "Гл. инженер, гл. энергетик, гл. механик (153)",
     "shortName": "153",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_153a": {
     "name": "Преподавательская кафедры САПР ВС (153а)",
     "shortName": "153а",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_153b": {
     "name": "ЦМТСО (153б)",
     "shortName": "153б",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_157a_sapr": {
     "name": "Учебная аудитория кафедры САПР ВС (157а)",
@@ -1141,7 +1211,8 @@
     "shortName": "157",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_155_sapr": {
     "name": "Учебная аудитория кафедры САПР ВС (155)",
@@ -1155,56 +1226,64 @@
     "shortName": "155а",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_128_sapr": {
     "name": "Лаборатория кафедры САПР ВС (128)",
     "shortName": "128",
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_sapr": {
     "name": "Помещение кафедры САПР ВС",
     "shortName": null,
     "type": "room",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_124": {
     "name": "ЦДО (124)",
     "shortName": "124",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_122a": {
     "name": "Серверная (122а)",
     "shortName": "122а",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_kassa": {
     "name": "Касса",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_ohrana": {
     "name": "Помещение охраны",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_smeta": {
     "name": "Сметный отдел",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_kafedra_ASU": {
     "name": "Кафедра АСУ (116а)",
@@ -1227,49 +1306,56 @@
     "shortName": "117в",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_119": {
     "name": "Служебное помещение кафедры АИТП (119)",
     "shortName": "119",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_120": {
     "name": "Служебное помещение кафедры АИТП (120)",
     "shortName": "120",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_123": {
     "name": "Служебное помещение кафедры АИТП (123)",
     "shortName": "123",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_spec_125b": {
     "name": "Преподавательская кафедры АИТП (125б)",
     "shortName": "АИТП\n125б",
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_archive_f1_161": {
     "name": "Архив (161)",
     "shortName": "161",
     "type": "archive",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_archive_f1_161a": {
     "name": "Архив (161а)",
     "shortName": "161а",
     "type": "archive",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_136": {
     "name": "Кафедра физвоспитания (136)",
@@ -1292,14 +1378,16 @@
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_utility_f1_gym_r": {
     "name": "Коморка Дедулечки",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_wc_f1_l": {
     "name": "Женский туалет",
@@ -1327,21 +1415,24 @@
     "shortName": "🍔",
     "type": "buffet",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_buffet_f1_c": {
     "name": "Центральная столовая",
     "shortName": "🍔",
     "type": "buffet",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_buffet_f1_r": {
     "name": "Правый буфет",
     "shortName": "🍔",
     "type": "buffet",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_wardrobe_f1_l": {
     "name": "Гардероб левого крыла",
@@ -1383,42 +1474,48 @@
     "shortName": "🚿 (М)",
     "type": "wardrobe",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_shower_f": {
     "name": "Женский душ",
     "shortName": "🚿 (Ж)",
     "type": "wardrobe",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_medical_f1": {
     "name": "Медпункт",
     "shortName": "🩺",
     "type": "medical",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_entrance_l": {
     "name": "Вход левого крыла",
     "shortName": "🚪",
     "type": "entrance",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_entrance_c": {
     "name": "Центральный вход",
     "shortName": "🚪",
     "type": "entrance",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_entrance_r": {
     "name": "Вход правого крыла",
     "shortName": "🚪",
     "type": "entrance",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_transition": {
     "name": "Переход в лабораторный корпус",
@@ -1426,7 +1523,8 @@
     "type": "entrance",
     "building": "C",
     "floor": 1,
-    "description": "Также называемый \"Кишка\""
+    "description": "Также называемый \"Кишка\"",
+    "hidden": true
   },
   "C_hall_f1_l": {
     "name": "Левое фойе",
@@ -1455,14 +1553,16 @@
     "shortName": "🍔",
     "type": "buffet",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_utility_f1_1": {
     "name": "Электрощитовая",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 1
+    "floor": 1,
+    "hidden": true
   },
   "C_auditori_202": {
     "name": "Аудитория 202",
@@ -1685,42 +1785,48 @@
     "shortName": "207",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_207a": {
     "name": "Кладовая ЭВМ (207а)",
     "shortName": "207а",
     "type": "utility",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_208b": {
     "name": "Лаборатория кафедры ЭВМ (208б)",
     "shortName": "208б",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_208a": {
     "name": "НИИ \"Фотон\" (208а)",
     "shortName": "208а",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_208": {
     "name": "НИИ \"Фотон\" (208)",
     "shortName": "208",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_211": {
     "name": "НЦ Специализированных ЭВМ (211)",
     "shortName": "211",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_211a": {
     "name": "Кафедра АИТП (211а)",
@@ -1734,7 +1840,8 @@
     "shortName": "212",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_213": {
     "name": "Кафедра АИТП (213)",
@@ -1748,35 +1855,40 @@
     "shortName": "217",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_219": {
     "name": "Бухгалтерия (219)",
     "shortName": "219",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_219a": {
     "name": "Бухгалтерия (219а)",
     "shortName": "219а",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_220": {
     "name": "Информационно-вычислительное управление (220)",
     "shortName": "220",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_221": {
     "name": "Кабинет магистров (221)",
     "shortName": "221",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_224": {
     "name": "Деканат ФАИТУ / ФЭ (224)",
@@ -1790,70 +1902,80 @@
     "shortName": "225",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_225a": {
     "name": "Бухгалтерия (225а)",
     "shortName": "225а",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_225b": {
     "name": "Бухгалтерия (225б)",
     "shortName": "225б",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_226": {
     "name": "Учебный отдел (226)",
     "shortName": "226",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_226a": {
     "name": "Институт магистратуры и аспирантуры (226а)",
     "shortName": "226а",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_227": {
     "name": "Помещение 227",
     "shortName": "227",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_228": {
     "name": "Профком сотрудников (228)",
     "shortName": "228",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_228a": {
     "name": "Институт магистратуры и аспирантуры (228а)",
     "shortName": "228а",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_229": {
     "name": "Начальник учебного отдела (229)",
     "shortName": "229",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_231": {
     "name": "Учебный отдел (231)",
     "shortName": "231",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_245": {
     "name": "Отдел делопроизводства и электронного документооборота (245)",
@@ -1861,7 +1983,8 @@
     "type": "admin",
     "building": "C",
     "floor": 2,
-    "description": "Отдел документационного обеспечения"
+    "description": "Отдел документационного обеспечения",
+    "hidden": true
   },
   "rektorat": {
     "name": "Ректор (243)",
@@ -1869,56 +1992,64 @@
     "type": "admin",
     "building": "C",
     "floor": 2,
-    "description": "Приёмная и кабинет ректора РГРТУ"
+    "description": "Приёмная и кабинет ректора РГРТУ",
+    "hidden": true
   },
   "rektorat_2": {
     "name": "Проректор по образовательной деятельности и проректор по молодёжной политике и социальным вопросам (241)",
     "shortName": "241",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "rektorat_3": {
     "name": "Секретариат учёного совета (237)",
     "shortName": "237",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "rektorat_4": {
     "name": "Зал учёного совета (235)",
     "shortName": "235",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_233": {
     "name": "Помещение 233",
     "shortName": "233",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "rektorat_10": {
     "name": "Проректор по научной работе и инновациям (240)",
     "shortName": "240",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "rektorat_9": {
     "name": "Проректор по инфраструктуре (238)",
     "shortName": "238",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "rektorat_8": {
     "name": "Помещение 236",
     "shortName": "236",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "rektorat_7": {
     "name": "Деканат факультета радиотехники и телекоммуникаций (234)",
@@ -1933,7 +2064,8 @@
     "shortName": "232",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "rektorat_5": {
     "name": "Отдел информационного обеспечения (230)",
@@ -1941,70 +2073,80 @@
     "type": "admin",
     "building": "C",
     "floor": 2,
-    "description": "Расположен прямо возле клоповника — центральной зоны отдыха 2 этажа"
+    "description": "Расположен прямо возле клоповника — центральной зоны отдыха 2 этажа",
+    "hidden": true
   },
   "C_auditori_246": {
     "name": "Научный отдел (246)",
     "shortName": "246",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_247": {
     "name": "ФЭУ (247)",
     "shortName": "247",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_248": {
     "name": "Госприемка (248)",
     "shortName": "248",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_249": {
     "name": "ОК сотрудников (249)",
     "shortName": "249",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_249a": {
     "name": "Правовое управление (249а)",
     "shortName": "249а",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_250": {
     "name": "Центр новых информационных технологий (250)",
     "shortName": "250",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_251": {
     "name": "ОК студентов (251)",
     "shortName": "251",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_255": {
     "name": "Начальник управления кадров (255)",
     "shortName": "255",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_256": {
     "name": "Лаборатория кафедры ОиЭФ (256)",
     "shortName": "256",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_257": {
     "name": "Деканат вечернего факультета (257)",
@@ -2018,28 +2160,32 @@
     "shortName": "261",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_262": {
     "name": "Лаборатория прикладной механики (262)",
     "shortName": "262",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_262a": {
     "name": "Профком студентов (262а)",
     "shortName": "262а",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_263": {
     "name": "Лаборатория кафедры ОиЭФ (263)",
     "shortName": "263",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_kafedra_TPM": {
     "name": "Кафедра ТПМ (265)",
@@ -2062,21 +2208,24 @@
     "shortName": null,
     "type": "archive",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_archive_f2_2": {
     "name": "Архив",
     "shortName": null,
     "type": "archive",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_computing_f2_220": {
     "name": "Информационно-вычислительный центр (220)",
     "shortName": "220",
     "type": "computing",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_wc_f2_l1": {
     "name": "Туалет",
@@ -2090,21 +2239,24 @@
     "shortName": null,
     "type": "archive",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_archive_f2_klad_2": {
     "name": "Кладовая (у лестницы левого крыла, 2)",
     "shortName": null,
     "type": "archive",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_244": {
     "name": "Начальник правового управления (244)",
     "shortName": "244",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_wc_f2_l2": {
     "name": "Туалет",
@@ -2125,35 +2277,40 @@
     "shortName": "229а",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_admin_dir_iaim": {
     "name": "Директор института аспирантуры и магистратуры",
     "shortName": null,
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_225v": {
     "name": "Бухгалтерия (225в)",
     "shortName": "225в",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_228b": {
     "name": "Учебный отдел (228б)",
     "shortName": "228б",
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_utility_f2_1": {
     "name": "Электрощитовая (2 этаж, правое крыло)",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_wc_f2_r1": {
     "name": "Туалет",
@@ -2174,56 +2331,64 @@
     "shortName": "214",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_utility_f2_podsob": {
     "name": "Подсобное помещение (у кладовой 207а)",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_spec_vpm_prep_1": {
     "name": "Преподавательская кафедры ВПМ (малая)",
     "shortName": null,
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_spec_vpm_secr": {
     "name": "Секретарь кафедры ВПМ",
     "shortName": null,
     "type": "admin",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_spec_vpm_sluzh": {
     "name": "Служебное помещение кафедры ВПМ",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_spec_vpm_prep_2": {
     "name": "Преподавательская кафедры ВПМ",
     "shortName": null,
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_203b": {
     "name": "Телестудия (203б)",
     "shortName": "203б",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_spec_f2_tso": {
     "name": "ТСО (2 этаж, правое крыло)",
     "shortName": "ТСО",
     "type": "utility",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_201": {
     "name": "Кафедра ИИБМТ (201)",
@@ -2237,14 +2402,16 @@
     "shortName": null,
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_auditori_vpm_svc": {
     "name": "СВЦ кафедры ВПМ",
     "shortName": "СВЦ",
     "type": "room",
     "building": "C",
-    "floor": 2
+    "floor": 2,
+    "hidden": true
   },
   "C_gym_f2": {
     "name": "Спортивный зал (2 этаж)",
@@ -2342,7 +2509,8 @@
     "shortName": "309а",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_310": {
     "name": "Аудитория 310",
@@ -2357,14 +2525,16 @@
     "shortName": "311",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_312": {
     "name": "Центр инклюзивного образования (312)",
     "shortName": "312",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_313": {
     "name": "Кафедра ХТ (313)",
@@ -2378,14 +2548,16 @@
     "shortName": "313а",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_313b": {
     "name": "Служебное помещение ГМКУ (313б)",
     "shortName": "313б",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_314": {
     "name": "Аудитория 314",
@@ -2494,7 +2666,8 @@
     "shortName": "327",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_328": {
     "name": "Аудитория 328",
@@ -2524,7 +2697,8 @@
     "shortName": "332",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_333": {
     "name": "Аудитория 333",
@@ -2539,7 +2713,8 @@
     "shortName": "334",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_335": {
     "name": "Кафедра ИТГД (335)",
@@ -2553,7 +2728,8 @@
     "shortName": "336",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_337": {
     "name": "Аудитория 337",
@@ -2576,14 +2752,16 @@
     "shortName": "338а",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_339a": {
     "name": "Проректор по РБ (339а)",
     "shortName": "339а",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_340": {
     "name": "Аудитория 340",
@@ -2652,7 +2830,8 @@
     "shortName": "349а",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_350": {
     "name": "Аудитория 350",
@@ -2667,7 +2846,8 @@
     "shortName": "351а",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_353": {
     "name": "Аудитория 353",
@@ -2712,14 +2892,16 @@
     "shortName": "360",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_362": {
     "name": "Преподавательская кафедры ОиЭФ (362)",
     "shortName": "362",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_364": {
     "name": "Аудитория 364",
@@ -2734,7 +2916,8 @@
     "shortName": "366",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_368": {
     "name": "Аудитория 368",
@@ -2749,7 +2932,8 @@
     "shortName": null,
     "type": "corridor",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_museum": {
     "name": "Музей",
@@ -2757,7 +2941,8 @@
     "type": "museum",
     "building": "C",
     "floor": 3,
-    "description": "Музей истории РГРТУ."
+    "description": "Музей истории РГРТУ.",
+    "hidden": true
   },
   "C_kafedra_GМКУ": {
     "name": "Кафедра ГМКУ",
@@ -2772,21 +2957,24 @@
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_archive_f3_1": {
     "name": "Склад",
     "shortName": null,
     "type": "archive",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_archive_f3_2": {
     "name": "Кладовая",
     "shortName": null,
     "type": "archive",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_hall_act_foyer": {
     "name": "Фойе актового зала",
@@ -2807,21 +2995,24 @@
     "shortName": "349",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_347": {
     "name": "Лаборатория кафедры ОиЭФ (347)",
     "shortName": "347",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_auditori_352": {
     "name": "УМК кафедры ОиЭФ (352)",
     "shortName": "352",
     "type": "room",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_wc_f3_l2": {
     "name": "Туалет",
@@ -2835,21 +3026,24 @@
     "shortName": "339",
     "type": "admin",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_utility_f3_el_1": {
     "name": "Помещение электриков",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_utility_f3_el_2": {
     "name": "Раздевалка электриков",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_wc_f3_r1": {
     "name": "Туалет",
@@ -2863,14 +3057,16 @@
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_buffet_f3_r": {
     "name": "Буфет (3 этаж, правое крыло)",
     "shortName": "🍔",
     "type": "buffet",
     "building": "C",
-    "floor": 3
+    "floor": 3,
+    "hidden": true
   },
   "C_wc_f3_r2": {
     "name": "Туалет",
@@ -2932,7 +3128,8 @@
     "shortName": "408",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_409": {
     "name": "Аудитория 409",
@@ -2955,7 +3152,8 @@
     "shortName": "412а",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_413": {
     "name": "Кафедра ТОР (413)",
@@ -2969,7 +3167,8 @@
     "shortName": "413а",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_414": {
     "name": "Аудитория 414",
@@ -3000,7 +3199,8 @@
     "shortName": "418а",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_419": {
     "name": "Аудитория 419",
@@ -3015,21 +3215,24 @@
     "shortName": "420",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_421": {
     "name": "Преподавательская (421)",
     "shortName": "421",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_421a": {
     "name": "Редакция (421а)",
     "shortName": "421а",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_422": {
     "name": "Аудитория 422",
@@ -3075,7 +3278,8 @@
     "shortName": "425",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_425a": {
     "name": "Аудитория 425а",
@@ -3097,7 +3301,8 @@
     "shortName": "427",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_429": {
     "name": "Аудитория 429",
@@ -3119,14 +3324,16 @@
     "shortName": "431",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_435": {
     "name": "Зав. кафедрой ВМ (435)",
     "shortName": "435",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_437": {
     "name": "Аудитория 437",
@@ -3141,7 +3348,8 @@
     "shortName": "437а",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_438": {
     "name": "Аудитория 438",
@@ -3258,14 +3466,16 @@
     "shortName": "452",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_453": {
     "name": "Научная лаборатория кафедры ЭиММ (453)",
     "shortName": "453",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_455": {
     "name": "Кафедра ЭиММ (455)",
@@ -3287,7 +3497,8 @@
     "shortName": "459",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_461": {
     "name": "Аудитория 461",
@@ -3325,14 +3536,16 @@
     "shortName": "499",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_401": {
     "name": "Институт дополнительного образования (401)",
     "shortName": "401",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_kafedra_VM": {
     "name": "Кафедра ВМ (435)",
@@ -3347,14 +3560,16 @@
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_admin_gum_inst": {
     "name": "Гуманитарный институт",
     "shortName": null,
     "type": "admin",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_wc_f4_l1": {
     "name": "Туалет",
@@ -3368,21 +3583,24 @@
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_utility_f4_sluzh_2": {
     "name": "Служебное помещение (4 этаж, левое крыло, 2)",
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_451a": {
     "name": "Помещение кафедры АИТУ (451а)",
     "shortName": "451а",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_wc_f4_l2": {
     "name": "Туалет",
@@ -3396,14 +3614,16 @@
     "shortName": "436",
     "type": "utility",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_439": {
     "name": "Зав. кафедрой ГМКУ (439)",
     "shortName": "439",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_wc_f4_r1": {
     "name": "Туалет",
@@ -3417,21 +3637,24 @@
     "shortName": null,
     "type": "utility",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_411b": {
     "name": "Лаборатория кафедры САПР ВС (411б)",
     "shortName": "411б",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_411a": {
     "name": "Помещение кафедры САПР ВС (411а)",
     "shortName": "411а",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_wc_f4_r2": {
     "name": "Туалет",
@@ -3445,7 +3668,8 @@
     "shortName": "406а",
     "type": "room",
     "building": "C",
-    "floor": 4
+    "floor": 4,
+    "hidden": true
   },
   "C_auditori_334_2": {
     "name": "Аудитория 334-2",
