@@ -1332,16 +1332,12 @@ describe('RadikMap Graph, Editor & Smart Search Logic', () => {
       firstName: 'Роман',
       telegramId: userA
     });
-    const moscowNow2 = (() => {
-      const shifted = new Date(Date.now() + 3 * 3600 * 1000);
-      const dayIdx = (shifted.getUTCDay() + 6) % 7;
-      const daysList = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
-      return {
-        todayName: daysList[dayIdx],
-        tomorrowName: daysList[(dayIdx + 1) % 7],
-        dayAfterName: daysList[(dayIdx + 2) % 7]
-      };
-    })();
+    // Фиксируем дни недели под мок-дату 2026-11-18 (среда), чтобы тест не падал по выходным
+    const moscowNow2 = {
+      todayName: 'Среда',
+      tomorrowName: 'Четверг',
+      dayAfterName: 'Пятница'
+    };
     const mockWeeks = [
       { value: 'w1', label: '16.11.2026 - знаменатель', rawLabel: '16.11.2026 - знаменатель', isDefault: true },
       { value: 'w2', label: '23.11.2026 - числитель', rawLabel: '23.11.2026 - числитель', isDefault: false }

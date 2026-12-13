@@ -1,5 +1,14 @@
 // ================ КОНФИГ ================
 
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 const BUILDINGS = {
   C: { name: 'Главный',    floors: { 0: 'data/floor0.svg?v=1.5.6', 1: 'data/floor1.svg?v=1.5.6', 2: 'data/floor2.svg?v=1.5.6', 3: 'data/floor3.svg?v=1.5.6', 4: 'data/floor4.svg?v=1.5.6' } },
   L: { name: 'Лабок',      floors: {} },
@@ -353,9 +362,10 @@ function drawGraphForCurrentFloor() {
     .filter(m => m && m.building === currentBuilding && Number(m.floor) === Number(currentFloor))
     .forEach(m => {
       const emoji = catEmojis[m.category] || 'ℹ️';
+      const safeCat = escapeHtml(m.category || 'info');
       const icon = L.divIcon({
         className: 'poi-marker-wrap',
-        html: `<div class="poi-marker-badge" data-cat="${m.category || 'info'}">${emoji}<span>${m.title || ''}</span></div>`,
+        html: `<div class="poi-marker-badge" data-cat="${safeCat}">${emoji}<span>${escapeHtml(m.title || '')}</span></div>`,
         iconSize: [0, 0],
         iconAnchor: [0, 0]
       });
@@ -416,9 +426,14 @@ function openModal({ title, bodyHtml, onConfirm }) {
   cancelBtn.replaceWith(newCancelBtn);
 
   newCancelBtn.addEventListener('click', close);
-  newConfirmBtn.addEventListener('click', () => {
-    const result = onConfirm(body);
-    if (result !== false) close();
+  newConfirmBtn.addEventListener('click', async () => {
+    newConfirmBtn.disabled = true;
+    try {
+      const result = await onConfirm(body);
+      if (result !== false) close();
+    } finally {
+      newConfirmBtn.disabled = false;
+    }
   });
 
   const handleKeyDown = (e) => {
@@ -559,10 +574,10 @@ async function deleteEditorPoiMarker(markerId) {
 function showPoiMarkerInfo(m) {
   const el = document.getElementById('node-info');
   el.innerHTML = `
-    <p><strong>Метка POI: ${m.title || ''}</strong></p>
-    <p>Категория: <code>${m.category}</code></p>
-    <p>Этаж: <code>${m.floor}</code>, коорд.: <code>${m.x}, ${m.y}</code></p>
-    ${m.description ? `<p>Описание: ${m.description}</p>` : ''}
+    <p><strong>Метка POI: ${escapeHtml(m.title || '')}</strong></p>
+    <p>Категория: <code>${escapeHtml(m.category || 'info')}</code></p>
+    <p>Этаж: <code>${escapeHtml(m.floor)}</code>, коорд.: <code>${escapeHtml(m.x)}, ${escapeHtml(m.y)}</code></p>
+    ${m.description ? `<p>Описание: ${escapeHtml(m.description)}</p>` : ''}
     <button type="button" class="btn-secondary" id="btn-del-poi-side" style="margin-top:8px;width:100%">Удалить метку</button>
   `;
   el.querySelector('#btn-del-poi-side')?.addEventListener('click', () => deleteEditorPoiMarker(m.id));
@@ -667,9 +682,9 @@ async function saveEditorGpsConfig() {
 function showGpsAnchorInfo(anchor, idx) {
   const el = document.getElementById('node-info');
   el.innerHTML = `
-    <p><strong>🛰 Репер GPS: ${anchor.label || ''}</strong></p>
-    <p>Этаж: <code>${anchor.floor}</code> · SVG: <code>${anchor.x}, ${anchor.y}</code></p>
-    <p>WGS84: <code>${anchor.lat}, ${anchor.lon}</code></p>
+    <p><strong>🛰 Репер GPS: ${escapeHtml(anchor.label || '')}</strong></p>
+    <p>Этаж: <code>${escapeHtml(anchor.floor)}</code> · SVG: <code>${escapeHtml(anchor.x)}, ${escapeHtml(anchor.y)}</code></p>
+    <p>WGS84: <code>${escapeHtml(anchor.lat)}, ${escapeHtml(anchor.lon)}</code></p>
     <button type="button" class="btn-secondary" id="btn-del-gps-anchor" style="margin-top:8px;width:100%">Удалить точку калибровки</button>
   `;
   el.querySelector('#btn-del-gps-anchor')?.addEventListener('click', async () => {
@@ -849,11 +864,11 @@ function showEdgeInfo(edge) {
   const el = document.getElementById('node-info');
   el.innerHTML = `
     <p><strong>Ребро</strong></p>
-    <p>От: <code>${edge.from}</code></p>
-    <p>До: <code>${edge.to}</code></p>
-    <div class="stair-link-row" data-edge-from="${edge.from}" data-edge-to="${edge.to}" style="margin-top: 8px;">
+    <p>От: <code>${escapeHtml(edge.from)}</code></p>
+    <p>До: <code>${escapeHtml(edge.to)}</code></p>
+    <div class="stair-link-row" data-edge-from="${escapeHtml(edge.from)}" data-edge-to="${escapeHtml(edge.to)}" style="margin-top: 8px;">
       <span>Вес ребра</span>
-      <input type="number" class="weight-input" value="${edge.weight}" min="1" step="1" aria-label="Вес ребра" />
+      <input type="number" class="weight-input" value="${Number(edge.weight) || 1}" min="1" step="1" aria-label="Вес ребра" />
     </div>
   `;
   bindWeightInputs(el);
@@ -865,7 +880,7 @@ function showNodeInfo(id) {
   const el = document.getElementById('node-info');
 
   let html = `
-    <p><strong>${id}</strong></p>
+    <p><strong>${escapeHtml(id)}</strong></p>
     <div class="stair-link-row" style="margin: 6px 0;">
       <span>Тип узла</span>
       <select id="node-info-type-select" class="node-type-select" aria-label="Тип узла">
@@ -875,9 +890,9 @@ function showNodeInfo(id) {
         <option value="outdoor" ${node.type === 'outdoor' ? 'selected' : ''}>Улица</option>
       </select>
     </div>
-    <p>Корпус: <code>${node.building}</code>, этаж: <code>${node.floor}</code></p>
-    <p>Координаты: <code>${node.x}, ${node.y}</code></p>
-    ${node.group ? `<p>Группа лестницы: <code style="color:var(--btn-flr-active)">${node.group}</code></p>` : ''}
+    <p>Корпус: <code>${escapeHtml(node.building)}</code>, этаж: <code>${escapeHtml(node.floor)}</code></p>
+    <p>Координаты: <code>${escapeHtml(node.x)}, ${escapeHtml(node.y)}</code></p>
+    ${node.group ? `<p>Группа лестницы: <code style="color:var(--btn-flr-active)">${escapeHtml(node.group)}</code></p>` : ''}
   `;
 
   // При нажатии на узел лестницы выводим связанные узлы и веса с возможностью редактирования

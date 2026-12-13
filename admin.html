@@ -807,10 +807,14 @@
               <option value="lecturer">Преподаватель</option>
             </select>
           </div>
-          <div class="admin-form-group" style="margin-bottom:0">
+          <div class="admin-form-group" style="margin-bottom:0;display:flex;flex-direction:column;gap:8px;">
             <label class="admin-checkbox-row">
-              <input type="checkbox" id="edit-user-notif" checked>
-              <span>Отправка уведомлений</span>
+              <input type="checkbox" id="edit-user-notif-lesson" checked>
+              <span>Уведомления за 15 мин до пары</span>
+            </label>
+            <label class="admin-checkbox-row">
+              <input type="checkbox" id="edit-user-notif-nextday" checked>
+              <span>Сводка пар на завтра (за сутки)</span>
             </label>
           </div>
         </div>

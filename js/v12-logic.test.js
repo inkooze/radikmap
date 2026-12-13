@@ -1,3 +1,6 @@
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
@@ -9,8 +12,10 @@ const {
   buildGroupCheatSheet,
   computeCameraPivotRotationOffset,
   findUpcomingLessonRemindersForUser,
+  findNextDayScheduleReminderForUser,
   detectUserTone
 } = require('./graph-utils');
+const { UserStore } = require('./user-store');
 
 test('dijkstra respects includeOutdoor option', () => {
   const graph = {
@@ -194,13 +199,15 @@ test('computeCameraPivotRotationOffset keeps camera pivot stationary during rota
   assert.equal(Math.round(shift90.shiftY), 100);
 });
 
-test('findUpcomingLessonRemindersForUser triggers 1..16 min before class and deduplicates by slotKey', () => {
+test('findUpcomingLessonRemindersForUser enforces strict date matching and deduplicates by slotKey', () => {
   const user = {
     id: 'tg_12345',
     telegramId: 12345,
     role: 'student',
     targetName: '546',
     notificationsEnabled: true,
+    lessonRemindersEnabled: true,
+    nextDayRemindersEnabled: true,
     lastNotifiedSlot: null
   };
   const days = [
@@ -213,7 +220,7 @@ test('findUpcomingLessonRemindersForUser triggers 1..16 min before class and ded
     }
   ];
 
-  // 15 minutes before 08:10 (07:55 = 475 min)
+  // 15 minutes before 08:10 (07:55 = 475 min) on exact matching date
   const reminders = findUpcomingLessonRemindersForUser({
     user,
     days,
@@ -225,15 +232,165 @@ test('findUpcomingLessonRemindersForUser triggers 1..16 min before class and ded
   assert.equal(reminders[0].minutesLeft, 15);
   assert.equal(reminders[0].lesson.subject, 'Вычислительная математика');
 
-  // Fallback by weekday name when cached ISO date differs
-  const fallbackReminders = findUpcomingLessonRemindersForUser({
+  // Strict ISO date check: MUST NOT send classes from 2026-11-02 on 2026-11-09 (other parity week)
+  const wrongWeekReminders = findUpcomingLessonRemindersForUser({
     user,
     days,
     todayISO: '2026-11-09',
     todayDayName: 'Понедельник',
     nowMin: 7 * 60 + 55
   });
-  assert.equal(fallbackReminders.length, 1);
+  assert.equal(wrongWeekReminders.length, 0);
+
+  // Deduplication by slotKey / notifiedSlots
+  const deduped = findUpcomingLessonRemindersForUser({
+    user: { ...user, notifiedSlots: [reminders[0].slotKey] },
+    days,
+    todayISO: '2026-11-02',
+    todayDayName: 'Понедельник',
+    nowMin: 7 * 60 + 55
+  });
+  assert.equal(deduped.length, 0);
+
+  // Dateless synthetic schedule still falls back to weekday name
+  const datelessDays = [{ dayName: 'Понедельник', lessons: days[0].lessons }];
+  const datelessReminders = findUpcomingLessonRemindersForUser({
+    user,
+    days: datelessDays,
+    todayISO: '2026-11-09',
+    todayDayName: 'Понедельник',
+    nowMin: 7 * 60 + 55
+  });
+  assert.equal(datelessReminders.length, 1);
+});
+
+test('independent lesson vs next-day reminder flags and strict next-day ISO matching', () => {
+  const days = [
+    {
+      date: '2026-11-02',
+      dayName: 'Понедельник',
+      lessons: [
+        { time: '08:10–09:45', type: 'Лек.', subject: 'Физика', roomShort: '301', floor: 3, lecturer: 'доц. Иванов И.И.' }
+      ]
+    },
+    {
+      date: '2026-11-03',
+      dayName: 'Вторник',
+      lessons: [
+        { time: '09:55–11:30', type: 'Пр.', subject: 'Матан', roomShort: '205', floor: 2, lecturer: 'проф. Петров П.П.' }
+      ]
+    }
+  ];
+
+  const onlyNextDayUser = {
+    id: 'tg_222',
+    telegramId: 222,
+    role: 'student',
+    targetName: '546',
+    notificationsEnabled: true,
+    lessonRemindersEnabled: false,
+    nextDayRemindersEnabled: true,
+    notifiedSlots: []
+  };
+  assert.equal(findUpcomingLessonRemindersForUser({
+    user: onlyNextDayUser,
+    days,
+    todayISO: '2026-11-02',
+    todayDayName: 'Понедельник',
+    nowMin: 7 * 60 + 55
+  }).length, 0);
+  const nextDayRes = findNextDayScheduleReminderForUser({
+    user: onlyNextDayUser,
+    days,
+    tomorrowISO: '2026-11-03',
+    tomorrowDayName: 'Вторник'
+  });
+  assert.ok(nextDayRes);
+  assert.equal(nextDayRes.lessons.length, 1);
+
+  const onlyLessonUser = {
+    ...onlyNextDayUser,
+    lessonRemindersEnabled: true,
+    nextDayRemindersEnabled: false
+  };
+  assert.equal(findUpcomingLessonRemindersForUser({
+    user: onlyLessonUser,
+    days,
+    todayISO: '2026-11-02',
+    todayDayName: 'Понедельник',
+    nowMin: 7 * 60 + 55
+  }).length, 1);
+  assert.equal(findNextDayScheduleReminderForUser({
+    user: onlyLessonUser,
+    days,
+    tomorrowISO: '2026-11-03',
+    tomorrowDayName: 'Вторник'
+  }), null);
+
+  // Strict ISO date prevents Sunday evening from sending previous week's Monday
+  assert.equal(findNextDayScheduleReminderForUser({
+    user: onlyNextDayUser,
+    days,
+    tomorrowISO: '2026-11-09',
+    tomorrowDayName: 'Понедельник'
+  }), null);
+});
+
+test('UserStore manages independent notification flags, >30 notifiedSlots retention, and legacy profile_card toggle expansion', async () => {
+  const tmpFile = path.join(os.tmpdir(), `radikmap-notif-store-${Date.now()}.json`);
+  try {
+    const store = new UserStore(tmpFile, { enableCloud: false });
+    await store.init();
+
+    const created = store.upsertUser('tg_9001', {
+      telegramId: 9001,
+      role: 'student',
+      targetName: '546',
+      lessonRemindersEnabled: true,
+      nextDayRemindersEnabled: false
+    });
+    assert.equal(created.lessonRemindersEnabled, true);
+    assert.equal(created.nextDayRemindersEnabled, false);
+    assert.equal(created.notificationsEnabled, true);
+    assert.equal(store.getUsersForNotifications().length, 1);
+
+    const bothOff = store.upsertUser('tg_9001', { lessonRemindersEnabled: false });
+    assert.equal(bothOff.lessonRemindersEnabled, false);
+    assert.equal(bothOff.nextDayRemindersEnabled, false);
+    assert.equal(bothOff.notificationsEnabled, false);
+    assert.equal(store.getUsersForNotifications().length, 0);
+
+    // Turning on only nextDay restores active notification candidacy
+    const nextDayOn = store.upsertUser('tg_9001', { nextDayRemindersEnabled: true });
+    assert.equal(nextDayOn.notificationsEnabled, true);
+    assert.equal(store.getUsersForNotifications().length, 1);
+
+    // Retains >30 notified slots (up to 120)
+    for (let i = 1; i <= 45; i++) {
+      store.upsertUser('tg_9001', { lastNotifiedSlot: `2026-11-02|slot_${i}` });
+    }
+    const rawUser = store.getUser('tg_9001');
+    assert.equal(rawUser.notifiedSlots.length, 45);
+
+    // Legacy stored toggle_notif button in profile_card expands automatically into two independent callbacks
+    store.saveBotTemplate('profile_card', '### Профиль\n{{lessonNotifStatus}} / {{nextDayNotifStatus}}', {
+      enabled: true,
+      buttons: [
+        { text: 'Уведомления {{notifStatus}}', type: 'callback', value: 'toggle_notif', style: 'primary' },
+        { text: 'Открыть (Профиль)', type: 'webapp', value: '{{profileUrl}}' }
+      ]
+    });
+    const rendered = store.renderBotMessage('profile_card', {
+      lessonNotifStatus: 'вкл ✅',
+      nextDayNotifStatus: 'выкл 🔕',
+      profileUrl: 'https://radikmap.ai.studio/?view=profile'
+    });
+    assert.ok(rendered.buttons.some(b => b.value === 'toggle_lesson_notif'));
+    assert.ok(rendered.buttons.some(b => b.value === 'toggle_nextday_notif'));
+    assert.ok(!rendered.buttons.some(b => b.value === 'toggle_notif'));
+  } finally {
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+  }
 });
 
 test('detectUserTone classifies rude, friendly, and neutral messages', () => {

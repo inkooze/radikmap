@@ -15,7 +15,7 @@
       document.documentElement.dataset.themePref = 'system';
     }
     try {
-      const APP_SW_VER = '1.6.0';
+      const APP_SW_VER = '1.6.5';
       if (localStorage.getItem('radikmap_sw_ver') !== APP_SW_VER && 'caches' in window) {
         caches.keys().then(function (keys) {
           keys.forEach(function (k) { caches.delete(k); });
@@ -33,12 +33,9 @@
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="shortcut icon" href="favicon.ico">
   <link rel="manifest" href="manifest.json">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="vendor/mdi/css/materialdesignicons.min.css">
-  <link rel="stylesheet" href="css/style.css?v=1.6.0">
+  <link rel="stylesheet" href="css/style.css?v=1.6.5">
   <script src="vendor/telegram/telegram-web-app.js"></script>
 </head>
 <body>
@@ -57,7 +54,7 @@
         </button>
 
         <input type="text" id="search-input"
-               placeholder="Поиск и выбор мест"
+               placeholder="Поиск аудиторий и мест"
                autocomplete="off"
                aria-label="Поиск аудитории, группы, преподавателя или вопрос ИИ'шке">
 
@@ -91,7 +88,7 @@
         <div class="quick-tags" id="quick-tags"></div>
         <div class="ai-inline-trigger hidden" id="ai-inline-trigger">
           <i class="mdi mdi-creation"></i>
-          <span>Спросить ИИ'шку: «<strong id="ai-inline-query"></strong>»</span>
+          <span class="ai-inline-trigger-text">Спросить ИИ'шку: «<strong id="ai-inline-query"></strong>»</span>
         </div>
         <div class="search-history" id="search-history"></div>
         <ul class="results" id="search-results"></ul>
@@ -140,7 +137,7 @@
       <div id="map-gps-banner" class="map-gps-banner hidden" role="status" aria-live="polite">
         <div class="map-gps-banner-main">
           <span class="map-gps-banner-dot" aria-hidden="true"></span>
-          <div class="map-gps-banner-info">
+          <div class="map-gps-banner-info" title="Диагностика GPS и калибровка по аудитории">
             <span id="map-gps-banner-text" class="map-gps-banner-title">Определение позиции…</span>
             <span id="map-gps-banner-sub" class="map-gps-banner-sub"></span>
           </div>
@@ -149,6 +146,7 @@
           </button>
         </div>
         <div class="map-gps-banner-actions">
+          <button type="button" id="map-gps-floor-sync-btn" class="map-gps-banner-btn floor-sync hidden" title="Перенести мою геопозицию на текущий этаж"></button>
           <button type="button" id="map-gps-refine-btn" class="map-gps-banner-btn" title="Указать точку на коридоре вручную">Уточнить</button>
         </div>
       </div>
@@ -252,10 +250,15 @@
         </div>
 
         <div id="user-tg-linked" class="user-tg-box hidden">
-          <label class="user-notif-toggle" for="user-notif-checkbox">
-            <input type="checkbox" id="user-notif-checkbox" class="user-notif-checkbox">
+          <label class="user-notif-toggle" for="user-notif-lesson-checkbox">
+            <input type="checkbox" id="user-notif-lesson-checkbox" class="user-notif-checkbox">
             <span class="user-notif-check-ui" aria-hidden="true"><i class="mdi mdi-check"></i></span>
-            <span class="user-notif-text">Уведомлять о парах в Telegram</span>
+            <span class="user-notif-text">За 15 минут до каждой пары</span>
+          </label>
+          <label class="user-notif-toggle" for="user-notif-nextday-checkbox">
+            <input type="checkbox" id="user-notif-nextday-checkbox" class="user-notif-checkbox">
+            <span class="user-notif-check-ui" aria-hidden="true"><i class="mdi mdi-check"></i></span>
+            <span class="user-notif-text">За сутки (сводка пар на завтра)</span>
           </label>
         </div>
       </div>
@@ -263,8 +266,8 @@
       <div class="user-dropdown-section" id="user-tg-section">
         <div class="user-dropdown-label">Авторизация в Telegram</div>
         <div id="user-tg-unlinked" class="user-tg-box">
-          <p class="user-tg-hint">Привяжите Telegram в один клик, чтобы выбрать свою группу или ФИО, вести личные заметки к парам, добавлять метки на карту и получать уведомления за 15 мин до пары:</p>
-          <a href="https://t.me/rgrtu_map_bot" target="_blank" rel="noopener" class="user-tg-bot-link" id="user-tg-deeplink">
+          <p class="user-tg-hint">Привяжите Telegram в один клик, чтобы выбрать свою группу или ФИО, вести личные заметки к парам, добавлять метки на карту и получать уведомления о парах в Telegram:</p>
+          <a href="https://t.me/radikmap_bot" target="_blank" rel="noopener" class="user-tg-bot-link" id="user-tg-deeplink">
             <i class="mdi mdi-send"></i> Войти через Telegram
           </a>
           <div class="user-tg-feedback hidden" id="user-tg-feedback"></div>
@@ -366,6 +369,6 @@
   </div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="js/app.js?v=1.6.0"></script>
+  <script type="module" src="js/app.js?v=1.6.5"></script>
 </body>
 </html>

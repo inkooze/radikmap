@@ -1,11 +1,31 @@
-const CACHE_NAME = 'rgrtu-map-v1.6.0';
+const CACHE_NAME = 'rgrtu-map-v1.6.5';
 
 const LOCAL_PRECACHE_URLS = [
   '/',
   '/index.html',
   '/favicon.ico',
-  '/css/style.css?v=1.6.0',
-  '/js/app.js?v=1.6.0',
+  '/css/style.css?v=1.6.5',
+  '/js/app.js?v=1.6.5',
+  '/js/app/config.js',
+  '/js/app/telegram.js',
+  '/js/app/utils.js',
+  '/js/app/state.js',
+  '/js/app/map.js',
+  '/js/app/panel.js',
+  '/js/app/history.js',
+  '/js/app/search.js',
+  '/js/app/ai-panel.js',
+  '/js/app/profile.js',
+  '/js/app/room-panel.js',
+  '/js/app/schedule-parser.js',
+  '/js/app/schedule-offline.js',
+  '/js/app/schedule-export.js',
+  '/js/app/schedule-view.js',
+  '/js/app/routing.js',
+  '/js/app/stack-3d.js',
+  '/js/app/community.js',
+  '/js/app/gps-engine.js',
+  '/js/app/gps.js',
   '/vendor/leaflet/leaflet.css',
   '/vendor/leaflet/leaflet.js',
   '/vendor/mdi/css/materialdesignicons.min.css',
@@ -172,8 +192,10 @@ self.addEventListener('fetch', (event) => {
           .catch(async () => {
             const exact = await caches.match(event.request);
             if (exact) return exact;
-            const byPath = await caches.match(event.request, { ignoreSearch: true });
-            if (byPath) return byPath;
+            if (url.pathname === '/api/schedule-directory' || url.pathname === '/api/free-now') {
+              const byPath = await caches.match(event.request, { ignoreSearch: true });
+              if (byPath) return byPath;
+            }
             return new Response(
               JSON.stringify({
                 offline: true,

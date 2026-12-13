@@ -858,6 +858,13 @@ async function loadAllAdminData() {
 
 // ================ ВКЛАДКА 1: ПОЛЬЗОВАТЕЛИ ================
 
+function getUserNotifFlags(u) {
+  const legacy = !u || u.notificationsEnabled !== false;
+  const lesson = (u && u.lessonRemindersEnabled !== undefined) ? Boolean(u.lessonRemindersEnabled) : legacy;
+  const nextDay = (u && u.nextDayRemindersEnabled !== undefined) ? Boolean(u.nextDayRemindersEnabled) : legacy;
+  return { lesson, nextDay, any: lesson || nextDay };
+}
+
 function renderUsersTab() {
   const total = state.users.length;
   const q = state.userSearch.toLowerCase().replace(/ё/g, 'е').trim();
@@ -865,7 +872,7 @@ function renderUsersTab() {
     if (state.userFilter === 'telegram' && !u.telegramId) return false;
     if (state.userFilter === 'student' && (u.role || 'student') !== 'student') return false;
     if (state.userFilter === 'lecturer' && u.role !== 'lecturer') return false;
-    if (state.userFilter === 'notif' && !(u.telegramId && u.targetName && u.notificationsEnabled !== false)) return false;
+    if (state.userFilter === 'notif' && !(u.telegramId && u.targetName && getUserNotifFlags(u).any)) return false;
 
     if (!q) return true;
     const hay = `${u.id} ${u.telegramId || ''} ${u.firstName || ''} ${u.username || ''} ${u.targetName || ''}`
@@ -901,9 +908,15 @@ function renderUsersTab() {
 
     const roleLabel = u.role === 'lecturer' ? 'Преподаватель' : 'Студент';
     const targetLabel = u.targetName || 'не выбрано';
-    const notifStatus = u.notificationsEnabled !== false
-      ? (u.telegramId && u.targetName ? 'Включены · активны' : 'Включены (ждёт привязки)')
-      : 'Выключены';
+    const nFlags = getUserNotifFlags(u);
+    let notifStatus = 'Выключены';
+    if (nFlags.lesson && nFlags.nextDay) {
+      notifStatus = (u.telegramId && u.targetName) ? '15 мин ✓ · За сутки ✓' : 'Включены (ждёт привязки)';
+    } else if (nFlags.lesson) {
+      notifStatus = 'Только за 15 мин';
+    } else if (nFlags.nextDay) {
+      notifStatus = 'Только за сутки';
+    }
     const slotsCount = Array.isArray(u.notifiedSlots) ? u.notifiedSlots.length : (u.lastNotifiedSlot ? 1 : 0);
     const favCount = Array.isArray(u.favorites) ? u.favorites.length : 0;
     const recentCount = u.recentViews && typeof u.recentViews === 'object' ? Object.keys(u.recentViews).length : 0;
@@ -1167,7 +1180,8 @@ function openUserModal(userId = null) {
   const tgInput = document.getElementById('edit-user-tgid');
   const unInput = document.getElementById('edit-user-username');
   const roleSel = document.getElementById('edit-user-role');
-  const notifCheck = document.getElementById('edit-user-notif');
+  const notifLessonCheck = document.getElementById('edit-user-notif-lesson');
+  const notifNextDayCheck = document.getElementById('edit-user-notif-nextday');
   const deleteBtn = document.getElementById('btn-user-modal-delete');
 
   const existing = userId ? state.users.find(u => u.id === userId) : null;
@@ -1178,7 +1192,9 @@ function openUserModal(userId = null) {
   if (tgInput) tgInput.value = existing && existing.telegramId ? String(existing.telegramId) : '';
   if (unInput) unInput.value = existing ? (existing.username || '') : '';
   if (roleSel) roleSel.value = existing && existing.role === 'lecturer' ? 'lecturer' : 'student';
-  if (notifCheck) notifCheck.checked = existing ? existing.notificationsEnabled !== false : true;
+  const nFlags = getUserNotifFlags(existing);
+  if (notifLessonCheck) notifLessonCheck.checked = existing ? nFlags.lesson : true;
+  if (notifNextDayCheck) notifNextDayCheck.checked = existing ? nFlags.nextDay : true;
 
   if (deleteBtn) {
     deleteBtn.style.display = existing ? 'inline-flex' : 'none';
@@ -1197,7 +1213,8 @@ async function saveUserFromModal() {
   const tgVal = document.getElementById('edit-user-tgid')?.value.trim() || '';
   const unVal = (document.getElementById('edit-user-username')?.value || '').replace(/^@/, '').trim();
   const roleVal = document.getElementById('edit-user-role')?.value || 'student';
-  const notifVal = Boolean(document.getElementById('edit-user-notif')?.checked);
+  const lessonVal = Boolean(document.getElementById('edit-user-notif-lesson')?.checked);
+  const nextDayVal = Boolean(document.getElementById('edit-user-notif-nextday')?.checked);
 
   const existing = state.editingUserId ? state.users.find(u => u.id === state.editingUserId) : null;
 
@@ -1212,7 +1229,9 @@ async function saveUserFromModal() {
         role: roleVal,
         targetName: existing ? (existing.targetName || '') : '',
         theme: existing ? (existing.theme || 'system') : 'system',
-        notificationsEnabled: notifVal,
+        notificationsEnabled: lessonVal || nextDayVal,
+        lessonRemindersEnabled: lessonVal,
+        nextDayRemindersEnabled: nextDayVal,
         favorites: existing && Array.isArray(existing.favorites) ? existing.favorites : [],
         recentViews: existing && existing.recentViews ? existing.recentViews : {},
         resetNotifiedSlots: false
@@ -1618,7 +1637,9 @@ function updateLiveTemplatePreview() {
     username: 'r0mchik22',
     role: 'Студент',
     target: '546М',
-    notifStatus: 'включены ✅'
+    notifStatus: 'включены ✅',
+    lessonNotifStatus: 'вкл ✅',
+    nextDayNotifStatus: 'вкл ✅'
   };
   for (const v of (tpl.variables || [])) {
     sampleVars[v.key] = v.sample || '';
@@ -1703,7 +1724,7 @@ function renderCloudTab() {
 
 function classifyRoomFilterGroup(type) {
   const t = String(type || '').toLowerCase();
-  if (t === 'classroom' || t === 'auditorium' || t === 'lecture') return 'classroom';
+  if (t === 'room' || t === 'classroom' || t === 'auditorium' || t === 'lecture') return 'classroom';
   if (t === 'department' || t === 'kafedra' || t === 'chair' || t === 'teacher') return 'department';
   if (t === 'lab' || t === 'laboratory') return 'lab';
   if (t === 'deanery' || t === 'dekanat' || t === 'admin' || t === 'office') return 'deanery';

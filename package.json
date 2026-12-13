@@ -4,8 +4,9 @@
   "description": "Интерактивная карта РГРТУ с Telegram-ботом",
   "scripts": {
     "dev": "node server.js",
-    "build": "node --check server.js && node --check bot.js && node --check js/user-store.js && node --check js/graph-utils.js && node --check js/ai-orchestrator.js && node --check js/app.js && node --check js/editor.js && node --check js/admin.js",
-    "lint": "node --check server.js && node --check bot.js && node --check js/user-store.js && node --check js/graph-utils.js && node --check js/ai-orchestrator.js && node --check js/app.js && node --check js/editor.js && node --check js/admin.js",
+    "build": "node scripts/check-syntax.js",
+    "lint": "node scripts/check-syntax.js",
+    "test": "node --test js/v12-logic.test.js js/graph-utils.test.js js/app-modules.test.js js/gps-engine.test.js js/ai-stage4.test.js src/server/server-modules.test.js js/stage5-audit.test.js",
     "start": "node server.js",
     "bot": "node bot.js"
   },

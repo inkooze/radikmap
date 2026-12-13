@@ -765,6 +765,9 @@ function parseRaspSchedulePageHtml(html, options = {}) {
   const baseYear = selectedWeek && selectedWeek.value
     ? Number(selectedWeek.value.slice(0, 4)) || fallbackYear
     : fallbackYear;
+  const startMonthNum = selectedWeek && selectedWeek.value
+    ? Number(selectedWeek.value.slice(5, 7)) || 0
+    : 0;
 
   if (!html || html.includes('Расписание не найдено') || html.includes('Для просмотра расписания выберите')) {
     return { empty: true, days: [], availableWeeks, selectedWeek };
@@ -799,7 +802,8 @@ function parseRaspSchedulePageHtml(html, options = {}) {
       if (parts.length === 2 && RU_MONTHS_MAP[parts[1].toLowerCase()]) {
         const day = parts[0].padStart(2, '0');
         const month = RU_MONTHS_MAP[parts[1].toLowerCase()];
-        isoDate = `${baseYear}-${month}-${day}`;
+        const yr = (startMonthNum === 12 && month === '01') ? (baseYear + 1) : baseYear;
+        isoDate = `${yr}-${month}-${day}`;
       }
       days.push({ date: isoDate, dateLabel: dateStr, dayName, lessons: [] });
     }
@@ -1177,9 +1181,25 @@ function consolidateSameSlotLessons(rawLessons = []) {
   return consolidated;
 }
 
+function resolveUserNotificationFlags(user) {
+  const legacy = !user || user.notificationsEnabled !== false;
+  const lessonRemindersEnabled = (user && user.lessonRemindersEnabled !== undefined)
+    ? Boolean(user.lessonRemindersEnabled)
+    : legacy;
+  const nextDayRemindersEnabled = (user && user.nextDayRemindersEnabled !== undefined)
+    ? Boolean(user.nextDayRemindersEnabled)
+    : legacy;
+  return {
+    lessonRemindersEnabled,
+    nextDayRemindersEnabled,
+    notificationsEnabled: lessonRemindersEnabled || nextDayRemindersEnabled
+  };
+}
+
 /**
  * Finds upcoming lessons starting within [minLead, maxLead] minutes (default 1..15 min)
- * for a Telegram-subscribed user, with fallback matching by weekday name if ISO date differs.
+ * for a Telegram-subscribed user. When days carry ISO dates and strictDateMatch is enabled,
+ * refuses to match a different week by weekday name alone (preventing parity mismatches).
  */
 function findUpcomingLessonRemindersForUser({
   user,
@@ -1188,13 +1208,16 @@ function findUpcomingLessonRemindersForUser({
   todayDayName = '',
   nowMin = 0,
   minLead = 1,
-  maxLead = 15
+  maxLead = 15,
+  strictDateMatch = true
 }) {
-  if (!user || !user.telegramId || !user.notificationsEnabled || !user.targetName) return [];
+  if (!user || !user.telegramId || !user.targetName) return [];
+  if (!resolveUserNotificationFlags(user).lessonRemindersEnabled) return [];
   if (!Array.isArray(days) || days.length === 0) return [];
 
+  const hasExplicitDates = days.some(d => d && Boolean(d.date));
   let todayDay = todayISO ? days.find(d => d && d.date === todayISO) : null;
-  if (!todayDay && todayDayName) {
+  if (!todayDay && todayDayName && (!strictDateMatch || !todayISO || !hasExplicitDates)) {
     const normTarget = String(todayDayName).trim().toLowerCase();
     todayDay = days.find(d => d && String(d.dayName || '').trim().toLowerCase() === normTarget);
   }
@@ -1250,13 +1273,16 @@ function findNextDayScheduleReminderForUser({
   user,
   days = [],
   tomorrowISO = '',
-  tomorrowDayName = ''
+  tomorrowDayName = '',
+  strictDateMatch = true
 }) {
-  if (!user || !user.telegramId || !user.notificationsEnabled || !user.targetName) return null;
+  if (!user || !user.telegramId || !user.targetName) return null;
+  if (!resolveUserNotificationFlags(user).nextDayRemindersEnabled) return null;
   if (!Array.isArray(days) || days.length === 0) return null;
 
+  const hasExplicitDates = days.some(d => d && Boolean(d.date));
   let tomorrowDay = tomorrowISO ? days.find(d => d && d.date === tomorrowISO) : null;
-  if (!tomorrowDay && tomorrowDayName) {
+  if (!tomorrowDay && tomorrowDayName && (!strictDateMatch || !tomorrowISO || !hasExplicitDates)) {
     const normTarget = String(tomorrowDayName).trim().toLowerCase();
     tomorrowDay = days.find(d => d && String(d.dayName || '').trim().toLowerCase() === normTarget);
   }
@@ -1575,7 +1601,7 @@ function computeCommonWindowsFromDays(daysA = [], daysB = [], bellSlots = [], da
 
   const slotKeyOf = (timeStr) => {
     const m = String(timeStr || '').match(/^(\d{1,2}:\d{2})/);
-    return m ? m[1] : '';
+    return m ? m[1].padStart(5, '0') : '';
   };
 
   const results = [];
@@ -1695,6 +1721,7 @@ module.exports = {
   buildGroupCheatSheet,
   computeCameraPivotRotationOffset,
   consolidateSameSlotLessons,
+  resolveUserNotificationFlags,
   findUpcomingLessonRemindersForUser,
   findNextDayScheduleReminderForUser,
   detectUserTone,

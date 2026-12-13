@@ -1,0 +1,44 @@
+name: RadikMap Telegram Notifications Cron
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mon-Sat 07:00-21:55 MSK (04:00-18:55 UTC): keeps AI Studio container warm & triggers 15-min + 18:00 reminders
+    - cron: '*/5 4-18 * * 1-6'
+    # Sunday 18:00-22:55 MSK (15:00-19:55 UTC): delivers next-day summary for Monday classes
+    - cron: '*/5 15-19 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radikmap-notifications-cron
+  cancel-in-progress: true
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Trigger RadikMap notification scheduler
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -e
+          URL="https://radikmap.ai.studio/api/internal/cron-tick"
+          echo "Pinging $URL ..."
+          for attempt in 1 2; do
+            if [ -n "$CRON_SECRET" ]; then
+              RESP=$(curl -fsS --max-time 25 -X POST "$URL" -H "Accept: application/json" -H "X-Cron-Secret: $CRON_SECRET") || RESP=""
+            else
+              RESP=$(curl -fsS --max-time 25 -X POST "$URL" -H "Accept: application/json") || RESP=""
+            fi
+            if [ -n "$RESP" ]; then
+              echo "OK (attempt $attempt): $RESP"
+              exit 0
+            fi
+            echo "Attempt $attempt failed (container may be cold-starting), retrying in 4s..."
+            sleep 4
+          done
+          echo "Failed to reach $URL after 2 attempts"
+          exit 1

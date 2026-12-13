@@ -18,8 +18,50 @@ const DEFAULT_BOT_CONFIG = {
   scheduleMergeSubgroups: true,
   scheduleOpenAllDays: false,
   defaultButtonMode: 'inline',
-  defaultButtonsPerRow: 1
+  defaultButtonsPerRow: 1,
+  nextDayReminderTime: '18:00'
 };
+
+function resolveUserNotificationFlags(u) {
+  const legacy = !u || u.notificationsEnabled !== false;
+  const lessonRemindersEnabled = (u && u.lessonRemindersEnabled !== undefined)
+    ? Boolean(u.lessonRemindersEnabled)
+    : legacy;
+  const nextDayRemindersEnabled = (u && u.nextDayRemindersEnabled !== undefined)
+    ? Boolean(u.nextDayRemindersEnabled)
+    : legacy;
+  return {
+    lessonRemindersEnabled,
+    nextDayRemindersEnabled,
+    notificationsEnabled: lessonRemindersEnabled || nextDayRemindersEnabled
+  };
+}
+
+function formatNotificationStatusLabels(u) {
+  const { lessonRemindersEnabled, nextDayRemindersEnabled } = resolveUserNotificationFlags(u);
+  const lessonNotifStatus = lessonRemindersEnabled ? 'вкл ✅' : 'выкл 🔕';
+  const nextDayNotifStatus = nextDayRemindersEnabled ? 'вкл ✅' : 'выкл 🔕';
+  let notifStatus = 'выключены 🔕';
+  if (lessonRemindersEnabled && nextDayRemindersEnabled) notifStatus = 'включены ✅';
+  else if (lessonRemindersEnabled) notifStatus = 'только за 15 мин ✅';
+  else if (nextDayRemindersEnabled) notifStatus = 'только за сутки ✅';
+  return {
+    lessonRemindersEnabled,
+    nextDayRemindersEnabled,
+    lessonNotifStatus,
+    nextDayNotifStatus,
+    notifStatus
+  };
+}
+
+function normalizeNextDayReminderTime(rawTime) {
+  const s = String(rawTime || '').trim();
+  const m = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return '18:00';
+  const hh = Math.max(12, Math.min(22, parseInt(m[1], 10)));
+  const mm = Math.max(0, Math.min(59, parseInt(m[2], 10)));
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
 
 const DEFAULT_BOT_TEMPLATES = {
   start_welcome: {
@@ -112,7 +154,9 @@ const DEFAULT_BOT_TEMPLATES = {
       { key: 'username', label: 'Telegram @username', sample: 'roman_rsreu' },
       { key: 'role', label: 'Роль (Студент / Преподаватель)', sample: 'Студент' },
       { key: 'target', label: 'Выбранная группа или ФИО', sample: '546' },
-      { key: 'notifStatus', label: 'Статус уведомлений', sample: 'включены ✅' },
+      { key: 'notifStatus', label: 'Общий статус уведомлений', sample: 'включены ✅' },
+      { key: 'lessonNotifStatus', label: 'Напоминания за 15 мин до пары', sample: 'вкл ✅' },
+      { key: 'nextDayNotifStatus', label: 'Сводка пар на завтра (за сутки)', sample: 'вкл ✅' },
       { key: 'profileUrl', label: 'Ссылка на профиль', sample: 'https://radikmap.ai.studio/?view=profile' },
       { key: 'scheduleUrl', label: 'Ссылка на расписание', sample: 'https://radikmap.ai.studio/?view=schedule' },
       { key: 'webappUrl', label: 'Ссылка на карту', sample: 'https://radikmap.ai.studio/' }
@@ -123,10 +167,12 @@ const DEFAULT_BOT_TEMPLATES = {
       '| :--- | :--- |\n' +
       '| 🎓 Статус | *{{role}}* |\n' +
       '| 📅 Расписание | =={{target}}== |\n' +
-      '| 🔔 Напоминания за 15 мин | *{{notifStatus}}* |\n\n' +
+      '| 🔔 За 15 мин до пары | *{{lessonNotifStatus}}* |\n' +
+      '| 🌙 За сутки (на завтра) | *{{nextDayNotifStatus}}* |\n\n' +
       '> 💡 Сменить учебную группу или преподавателя можно на сайте в меню профиля (👤) — бот подхватит изменения мгновенно.',
     defaultButtons: [
-      { text: '🔔 Уведомления (Вкл / Выкл)', type: 'callback', value: 'toggle_notif', style: 'primary' },
+      { text: '🔔 За 15 мин: {{lessonNotifStatus}}', type: 'callback', value: 'toggle_lesson_notif', style: 'primary' },
+      { text: '🌙 За сутки: {{nextDayNotifStatus}}', type: 'callback', value: 'toggle_nextday_notif' },
       { text: '📅 Настроить профиль на сайте', type: 'webapp', value: '{{profileUrl}}' }
     ]
   },
@@ -554,22 +600,40 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
     return `ZXVINLINECODE${idx}VXZ`;
   });
 
-  // 4. Сворачиваемые блоки :::collapse [open] Title\n...\n::: -> <blockquote expandable>
+  // 4. Сворачиваемые блоки :::collapse и :::pullquote выносим до построчной обработки,
+  // чтобы избежать вложенных <blockquote> внутри <blockquote expandable>
+  const collapseBlocks = [];
+  const collapseSafeBody = (rawBody) => String(rawBody || '')
+    .trim()
+    .split('\n')
+    .map(l => formatTelegramLineBlockElements(l.replace(/^(?:\*\*&gt;|&gt;{1,3})\s?/, '• ')))
+    .join('\n');
+
   text = text.replace(/:::collapse(?:\s+(?:open\s+)?([^\n]*))?\n?([\s\S]*?)\n?:::/gi, (_, title, body) => {
     const head = title && title.trim() ? `<b>${title.trim()}</b>\n` : '';
-    const innerLines = String(body || '').trim().split('\n').map(formatTelegramLineBlockElements).join('\n');
-    return `<blockquote expandable>${head}${innerLines}</blockquote>`;
+    const idx = collapseBlocks.length;
+    collapseBlocks.push(`<blockquote expandable>${head}${collapseSafeBody(body)}</blockquote>`);
+    return `ZXVCOLLAPSEBLOCK${idx}VXZ`;
   });
 
   // Выносная цитата :::pullquote\n...\n::: -> <blockquote> в legacy fallback
   text = text.replace(/:::pullquote\s*\n?([\s\S]*?)\n?:::/gi, (_, body) => {
-    const innerLines = String(body || '').trim().split('\n').map(formatTelegramLineBlockElements).join('\n');
-    return `<blockquote>${innerLines}</blockquote>`;
+    const idx = collapseBlocks.length;
+    collapseBlocks.push(`<blockquote>${collapseSafeBody(body)}</blockquote>`);
+    return `ZXVCOLLAPSEBLOCK${idx}VXZ`;
   });
 
   // 5. Ссылки [текст](https://...)
-  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|ZXVVARTOKEN\d+VXZ)\)/g, (_, label, url) => {
-    return `<a href="${url}">${label}</a>`;
+  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|tg:\/\/[^\s)]+|ZXVVARTOKEN\d+VXZ)\)/g, (_, label, rawUrl) => {
+    let resolvedUrl = rawUrl;
+    const varMatch = rawUrl.match(/^ZXVVARTOKEN(\d+)VXZ$/);
+    if (varMatch) {
+      resolvedUrl = String(varTokens[Number(varMatch[1])] || '').trim();
+    }
+    if (!/^(?:https?:\/\/|tg:\/\/)/i.test(resolvedUrl)) {
+      return label;
+    }
+    return `<a href="${resolvedUrl}">${label}</a>`;
   });
 
   // 6. Построчная обработка + таблицы в шаблоне
@@ -661,7 +725,8 @@ function renderTelegramMarkdownToHtml(markdownText, variables = {}) {
   text = text.replace(/(^|[\s(>«"'—–-])\*([^\n*]+)\*(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<b>$2</b>');
   text = text.replace(/(^|[\s(>«"'—–-])_([^\n_]+)_(?=$|[\s).,!?:;»"'<—–-])/gm, '$1<i>$2</i>');
 
-  // 14. Возвращаем инлайн-код, блоки кода и значения переменных
+  // 14. Возвращаем инлайн-код, блоки кода, сворачиваемые блоки и значения переменных
+  text = text.replace(/ZXVCOLLAPSEBLOCK(\d+)VXZ/g, (_, idx) => collapseBlocks[Number(idx)] || '');
   text = text.replace(/ZXVINLINECODE(\d+)VXZ/g, (_, idx) => inlineCodes[Number(idx)] || '');
   text = text.replace(/ZXVCODEBLOCK(\d+)VXZ/g, (_, idx) => codeBlocks[Number(idx)] || '');
   text = text.replace(/ZXVVARTOKEN(\d+)VXZ/g, (_, idx) => varTokens[Number(idx)] || '');
@@ -760,8 +825,16 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
       return `ZXVRICHCODE${idx}VXZ`;
     });
 
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|tg:\/\/[^\s)]+|ZXVVARTOKEN\d+VXZ)\)/g, (_, label, url) => {
-      return `<a href="${url}">${label}</a>`;
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|tg:\/\/[^\s)]+|ZXVVARTOKEN\d+VXZ)\)/g, (_, label, rawUrl) => {
+      let resolvedUrl = rawUrl;
+      const varMatch = rawUrl.match(/^ZXVVARTOKEN(\d+)VXZ$/);
+      if (varMatch) {
+        resolvedUrl = String(varTokens[Number(varMatch[1])] || '').trim();
+      }
+      if (!/^(?:https?:\/\/|tg:\/\/)/i.test(resolvedUrl)) {
+        return label;
+      }
+      return `<a href="${resolvedUrl}">${label}</a>`;
     });
 
     s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
@@ -828,9 +901,13 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
         continue;
       }
 
-      // Многострочная выносная цитата :::pullquote ... ::: -> <aside>
-      if (/^:::pullquote\s*$/i.test(trimmed)) {
+      // Многострочная выносная цитата :::pullquote [text] ... ::: -> <aside>
+      const pullStart = trimmed.match(/^:::pullquote(?:\s+(.*))?$/i);
+      if (pullStart) {
         const pullLines = [];
+        if (pullStart[1] && pullStart[1].trim()) {
+          pullLines.push(formatRichInline(pullStart[1].trim()));
+        }
         i++;
         while (i < lineList.length && !/^:::\s*$/.test(lineList[i])) {
           pullLines.push(formatRichInline(lineList[i].trim()));
@@ -973,7 +1050,7 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
         const cur = lineList[i];
         const curTrim = cur.trim();
         if (!curTrim) break;
-        if (
+        if (pLines.length > 0 && (
           /^ZXVCODEBLOCK\d+VXZ$/.test(curTrim) ||
           /^\s*(?:---+|───+|\*\*\*+)\s*$/.test(cur) ||
           /^:::(?:collapse|pullquote)/i.test(cur) ||
@@ -985,7 +1062,7 @@ function renderTelegramMarkdownToRichHtml(markdownText, variables = {}) {
           /^\s*(?:[-*•]\s+)?\[\s*(?:[xXхХ✓✔]|\s*)\s*\]\s+/.test(cur) ||
           /^\s*[-*•]\s+/.test(cur) ||
           /^\s*\d+\.\s+/.test(cur)
-        ) {
+        )) {
           break;
         }
         pLines.push(formatRichInline(cur));
@@ -1125,6 +1202,10 @@ function splitGroupAndLecturer(groupStr, lecturerStr) {
     subgroup,
     lecturer: normalizedLecturer
   };
+}
+
+function isCloudSyncDisabledByEnv() {
+  return /^(1|true|yes|on)$/i.test(String(process.env.DISABLE_CLOUD_SYNC || '').trim());
 }
 
 function loadFirebaseCloudConfig() {
@@ -1431,16 +1512,16 @@ const DEFAULT_SITE_GUIDE = [
   '',
   '## Гибридный GPS и геопозиция',
   'Кнопка геопозиции (прицел) включает отслеживание: сигнал GPS пересчитывается в координаты SVG-плана корпуса и автоматически примагничивается (Map-Matching) к ближайшему коридору.',
-  'Если GPS активен, ИИ\'шка и конструктор маршрутов автоматически строят путь от вашей текущей точки (`__GPS__`).',
+  'Если GPS активен, ИИ\'шка и конструктор маршрутов автоматически строят путь от вашей текущей геопозиции.',
   '',
   '## Расписание, шпаргалка группы и заметки к парам',
   'Вкладка «Расписание» и кнопка в профиле открывают полную сетку пар по неделям (Числитель / Знаменатель) для любой группы, преподавателя или аудитории.',
-  'Для учебных групп доступна кнопка «Шпаргалка» — единая сводка по всем предметам, преподавателям и кафедрам группы. Внутри любой пары авторизованные пользователи могут оставлять личные заметки.',
+  'В меню профиля для учебных групп доступна кнопка «Шпаргалка» — единая сводка по всем предметам, преподавателям и кафедрам группы. Внутри любой пары авторизованные пользователи могут оставлять личные заметки.',
   '',
   '## Пользовательские метки (розетки, кофе, Wi-Fi) и отзывы',
   'Авторизованные через Telegram пользователи могут ставить личные метки (розетки, Wi-Fi, кофе-поинты, перекрытия) прямо на карте и отправлять их на модерацию, чтобы они стали видимы всем студентам, а также оставлять отзывы к помещениям.',
   '',
-  '## Умная ИИ\'шка v1.5',
+  '## Умная ИИ\'шка',
   'Нажмите кнопку «ИИ\'шка» в поисковой панели. Помощник знает текущее московское время, номер и чётность недели, ваш профиль и геопозицию. Спрашивайте: расписание на конкретный день, свободные аудитории на этаже, «где сейчас преподаватель», «успею ли поесть на перемене», «общие окна с группой», «тихая аудитория с розеткой», а также вопросы по работе сайта.',
   'При полном закрытии чата ИИ\'шки (кнопка `✕`) подсветка свободных или найденных аудиторий на карте автоматически отключается.',
   '',
@@ -1471,7 +1552,12 @@ function sanitizeCustomFact(item, idx = 0) {
 function normalizeKnowledgeBase(raw) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const hasGuide = typeof src.siteGuide === 'string' && src.siteGuide.trim().length > 0;
-  const siteGuide = hasGuide ? src.siteGuide.slice(0, 40000) : DEFAULT_SITE_GUIDE;
+  const rawGuide = hasGuide ? src.siteGuide.slice(0, 40000) : DEFAULT_SITE_GUIDE;
+  const siteGuide = rawGuide
+    .replace(/\(__GPS__\)/g, '(ваше текущее местоположение)')
+    .replace(/__GPS__/g, 'ваше текущее местоположение')
+    .replace(/Умная ИИ['’]?шка\s+v1\.5\b/gi, "Умная ИИ'шка")
+    .replace(/\s+v1\.5\b/gi, '');
   const customFacts = Array.isArray(src.customFacts)
     ? src.customFacts.map((f, i) => sanitizeCustomFact(f, i)).filter(Boolean).slice(0, 150)
     : [];
@@ -1493,14 +1579,17 @@ function mergeUserRecords(existing, incoming) {
   const newer = incomingTime >= existingTime ? incoming : existing;
   const older = incomingTime >= existingTime ? existing : incoming;
 
+  const resetAtMax = Math.max(Number(older.notifiedSlotsResetAt) || 0, Number(newer.notifiedSlotsResetAt) || 0);
+  const olderSlotsAllowed = (Number(older.updatedAt) || 0) > resetAtMax && !older.resetNotifiedSlots;
+  const newerSlotsAllowed = (Number(newer.updatedAt) || 0) >= resetAtMax;
   const mergedNotified = Array.from(new Set([
-    ...(Array.isArray(older.notifiedSlots) ? older.notifiedSlots : []),
-    ...(Array.isArray(newer.notifiedSlots) ? newer.notifiedSlots : []),
-    older.lastNotifiedSlot,
-    newer.lastNotifiedSlot
-  ].filter(Boolean))).slice(-80);
+    ...(olderSlotsAllowed && Array.isArray(older.notifiedSlots) ? older.notifiedSlots : []),
+    ...(newerSlotsAllowed && Array.isArray(newer.notifiedSlots) ? newer.notifiedSlots : []),
+    ...(olderSlotsAllowed && older.lastNotifiedSlot ? [older.lastNotifiedSlot] : []),
+    ...(newerSlotsAllowed && newer.lastNotifiedSlot ? [newer.lastNotifiedSlot] : [])
+  ].filter(Boolean))).slice(-120);
 
-  const mergedFavorites = (Array.isArray(newer.favorites) && newer.favorites.length > 0)
+  const mergedFavorites = Array.isArray(newer.favorites)
     ? newer.favorites
     : (Array.isArray(older.favorites) ? older.favorites : []);
 
@@ -1509,14 +1598,28 @@ function mergeUserRecords(existing, incoming) {
     ...(newer.recentViews && typeof newer.recentViews === 'object' ? newer.recentViews : {})
   };
 
-  const mergedLessonNotes = {
-    ...(older.lessonNotes && typeof older.lessonNotes === 'object' ? older.lessonNotes : {}),
-    ...(newer.lessonNotes && typeof newer.lessonNotes === 'object' ? newer.lessonNotes : {})
-  };
+  const mergedLessonNotes = (newer.lessonNotes && typeof newer.lessonNotes === 'object' && incomingTime !== existingTime)
+    ? { ...newer.lessonNotes }
+    : {
+        ...(older.lessonNotes && typeof older.lessonNotes === 'object' ? older.lessonNotes : {}),
+        ...(newer.lessonNotes && typeof newer.lessonNotes === 'object' ? newer.lessonNotes : {})
+      };
 
   const mergedLocalMarkers = Array.isArray(newer.localMarkers)
     ? sanitizeLocalMarkers(newer.localMarkers)
     : sanitizeLocalMarkers(older.localMarkers);
+
+  const olderFlags = resolveUserNotificationFlags(older);
+  const mergedLessonReminders = newer.lessonRemindersEnabled !== undefined
+    ? Boolean(newer.lessonRemindersEnabled)
+    : (newer.notificationsEnabled !== undefined && older.lessonRemindersEnabled === undefined
+      ? Boolean(newer.notificationsEnabled)
+      : olderFlags.lessonRemindersEnabled);
+  const mergedNextDayReminders = newer.nextDayRemindersEnabled !== undefined
+    ? Boolean(newer.nextDayRemindersEnabled)
+    : (newer.notificationsEnabled !== undefined && older.nextDayRemindersEnabled === undefined
+      ? Boolean(newer.notificationsEnabled)
+      : olderFlags.nextDayRemindersEnabled);
 
   return {
     ...older,
@@ -1528,9 +1631,9 @@ function mergeUserRecords(existing, incoming) {
     targetName: newer.targetName !== undefined && (newer.targetName || newer.explicitClear)
       ? newer.targetName
       : (older.targetName || ''),
-    notificationsEnabled: newer.notificationsEnabled !== undefined
-      ? Boolean(newer.notificationsEnabled)
-      : (older.notificationsEnabled !== false),
+    notificationsEnabled: mergedLessonReminders || mergedNextDayReminders,
+    lessonRemindersEnabled: mergedLessonReminders,
+    nextDayRemindersEnabled: mergedNextDayReminders,
     theme: newer.theme || older.theme || 'system',
     favorites: mergedFavorites,
     recentViews: mergedRecentViews,
@@ -1581,6 +1684,7 @@ function normalizeBotConfig(raw = {}) {
   const scheduleOpenAllDays = src.scheduleOpenAllDays !== undefined ? Boolean(src.scheduleOpenAllDays) : DEFAULT_BOT_CONFIG.scheduleOpenAllDays;
   const defaultButtonMode = ['inline', 'embedded', 'none'].includes(src.defaultButtonMode) ? src.defaultButtonMode : DEFAULT_BOT_CONFIG.defaultButtonMode;
   const defaultButtonsPerRow = Number(src.defaultButtonsPerRow) === 2 ? 2 : 1;
+  const nextDayReminderTime = normalizeNextDayReminderTime(src.nextDayReminderTime || DEFAULT_BOT_CONFIG.nextDayReminderTime);
 
   return {
     webappUrl,
@@ -1591,7 +1695,8 @@ function normalizeBotConfig(raw = {}) {
     scheduleMergeSubgroups,
     scheduleOpenAllDays,
     defaultButtonMode,
-    defaultButtonsPerRow
+    defaultButtonsPerRow,
+    nextDayReminderTime
   };
 }
 
@@ -1626,7 +1731,8 @@ class UserStore {
     this._dirty = false;
     const isDefaultStore = path.resolve(filePath) === path.resolve(DEFAULT_USERS_FILE);
     this._isDefaultStore = isDefaultStore;
-    const shouldUseCloud = options.enableCloud !== undefined ? Boolean(options.enableCloud) : isDefaultStore;
+    this._cloudDisabledByEnv = isCloudSyncDisabledByEnv();
+    const shouldUseCloud = !this._cloudDisabledByEnv && (options.enableCloud !== undefined ? Boolean(options.enableCloud) : isDefaultStore);
     this._cloudConfig = shouldUseCloud ? loadFirebaseCloudConfig() : null;
     this._cloudReady = false;
     this._cloudSyncing = false;
@@ -1683,7 +1789,11 @@ class UserStore {
     this._initPromise = (async () => {
       this.load();
       if (!this._cloudConfig) {
-        console.log('[users/db] Облачная конфигурация не найдена, используется локальный файл data/users.json');
+        if (this._cloudDisabledByEnv) {
+          console.log('[users/db] Облачная синхронизация отключена (DISABLE_CLOUD_SYNC=1), используется локальный файл data/users.json');
+        } else {
+          console.log('[users/db] Облачная конфигурация не найдена, используется локальный файл data/users.json');
+        }
         return false;
       }
       const ok = await this.pullFromCloud(true);
@@ -1802,15 +1912,18 @@ class UserStore {
         return false;
       }
 
-      // Дополнительно читаем коллекцию radikmap_users (индивидуальные профили)
+      // Дополнительно читаем коллекцию radikmap_users (индивидуальные профили) с пагинацией
+      const deletedUserIds = new Set();
       try {
-        const usersColUrl = `${baseUrl}/radikmap_users?pageSize=250&key=${apiKey}`;
-        const colResp = await fetch(usersColUrl, {
-          method: 'GET',
-          headers: { 'Accept': 'application/json' },
-          signal: AbortSignal.timeout(6000)
-        });
-        if (colResp.ok) {
+        let nextPageToken = '';
+        for (let pageIdx = 0; pageIdx < 10; pageIdx++) {
+          const usersColUrl = `${baseUrl}/radikmap_users?pageSize=250${nextPageToken ? `&pageToken=${encodeURIComponent(nextPageToken)}` : ''}&key=${apiKey}`;
+          const colResp = await fetch(usersColUrl, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' },
+            signal: AbortSignal.timeout(6000)
+          });
+          if (!colResp.ok) break;
           const colData = await colResp.json();
           const docs = Array.isArray(colData.documents) ? colData.documents : [];
           for (const d of docs) {
@@ -1821,6 +1934,12 @@ class UserStore {
                 const uid = fields.id.stringValue;
                 if (parsedUser && parsedUser.deleted === true) {
                   delete cloudUsers[uid];
+                  deletedUserIds.add(uid);
+                  const localU = this.data.users[uid];
+                  if (localU && (Number(parsedUser.updatedAt) || 0) >= (Number(localU.updatedAt) || 0)) {
+                    delete this.data.users[uid];
+                    changedLocally = true;
+                  }
                   continue;
                 }
                 if (parsedUser && uid && uid !== 'tg_777888999' && uid !== 'guest-123') {
@@ -1829,18 +1948,21 @@ class UserStore {
               } catch (e) {}
             }
           }
+          if (!colData.nextPageToken) break;
+          nextPageToken = colData.nextPageToken;
         }
       } catch (e) {}
 
       const localUserCountBefore = Object.keys(this.data.users).length;
 
       for (const [uid, cloudU] of Object.entries(cloudUsers)) {
-        if (!uid || !cloudU || typeof cloudU !== 'object') continue;
+        if (!uid || !cloudU || typeof cloudU !== 'object' || deletedUserIds.has(uid)) continue;
         const localU = this.data.users[uid];
-        if (!localU || (Number(cloudU.updatedAt) || 0) > (Number(localU.updatedAt) || 0)) {
+        const mergedU = mergeUserRecords(localU, cloudU);
+        if (!localU || JSON.stringify(mergedU) !== JSON.stringify(localU)) {
           changedLocally = true;
         }
-        this.data.users[uid] = mergeUserRecords(localU, cloudU);
+        this.data.users[uid] = mergedU;
       }
 
       const now = Date.now();
@@ -1920,21 +2042,24 @@ class UserStore {
         changedLocally = true;
       }
 
-      if (Array.isArray(cloudMapMarkers) && cloudMapMarkers.length > 0) {
+      if (Array.isArray(cloudMapMarkers) && JSON.stringify(cloudMapMarkers) !== JSON.stringify(this.data.mapMarkers)) {
         this.data.mapMarkers = cloudMapMarkers;
         changedLocally = true;
       }
-      if (Array.isArray(cloudRoomReviews) && cloudRoomReviews.length > 0) {
+      if (Array.isArray(cloudRoomReviews) && JSON.stringify(cloudRoomReviews) !== JSON.stringify(this.data.roomReviews)) {
         this.data.roomReviews = cloudRoomReviews;
         changedLocally = true;
       }
-      if (Array.isArray(cloudDescriptionSuggestions) && cloudDescriptionSuggestions.length > 0) {
+      if (Array.isArray(cloudDescriptionSuggestions) && JSON.stringify(cloudDescriptionSuggestions) !== JSON.stringify(this.data.descriptionSuggestions)) {
         this.data.descriptionSuggestions = cloudDescriptionSuggestions;
         changedLocally = true;
       }
       if (cloudGpsConfig && typeof cloudGpsConfig === 'object') {
-        this.data.gpsConfig = normalizeGpsConfig(cloudGpsConfig);
-        changedLocally = true;
+        const nextGps = normalizeGpsConfig(cloudGpsConfig);
+        if (JSON.stringify(nextGps) !== JSON.stringify(this.data.gpsConfig)) {
+          this.data.gpsConfig = nextGps;
+          changedLocally = true;
+        }
       }
       if (cloudRoomVisibilityOverrides && typeof cloudRoomVisibilityOverrides === 'object' && !Array.isArray(cloudRoomVisibilityOverrides)) {
         if (!this.data.roomVisibilityOverrides || typeof this.data.roomVisibilityOverrides !== 'object') {
@@ -2026,33 +2151,35 @@ class UserStore {
         console.warn(`[users/db] Ошибка записи snapshot (${resp.status}):`, errText.slice(0, 180));
       }
 
-      const uniqueUids = Array.from(new Set(userIds.filter(Boolean))).slice(0, 20);
-      await Promise.all(uniqueUids.map(async (uid) => {
-        const u = this.data.users[uid];
-        if (!u) return;
-        const safeDocId = encodeURIComponent(String(uid));
-        const userUrl = `${baseUrl}/radikmap_users/${safeDocId}?key=${apiKey}`;
-        const userBody = {
-          fields: {
-            appKey: { stringValue: APP_STORAGE_KEY },
-            id: { stringValue: String(uid) },
-            role: { stringValue: String(u.role || 'student') },
-            targetName: { stringValue: String(u.targetName || '') },
-            notificationsEnabled: { booleanValue: u.notificationsEnabled !== false },
-            lastNotifiedSlot: { stringValue: String(u.lastNotifiedSlot || '') },
-            payloadJson: { stringValue: JSON.stringify(u) },
-            updatedAt: { integerValue: String(Number(u.updatedAt) || now) }
-          }
-        };
-        try {
-          await fetch(userUrl, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(userBody),
-            signal: AbortSignal.timeout(5000)
-          });
-        } catch (e) {}
-      }));
+      const uniqueUids = Array.from(new Set(userIds.filter(Boolean)));
+      for (let i = 0; i < uniqueUids.length; i += 10) {
+        await Promise.all(uniqueUids.slice(i, i + 10).map(async (uid) => {
+          const u = this.data.users[uid];
+          if (!u) return;
+          const safeDocId = encodeURIComponent(String(uid));
+          const userUrl = `${baseUrl}/radikmap_users/${safeDocId}?key=${apiKey}`;
+          const userBody = {
+            fields: {
+              appKey: { stringValue: APP_STORAGE_KEY },
+              id: { stringValue: String(uid) },
+              role: { stringValue: String(u.role || 'student') },
+              targetName: { stringValue: String(u.targetName || '') },
+              notificationsEnabled: { booleanValue: u.notificationsEnabled !== false },
+              lastNotifiedSlot: { stringValue: String(u.lastNotifiedSlot || '') },
+              payloadJson: { stringValue: JSON.stringify(u) },
+              updatedAt: { integerValue: String(Number(u.updatedAt) || now) }
+            }
+          };
+          try {
+            await fetch(userUrl, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(userBody),
+              signal: AbortSignal.timeout(5000)
+            });
+          } catch (e) {}
+        }));
+      }
 
       if (resp.ok) {
         this._cloudReady = true;
@@ -2339,12 +2466,37 @@ class UserStore {
   renderBotTemplateButtons(templateId, variables = {}) {
     const tplCfg = this.getBotTemplateConfig(templateId);
     if (tplCfg.buttonMode === 'none') return [];
-    const buttons = this.getBotTemplateButtons(templateId);
+    let buttons = this.getBotTemplateButtons(templateId);
     const interpolate = (str) => String(str || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key) => {
       return Object.prototype.hasOwnProperty.call(variables, key)
         ? String(variables[key] == null ? '' : variables[key])
         : '';
     }).trim();
+
+    if (templateId === 'profile_card') {
+      const hasIndependent = buttons.some(b => b && (b.value === 'toggle_lesson_notif' || b.value === 'toggle_nextday_notif'));
+      if (!hasIndependent && buttons.some(b => b && b.value === 'toggle_notif')) {
+        const expanded = [];
+        for (const b of buttons) {
+          if (b && b.value === 'toggle_notif') {
+            expanded.push({
+              text: '🔔 За 15 мин: {{lessonNotifStatus}}',
+              type: 'callback',
+              value: 'toggle_lesson_notif',
+              ...(b.style ? { style: b.style } : {})
+            });
+            expanded.push({
+              text: '🌙 За сутки: {{nextDayNotifStatus}}',
+              type: 'callback',
+              value: 'toggle_nextday_notif'
+            });
+          } else {
+            expanded.push(b);
+          }
+        }
+        buttons = expanded;
+      }
+    }
 
     return buttons
       .map(b => {
@@ -2374,6 +2526,11 @@ class UserStore {
       ...(tplConfig.customVars || {}),
       ...(variables || {})
     };
+    if (templateId === 'profile_card') {
+      const fallbackLabel = mergedVars.notifStatus || 'включены ✅';
+      if (mergedVars.lessonNotifStatus === undefined) mergedVars.lessonNotifStatus = fallbackLabel;
+      if (mergedVars.nextDayNotifStatus === undefined) mergedVars.nextDayNotifStatus = fallbackLabel;
+    }
     const buttons = this.renderBotTemplateButtons(templateId, mergedVars);
     return {
       enabled,
@@ -2961,7 +3118,7 @@ class UserStore {
     const role = input.role === 'lecturer' ? 'lecturer' : 'student';
     const targetName = String(input.targetName || '').trim().slice(0, 120);
     const theme = (input.theme === 'dark' || input.theme === 'light' || input.theme === 'system') ? input.theme : 'system';
-    const notificationsEnabled = input.notificationsEnabled !== false;
+    const flags = resolveUserNotificationFlags(input);
     const firstName = String(input.firstName || '').trim().slice(0, 64);
     const username = String(input.username || '').replace(/^@/, '').trim().slice(0, 64);
     const favorites = Array.isArray(input.favorites)
@@ -2973,7 +3130,19 @@ class UserStore {
     const lessonNotes = (input.lessonNotes && typeof input.lessonNotes === 'object' && !Array.isArray(input.lessonNotes))
       ? input.lessonNotes
       : undefined;
-    return { role, targetName, theme, notificationsEnabled, firstName, username, favorites, recentViews, lessonNotes };
+    return {
+      role,
+      targetName,
+      theme,
+      notificationsEnabled: flags.notificationsEnabled,
+      lessonRemindersEnabled: flags.lessonRemindersEnabled,
+      nextDayRemindersEnabled: flags.nextDayRemindersEnabled,
+      firstName,
+      username,
+      favorites,
+      recentViews,
+      lessonNotes
+    };
   }
 
   getUser(userId) {
@@ -3011,6 +3180,8 @@ class UserStore {
       role: 'student',
       targetName: '',
       notificationsEnabled: true,
+      lessonRemindersEnabled: true,
+      nextDayRemindersEnabled: true,
       theme: 'system',
       favorites: [],
       recentViews: {},
@@ -3024,6 +3195,9 @@ class UserStore {
 
     let hasChanges = !existed;
     const updated = { ...existing };
+    const curNotifFlags = resolveUserNotificationFlags(updated);
+    updated.lessonRemindersEnabled = curNotifFlags.lessonRemindersEnabled;
+    updated.nextDayRemindersEnabled = curNotifFlags.nextDayRemindersEnabled;
 
     if (patch.telegramId !== undefined) {
       const nextTgId = patch.telegramId ? Number(patch.telegramId) : existing.telegramId;
@@ -3032,16 +3206,16 @@ class UserStore {
         hasChanges = true;
       }
     }
-    if (patch.firstName !== undefined && String(patch.firstName).trim()) {
+    if (patch.firstName !== undefined) {
       const nextFirst = String(patch.firstName).trim().slice(0, 64);
-      if (nextFirst !== updated.firstName) {
+      if ((nextFirst || patch.clearEmptyProfileFields) && nextFirst !== updated.firstName) {
         updated.firstName = nextFirst;
         hasChanges = true;
       }
     }
-    if (patch.username !== undefined && String(patch.username).trim()) {
+    if (patch.username !== undefined) {
       const nextUser = String(patch.username).replace(/^@/, '').trim().slice(0, 64);
-      if (nextUser !== updated.username) {
+      if ((nextUser || patch.clearEmptyProfileFields) && nextUser !== updated.username) {
         updated.username = nextUser;
         hasChanges = true;
       }
@@ -3057,12 +3231,34 @@ class UserStore {
         hasChanges = true;
       }
     }
-    if (patch.notificationsEnabled !== undefined) {
-      const nextNotif = Boolean(patch.notificationsEnabled);
-      if (nextNotif !== updated.notificationsEnabled) {
-        updated.notificationsEnabled = nextNotif;
+    const hasLessonPatch = patch.lessonRemindersEnabled !== undefined;
+    const hasNextDayPatch = patch.nextDayRemindersEnabled !== undefined;
+    if (hasLessonPatch) {
+      const nextLesson = Boolean(patch.lessonRemindersEnabled);
+      if (nextLesson !== updated.lessonRemindersEnabled) {
+        updated.lessonRemindersEnabled = nextLesson;
         hasChanges = true;
       }
+    }
+    if (hasNextDayPatch) {
+      const nextNextDay = Boolean(patch.nextDayRemindersEnabled);
+      if (nextNextDay !== updated.nextDayRemindersEnabled) {
+        updated.nextDayRemindersEnabled = nextNextDay;
+        hasChanges = true;
+      }
+    }
+    if (!hasLessonPatch && !hasNextDayPatch && patch.notificationsEnabled !== undefined) {
+      const nextNotif = Boolean(patch.notificationsEnabled);
+      if (nextNotif !== updated.lessonRemindersEnabled || nextNotif !== updated.nextDayRemindersEnabled) {
+        updated.lessonRemindersEnabled = nextNotif;
+        updated.nextDayRemindersEnabled = nextNotif;
+        hasChanges = true;
+      }
+    }
+    const derivedNotifAll = Boolean(updated.lessonRemindersEnabled || updated.nextDayRemindersEnabled);
+    if (updated.notificationsEnabled !== derivedNotifAll) {
+      updated.notificationsEnabled = derivedNotifAll;
+      hasChanges = true;
     }
     if ((patch.theme === 'light' || patch.theme === 'dark' || patch.theme === 'system') && patch.theme !== updated.theme) {
       updated.theme = patch.theme;
@@ -3107,13 +3303,14 @@ class UserStore {
       updated.lastNotifiedSlot = patch.lastNotifiedSlot;
       if (patch.lastNotifiedSlot) {
         const prevList = Array.isArray(updated.notifiedSlots) ? updated.notifiedSlots : [];
-        updated.notifiedSlots = Array.from(new Set([...prevList, patch.lastNotifiedSlot])).slice(-30);
+        updated.notifiedSlots = Array.from(new Set([...prevList, patch.lastNotifiedSlot])).slice(-120);
       }
       hasChanges = true;
     }
     if (patch.resetNotifiedSlots && (updated.lastNotifiedSlot !== null || (updated.notifiedSlots && updated.notifiedSlots.length > 0))) {
       updated.lastNotifiedSlot = null;
       updated.notifiedSlots = [];
+      updated.notifiedSlotsResetAt = Date.now();
       hasChanges = true;
     }
 
@@ -3335,6 +3532,7 @@ class UserStore {
   toPublicUser(u) {
     if (!u) return null;
     const isTelegramLinked = Boolean(u.telegramId || u.username);
+    const flags = resolveUserNotificationFlags(u);
     return {
       id: u.id,
       telegramId: u.telegramId || null,
@@ -3342,7 +3540,9 @@ class UserStore {
       username: u.username || '',
       role: u.role || 'student',
       targetName: u.targetName || '',
-      notificationsEnabled: u.notificationsEnabled !== false,
+      notificationsEnabled: flags.notificationsEnabled,
+      lessonRemindersEnabled: flags.lessonRemindersEnabled,
+      nextDayRemindersEnabled: flags.nextDayRemindersEnabled,
       theme: u.theme || 'system',
       favorites: Array.isArray(u.favorites) ? u.favorites : [],
       recentViews: u.recentViews && typeof u.recentViews === 'object' ? u.recentViews : {},
@@ -3371,7 +3571,7 @@ class UserStore {
     this.cleanupExpired();
     const cleanToken = String(sessionToken || '').replace(/^(login_|webauth_)/i, '').trim();
     const sess = this.data.authSessions[cleanToken];
-    if (!sess) return false;
+    if (!sess || sess.status !== 'pending') return false;
     const user = this.upsertUser(`tg_${telegramId}`, { telegramId, firstName, username });
     sess.status = 'verified';
     sess.userId = user.id;
@@ -3387,6 +3587,8 @@ class UserStore {
     if (!sess) return { status: 'expired', user: null };
     if (sess.status === 'verified' && sess.userId) {
       const u = this.data.users[sess.userId];
+      delete this.data.authSessions[cleanToken];
+      this.save(false);
       return { status: 'verified', user: this.toPublicUser(u) };
     }
     return { status: 'pending', user: null };
@@ -3395,7 +3597,7 @@ class UserStore {
   getUsersForNotifications() {
     this.reloadIfChanged();
     return Object.values(this.data.users).filter(
-      u => u && u.telegramId && u.notificationsEnabled && u.targetName
+      u => u && u.telegramId && u.targetName && resolveUserNotificationFlags(u).notificationsEnabled
     );
   }
 
@@ -3423,13 +3625,20 @@ class UserStore {
 
 const defaultUserStore = new UserStore(DEFAULT_USERS_FILE);
 
-function verifyTelegramWebAppInitData(initDataRaw, botToken) {
+function verifyTelegramWebAppInitData(initDataRaw, botToken, maxAgeSec = 86400) {
   try {
     if (!initDataRaw || !botToken) return null;
     const params = new URLSearchParams(initDataRaw);
-    const hash = params.get('hash');
+    const hash = String(params.get('hash') || '').trim();
     const userJson = params.get('user');
     if (!hash || !userJson) return null;
+
+    const authDate = Number(params.get('auth_date'));
+    if (!Number.isFinite(authDate) || authDate <= 0) return null;
+    if (maxAgeSec > 0 && Math.abs(Math.floor(Date.now() / 1000) - authDate) > maxAgeSec) {
+      return null;
+    }
+
     params.delete('hash');
 
     const dataCheckString = [...params.entries()]
@@ -3439,7 +3648,9 @@ function verifyTelegramWebAppInitData(initDataRaw, botToken) {
 
     const secretKey = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
     const calculatedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
-    if (calculatedHash !== hash) return null;
+    const bufA = Buffer.from(calculatedHash.toLowerCase(), 'utf8');
+    const bufB = Buffer.from(hash.toLowerCase(), 'utf8');
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) return null;
 
     return JSON.parse(userJson);
   } catch (e) {
@@ -3459,5 +3670,8 @@ module.exports = {
   splitGroupAndLecturer,
   UserStore,
   defaultUserStore,
-  verifyTelegramWebAppInitData
+  verifyTelegramWebAppInitData,
+  resolveUserNotificationFlags,
+  formatNotificationStatusLabels,
+  normalizeNextDayReminderTime
 };

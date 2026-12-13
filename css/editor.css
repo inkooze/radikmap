@@ -184,6 +184,14 @@ body.sidebar-collapsed .sidebar-handle .mdi {
   background-color: #ef4444 !important; /* Красный */
   color: #ffffff !important;
 }
+#bottom-toolbar .tool-btn[data-tool="poi"].active {
+  background-color: #f59e0b !important; /* Янтарный */
+  color: #ffffff !important;
+}
+#bottom-toolbar .tool-btn[data-tool="gps"].active {
+  background-color: #2563eb !important; /* Синий */
+  color: #ffffff !important;
+}
 
 .tool-btn .mdi { font-size: 18px; }
 
@@ -427,7 +435,7 @@ body.sidebar-collapsed #map-wrap .toast {
   #editor-sidebar {
     position: fixed;
     right: 0;
-    top: 60px;
+    top: 54px;
     bottom: 0;
     z-index: 1500;
     width: 300px;

@@ -10,11 +10,17 @@ const {
   computeCommonWindowsFromDays,
   evaluateMealFeasibility,
   detectUserTone,
-  normalizeScheduleTimeSlot
+  normalizeScheduleTimeSlot,
+  normalizeLessonType
 } = require('./graph-utils.js');
 
-const AI_MODEL_NAME = 'gemini-4-hydrogen';
-const AI_HARD_TIMEOUT_MS = 18000;
+const AI_MODEL_NAME = (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.5-flash-lite';
+const AI_MODEL_CHAIN = [
+  { name: AI_MODEL_NAME, supportsThinking: !/^gemini-4-hydrogen$/i.test(AI_MODEL_NAME) },
+  { name: 'gemini-4-hydrogen', supportsThinking: false },
+  { name: 'gemini-3.1-flash-lite', supportsThinking: true }
+].filter((m, idx, arr) => arr.findIndex(x => x.name === m.name) === idx);
+const AI_HARD_TIMEOUT_MS = 26000;
 const AI_CACHE_MAX_SIZE = 120;
 const AI_CACHE_BUCKET_MS = 2 * 60 * 1000;
 
@@ -60,6 +66,87 @@ const POI_SYNONYM_MAP = [
 ];
 
 const OUT_OF_DOMAIN_RX = /(?:погод|дождь|снег|температур\S*\s+на\s+улиц|курс\s+(?:доллар|евро|рубл|биткоин|крипт)|кто\s+президент|политик|новости\s+мир|рецепт|приготовить|анекдот|сочини\s+стих|напиши\s+код|переведи\s+на\s+английский|гороскоп|астролог|ставк\S+\s+на\s+спорт|казино)/i;
+
+const PERSONAL_ASK_RX = /(?:^|[^а-яёa-z])(?:мо(?:[еёийяю]|его|ему|ей|их|им)\s+(?:расписан\S*|пар[аыуе]?|занят\S*|деканат\S*|факультет\S*|групп\S*|окн[ао]?|зач[её]т\S*|экзамен\S*|консультац\S*|лаб\S*|лекци\S*)|(?:где|когда|во\s+сколько|какие|какая|какое|что|сколько|есть\s+ли)\s+у\s+меня|у\s+меня\s+(?:сегодня|завтра|послезавтра|вчера|сейчас|есть|буд\S+|на\s+\S+|в\s+\S+|пар\S*|занят\S*|окн\S*|зач[её]т\S*|экзамен\S*|расписан\S*)|мне\s+(?:позавчера|вчера|завтра|сегодня|послезавтра|через\s+\S+\s*дн|на\s+(?:этой|следующей|прошлой)\s+недел|на\s+пар)|мой\s+деканат|куда\s+мне\s+идти|где\s+моя\s+пара)(?=$|[^а-яёa-z])/i;
+
+function normalizeLessonTypeFilter(rawFilter) {
+  const s = String(rawFilter || '').toLowerCase().replace(/ё/g, 'е').trim();
+  if (!s || s === 'all' || s === 'все') return '';
+  if (/(?:аттестац|сесси|зач.*экз|attestation)/i.test(s)) return 'attestation';
+  if (/(?:^|\b)(?:зач[её]?т\S*|зач\.?|credit)/i.test(s)) return 'credit';
+  if (/(?:^|\b)(?:экзам\S*|экз\.?|exam)/i.test(s)) return 'exam';
+  if (/(?:^|\b)(?:консультац\S*|конс\.?|consult)/i.test(s)) return 'consultation';
+  if (/(?:^|\b)(?:лекци\S*|лек\.?|lecture)/i.test(s)) return 'lecture';
+  if (/(?:^|\b)(?:лаб(?:а|ы|у|е|ой|ок|оратор\S*|\.)?|lab)/i.test(s)) return 'lab';
+  if (/(?:^|\b)(?:практ\S*|прак\.?|упр\S*|семинар\S*|practice)/i.test(s)) return 'practice';
+  return '';
+}
+
+function detectLessonTypeFilterInQuery(q) {
+  const s = String(q || '').toLowerCase().replace(/ё/g, 'е');
+  const hasCredit = /(?:^|[^а-яa-z])зач[её]?т\S*(?=$|[^а-яa-z])/i.test(s);
+  const hasExam = /(?:^|[^а-яa-z])экзам\S*(?=$|[^а-яa-z])/i.test(s);
+  if ((hasCredit && hasExam) || /(?:аттестац|пересдач)/i.test(s)) return 'attestation';
+  if (hasCredit) return 'credit';
+  if (hasExam) return 'exam';
+  if (/(?:^|[^а-яa-z])консультац\S*(?=$|[^а-яa-z])/i.test(s)) return 'consultation';
+  if (/(?:^|[^а-яa-z])лаб(?:а|ы|у|е|ой|ок|оратор\S*)?(?=$|[^а-яa-z])/i.test(s)) return 'lab';
+  if (/(?:^|[^а-яa-z])лекци[яиюей]\S*(?=$|[^а-яa-z])/i.test(s)) return 'lecture';
+  if (/(?:^|[^а-яa-z])(?:практик\S*|упражнен\S*|семинар\S*)(?=$|[^а-яa-z])/i.test(s)) return 'practice';
+  return '';
+}
+
+function lessonMatchesTypeFilter(lessonTypeRaw, filterKey) {
+  if (!filterKey) return true;
+  const norm = normalizeLessonType(lessonTypeRaw || '');
+  const low = String(lessonTypeRaw || '').toLowerCase().replace(/ё/g, 'е');
+  if (filterKey === 'credit') return norm === 'Зач.' || /зач/i.test(low);
+  if (filterKey === 'exam') return norm === 'Экз.' || /экз/i.test(low);
+  if (filterKey === 'consultation') return norm === 'Конс.' || /конс/i.test(low);
+  if (filterKey === 'attestation') return ['Зач.', 'Экз.', 'Конс.'].includes(norm) || /(?:зач|экз|конс)/i.test(low);
+  if (filterKey === 'lecture') return norm === 'Лек.' || /лек/i.test(low);
+  if (filterKey === 'lab') return norm === 'Лаб.' || /лаб/i.test(low);
+  if (filterKey === 'practice') return norm === 'Упр.' || norm === 'Прак.' || /(?:упр|прак|сем)/i.test(low);
+  return true;
+}
+
+function getLessonTypeFilterDisplayLabel(filterKey) {
+  const labels = {
+    credit: 'зачётов',
+    exam: 'экзаменов',
+    consultation: 'консультаций',
+    attestation: 'зачётов, экзаменов и консультаций',
+    lecture: 'лекций',
+    lab: 'лабораторных работ',
+    practice: 'практических занятий'
+  };
+  return labels[filterKey] || '';
+}
+
+function isAnalyticalOrComplexQuery(qRaw, { matchedLecs = [], matchedGrps = [] } = {}) {
+  const s = String(qRaw || '').toLowerCase().replace(/ё/g, 'е').trim();
+  if (!s) return false;
+  if (detectLessonTypeFilterInQuery(s)) return true;
+  if (/(?:^|[^а-яa-z])(?:есть\s+ли|будут\s+ли|будет\s+ли|имеются\s+ли|проходят\s+ли|сколько\s+|во\s+сколько|когда\s+(?:начина|заканчив|перв|последн|свобод|ближайш|можно|будет|следующ)|до\s+скольк|с\s+какого\s+часа|самый|меньше|больше|сравни|отлич|свободн\S*\s+окн|когда\s+у\s+\S+\s+окн)(?=$|[^а-яa-z])/i.test(s)) {
+    return true;
+  }
+  if (/(?:кто\s+вед[её]т|кто\s+читает|кто\s+препод|какие\s+предмет|какой\s+препод|на\s+какой\s+кафедр|у\s+каких\s+групп|кому\s+вед[её]т|какие\s+группы|кто\s+работает\s+на\s+кафедр|чья\s+пара|преподавател\S+\s+по\s+)/i.test(s)) {
+    return true;
+  }
+  if (/(?:на\s+этой\s+и\s+след|обе\s+недел|две\s+недел|за\s+две\s+недел|в\s+этом\s+месяц|ближайш\S+\s+(?:зач|экз|лаб|лекц|конс)|в\s+семестр|на\s+нескольк\S*\s+недел)/i.test(s)) {
+    return true;
+  }
+  if (/(?:отзыв\S*|рейтинг\S*|посоветуй|порекомендуй|расскажи\s+подробн|почему|зачем|можно\s+ли|какие\s+(?:аудитори|кабинет|кафедр|комнат|помещен)\S*\s+(?:есть\s+)?(?:в\s+корпус|на\s+[0-4]))/i.test(s)) {
+    return true;
+  }
+  if (/(?:\s+и\s+(?:где|что|каки|успе|кто|когда|покажи|выдели|расскажи|ещ[её]|на\s+какой|сколько|есть\s+ли)|\s+а\s+(?:также|ещ[её]|потом|затем)|,\s*а\s+)/i.test(s)) {
+    return true;
+  }
+  if ((matchedLecs.length > 0 && matchedGrps.length > 0) || matchedGrps.length >= 2 || matchedLecs.length >= 2) {
+    return true;
+  }
+  return false;
+}
 
 let cachedGenAiClient = null;
 let cachedGenAiKey = '';
@@ -193,15 +280,22 @@ function createAiOrchestrator(deps) {
     userStore,
     getRoomScheduleShortName,
     getFormattedAvailableWeeks,
-    RGRTU_BELL_SLOTS
+    RGRTU_BELL_SLOTS,
+    _testGenAiClient = null,
+    genAiClientOverride = null
   } = deps;
 
+  const injectedGenAiClient = _testGenAiClient || genAiClientOverride || null;
   const aiResponseCache = new Map();
   let roomNodeIdCache = new Map();
   let shortestPathCache = new Map();
   let cachedGraphRef = null;
   let svgCentroidsCache = null;
-  let geminiQuotaCooldownUntil = 0;
+  const modelCooldownUntil = new Map();
+
+  function getAvailableGeminiModels(nowMs = Date.now()) {
+    return AI_MODEL_CHAIN.filter(m => (modelCooldownUntil.get(m.name) || 0) <= nowMs);
+  }
 
   function syncGraphRefCache(graph) {
     if (graph !== cachedGraphRef) {
@@ -583,43 +677,106 @@ function createAiOrchestrator(deps) {
   }
 
   function detectWeekPreferenceInQuery(q) {
-    if (/знаменател|след(?:ующ\S+)?\s+недел/i.test(q)) {
-      if (/знаменател/i.test(q)) return 'znamenatel';
-      return 'next';
+    const s = String(q || '').toLowerCase().replace(/ё/g, 'е');
+    if (/(?:на\s+этой\s+и\s+след|ближайш\S*\s+дв[еу]\S*\s+недел|обе\s+недел|за\s+две\s+недел|2\s+недел)/i.test(s)) {
+      return 'next_2_weeks';
     }
-    if (/прошл\S*\s+недел|предыдущ\S*\s+недел/i.test(q)) {
-      return 'next';
+    if (/(?:ближайшие\s+недел|в\s+этом\s+месяц|на\s+нескольк\S*\s+недел|до\s+конца\s+семестр)/i.test(s)) {
+      return 'all_available_weeks';
     }
-    if (/числител/i.test(q)) return 'chislitel';
+    if (/знаменател/i.test(s)) return 'znamenatel';
+    if (/числител/i.test(s)) return 'chislitel';
+    if (/след(?:ующ\S+)?\s+недел/i.test(s)) return 'next';
+    if (/прошл\S*\s+недел|предыдущ\S*\s+недел/i.test(s)) return 'prev';
+    const dMatch = s.match(/\b(\d{2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2})\b/);
+    if (dMatch) return dMatch[1];
+
     const clock = getMoscowClockNow();
-    const relMentions = extractRelativeDayMentions(q, clock);
+    const relMentions = extractRelativeDayMentions(s, clock);
     if (relMentions.length === 1 && relMentions[0].weekShift !== 0) {
-      if (Math.abs(relMentions[0].weekShift) % 2 === 1) {
-        return 'next';
-      }
+      if (relMentions[0].weekShift < 0) return 'prev';
+      if (Math.abs(relMentions[0].weekShift) % 2 === 1) return 'next';
     }
     return 'current';
   }
 
-  function pickWeekDateParam(weekPreference) {
+  function resolveWeekDateParams(weekPreference) {
     const weeks = getFormattedAvailableWeeks() || [];
-    if (!weeks.length) return '';
-    if (weekPreference === 'chislitel') {
+    if (!weeks.length) return [{ value: '', label: '' }];
+    const pref = String(weekPreference || 'current').trim();
+    const defIdx = Math.max(0, weeks.findIndex(x => x && x.isDefault));
+    const defWeek = weeks[defIdx] || weeks[0];
+
+    if (pref === 'chislitel') {
       const w = weeks.find(x => String(x.label || x.rawLabel || '').toLowerCase().includes('числ') && x.isDefault)
-        || weeks.find(x => String(x.label || x.rawLabel || '').toLowerCase().includes('числ'));
-      if (w) return w.value;
+        || weeks.find(x => String(x.label || x.rawLabel || '').toLowerCase().includes('числ'))
+        || defWeek;
+      return [{ value: w.value, label: w.label || w.rawLabel || '' }];
     }
-    if (weekPreference === 'znamenatel') {
+    if (pref === 'znamenatel') {
       const w = weeks.find(x => String(x.label || x.rawLabel || '').toLowerCase().includes('знам') && x.isDefault)
-        || weeks.find(x => String(x.label || x.rawLabel || '').toLowerCase().includes('знам'));
-      if (w) return w.value;
+        || weeks.find(x => String(x.label || x.rawLabel || '').toLowerCase().includes('знам'))
+        || defWeek;
+      return [{ value: w.value, label: w.label || w.rawLabel || '' }];
     }
-    if (weekPreference === 'next') {
-      const defIdx = weeks.findIndex(x => x.isDefault);
-      if (defIdx >= 0 && weeks[defIdx + 1]) return weeks[defIdx + 1].value;
+    if (pref === 'next') {
+      const w = weeks[defIdx + 1] || defWeek;
+      return [{ value: w.value, label: w.label || w.rawLabel || '' }];
     }
-    const def = weeks.find(x => x.isDefault);
-    return def ? def.value : (weeks[0]?.value || '');
+    if (pref === 'prev') {
+      const w = defIdx > 0 ? weeks[defIdx - 1] : defWeek;
+      return [{ value: w.value, label: w.label || w.rawLabel || '' }];
+    }
+    if (pref === 'next_2_weeks') {
+      const slice = [weeks[defIdx], weeks[defIdx + 1]].filter(Boolean);
+      const seen = new Set();
+      return slice.filter(w => {
+        if (seen.has(w.value)) return false;
+        seen.add(w.value);
+        return true;
+      }).map(w => ({ value: w.value, label: w.label || w.rawLabel || '' }));
+    }
+    if (pref === 'all_available_weeks') {
+      const slice = weeks.slice(defIdx, defIdx + 4).filter(Boolean);
+      const seen = new Set();
+      return slice.filter(w => {
+        if (seen.has(w.value)) return false;
+        seen.add(w.value);
+        return true;
+      }).map(w => ({ value: w.value, label: w.label || w.rawLabel || '' }));
+    }
+    if (/^\d{2}\.\d{2}\.\d{4}$/.test(pref) || /^\d{4}-\d{2}-\d{2}$/.test(pref)) {
+      const isoTarget = /^\d{2}\.\d{2}\.\d{4}$/.test(pref)
+        ? pref.split('.').reverse().join('-')
+        : pref;
+      const targetMs = Date.parse(`${isoTarget}T12:00:00Z`);
+      if (Number.isFinite(targetMs)) {
+        let best = defWeek;
+        let bestDiff = Infinity;
+        for (const w of weeks) {
+          if (!w || !w.value) continue;
+          const wIso = /^\d{2}\.\d{2}\.\d{4}$/.test(w.value) ? w.value.split('.').reverse().join('-') : w.value;
+          const wMs = Date.parse(`${wIso}T12:00:00Z`);
+          if (!Number.isFinite(wMs)) continue;
+          const diff = targetMs - wMs;
+          if (diff >= 0 && diff < 7 * 86400 * 1000) {
+            best = w;
+            break;
+          }
+          if (Math.abs(diff) < bestDiff) {
+            bestDiff = Math.abs(diff);
+            best = w;
+          }
+        }
+        return [{ value: best.value, label: best.label || best.rawLabel || '' }];
+      }
+    }
+    return [{ value: defWeek.value, label: defWeek.label || defWeek.rawLabel || '' }];
+  }
+
+  function pickWeekDateParam(weekPreference) {
+    const resolved = resolveWeekDateParams(weekPreference);
+    return (resolved[0] && resolved[0].value) || '';
   }
 
   function resolveOriginPoint(userContext, gps = {}) {
@@ -628,11 +785,14 @@ function createAiOrchestrator(deps) {
 
     // 1. GPS active
     if (gps && gps.active) {
+      const hasX = gps.x != null && gps.x !== '' && Number.isFinite(Number(gps.x));
+      const hasY = gps.y != null && gps.y !== '' && Number.isFinite(Number(gps.y));
+      const gpsFloorNum = (gps.floor != null && gps.floor !== '' && Number.isFinite(Number(gps.floor))) ? Number(gps.floor) : 1;
       let gpsNodeId = (gps.nearestNodeId && graph && graph.nodes && graph.nodes[gps.nearestNodeId]) ? gps.nearestNodeId : null;
-      if (!gpsNodeId && Number.isFinite(Number(gps.x)) && Number.isFinite(Number(gps.y)) && graph && graph.nodes) {
+      if (!gpsNodeId && hasX && hasY && graph && graph.nodes) {
         let bestD = Infinity;
         for (const [nid, n] of Object.entries(graph.nodes)) {
-          if (n && Number(n.floor) === Number(gps.floor ?? 1) && String(n.building || 'C') === String(gps.building || 'C')) {
+          if (n && Number(n.floor) === gpsFloorNum && String(n.building || 'C') === String(gps.building || 'C')) {
             const d = Math.hypot((n.x || 0) - Number(gps.x), (n.y || 0) - Number(gps.y));
             if (d < bestD) { bestD = d; gpsNodeId = nid; }
           }
@@ -642,9 +802,9 @@ function createAiOrchestrator(deps) {
         kind: 'gps',
         roomId: '__GPS__',
         nodeId: gpsNodeId,
-        floor: Number.isFinite(Number(gps.floor)) ? Number(gps.floor) : 1,
+        floor: gpsFloorNum,
         building: String(gps.building || 'C'),
-        shortLabel: `GPS (${Number.isFinite(Number(gps.floor)) ? gps.floor : 1} эт.)`,
+        shortLabel: `GPS (${gpsFloorNum} эт.)`,
         detailLabel: 'ваша точка GPS'
       };
     }
@@ -687,7 +847,9 @@ function createAiOrchestrator(deps) {
   async function buildAiSystemContext(payload = {}) {
     const query = String(payload.query || payload.message || '').trim();
     const currentBuilding = String(payload.currentBuilding || 'C').trim() || 'C';
-    const currentFloor = Number.isFinite(Number(payload.currentFloor)) ? Number(payload.currentFloor) : 1;
+    const currentFloor = (payload.currentFloor != null && payload.currentFloor !== '' && Number.isFinite(Number(payload.currentFloor)))
+      ? Number(payload.currentFloor)
+      : 1;
     const userId = String(payload.userId || '').trim();
     const clientProfile = (payload.clientProfile && typeof payload.clientProfile === 'object') ? payload.clientProfile : {};
     const gps = (payload.gps && typeof payload.gps === 'object') ? payload.gps : {};
@@ -808,9 +970,9 @@ function createAiOrchestrator(deps) {
     let origin = resolveOriginPoint(userContext, gps);
     const tone = detectUserTone(query);
 
-    const recentTurns = history.slice(-8).map(item => ({
+    const recentTurns = history.slice(-10).map(item => ({
       role: item && item.role === 'user' ? 'user' : 'assistant',
-      text: String((item && (item.text || item.answer || item.reply_text)) || '').trim().slice(0, 320),
+      text: String((item && (item.text || item.answer || item.reply_text)) || '').trim().slice(0, 600),
       roomIds: Array.isArray(item && item.roomIds) ? item.roomIds.filter(Boolean).slice(0, 6) : [],
       entitySchedule: (item && item.entitySchedule && item.entitySchedule.type && item.entitySchedule.name)
         ? { type: String(item.entitySchedule.type), name: String(item.entitySchedule.name) }
@@ -892,7 +1054,16 @@ function createAiOrchestrator(deps) {
     const scheduleIndex = getScheduleIndex();
 
     const tools = {
-      async get_schedule({ entityType = '', entityName = '', dayFilter = '', weekPreference = 'current' } = {}) {
+      async get_schedule({
+        entityType = '',
+        entityName = '',
+        dayFilter = '',
+        weekPreference = 'current',
+        lessonTypeFilter = '',
+        subjectFilter = '',
+        peerFilter = '',
+        attachCard = true
+      } = {}) {
         const cleanName = String(entityName || '').trim();
         let targetObj = null;
         let resolvedType = entityType === 'lecturer' || entityType === 'group' ? entityType : '';
@@ -924,80 +1095,224 @@ function createAiOrchestrator(deps) {
           return { found: false, reason: 'Не найдена группа или преподаватель с таким названием.' };
         }
 
-        const dateParam = pickWeekDateParam(weekPreference || 'current');
-        const sched = await fetchScheduleFastOrLive(resolvedType, targetObj, dateParam);
-        if (!sched) {
+        const weekSpecs = resolveWeekDateParams(weekPreference || 'current');
+        const schedResults = await Promise.all(
+          weekSpecs.map(w => fetchScheduleFastOrLive(resolvedType, targetObj, w.value || '').catch(() => null))
+        );
+        const validScheds = schedResults.filter(Boolean);
+        if (validScheds.length === 0) {
           return { found: false, reason: 'Расписание временно недоступно.' };
+        }
+
+        const primarySched = validScheds[0];
+        const multiWeek = validScheds.length > 1;
+        const combinedDays = [];
+        const weeksChecked = [];
+        for (const sc of validScheds) {
+          const wLbl = sc.selectedWeek ? (sc.selectedWeek.label || sc.selectedWeek.rawLabel || '') : '';
+          if (wLbl && !weeksChecked.includes(wLbl)) weeksChecked.push(wLbl);
+          for (const d of (sc.days || [])) {
+            if (!d) continue;
+            combinedDays.push({
+              ...d,
+              _weekLabel: wLbl
+            });
+          }
         }
 
         const requestedDays = resolveRequestedDays(dayFilter, ctx.query);
         const requestedDaySet = new Set(requestedDays.map(d => String(d).toLowerCase()));
         const sliceLabel = formatDaySliceLabel(requestedDays);
         const filteredDays = requestedDaySet.size > 0
-          ? (sched.days || []).filter(d => requestedDaySet.has(String(d.dayName || '').toLowerCase()))
-          : (sched.days || []).filter(d => Array.isArray(d.lessons) && d.lessons.length > 0);
+          ? combinedDays.filter(d => requestedDaySet.has(String(d.dayName || '').toLowerCase()))
+          : combinedDays.filter(d => Array.isArray(d.lessons) && d.lessons.length > 0);
 
-        const weekLabel = sched.selectedWeek ? (sched.selectedWeek.label || sched.selectedWeek.rawLabel || '') : ctx.clock.academicParity;
-        const roomIds = new Set();
-        const cardDays = filteredDays.map(d => {
-          const rows = (d.lessons || []).map(l => {
-            if (l.roomId && roomsMeta[l.roomId]) roomIds.add(l.roomId);
-            const roomMeta = l.roomId ? roomsMeta[l.roomId] : null;
-            const roomLabel = l.roomShort || (roomMeta ? getRoomScheduleShortName(roomMeta) : '');
-            const extra = resolvedType === 'lecturer'
-              ? [l.group, l.subgroup].filter(Boolean).join(' · ')
-              : [l.lecturer, l.subgroup].filter(Boolean).join(' · ');
-            return {
-              time: normalizeScheduleTimeSlot(String(l.time || '')),
-              subject: String(l.subject || ''),
-              type: String(l.type || ''),
-              subgroup: l.subgroup || '',
-              group: l.group || '',
-              lecturer: l.lecturer || '',
-              lecturers: Array.isArray(l.lecturers) ? l.lecturers : (l.lecturer ? [l.lecturer] : []),
-              roomId: l.roomId || null,
-              roomShort: roomLabel,
-              roomName: roomLabel,
-              floor: roomMeta ? roomMeta.floor : (l.floor ?? null),
-              building: (roomMeta && roomMeta.building) || l.building || 'C',
-              buildingName: l.buildingName || '',
-              meta: extra
-            };
-          });
-          const uniqueSlotCount = new Set(rows.map(r => String(r.time || '').trim()).filter(Boolean)).size || rows.length;
+        const normTypeFilter = normalizeLessonTypeFilter(lessonTypeFilter);
+        const subjTokens = String(subjectFilter || '')
+          .toLowerCase()
+          .replace(/ё/g, 'е')
+          .split(/[^a-zа-я0-9]+/i)
+          .filter(t => t.length >= 2);
+        const peerClean = String(peerFilter || '').toLowerCase().replace(/ё/g, 'е').trim();
+        const hasFilter = Boolean(normTypeFilter || subjTokens.length > 0 || peerClean);
+
+        const byLessonType = {};
+        let totalLessonsBeforeFilter = 0;
+        let matchedLessonsCount = 0;
+        let hasCredits = false;
+        let hasExams = false;
+        let hasConsultations = false;
+        const standardSlots = (Array.isArray(RGRTU_BELL_SLOTS) && RGRTU_BELL_SLOTS.length > 0)
+          ? RGRTU_BELL_SLOTS.slice(0, 6)
+          : [
+              { num: 1, start: '08:10', end: '09:45' },
+              { num: 2, start: '09:55', end: '11:30' },
+              { num: 3, start: '11:40', end: '13:15' },
+              { num: 4, start: '13:35', end: '15:10' },
+              { num: 5, start: '15:20', end: '16:55' },
+              { num: 6, start: '17:05', end: '18:40' }
+            ];
+        const dayBounds = [];
+        const freeSlotsByDay = [];
+
+        const mapLessonRow = (l) => {
+          const roomMeta = l.roomId ? roomsMeta[l.roomId] : null;
+          const roomLabel = l.roomShort || (roomMeta ? getRoomScheduleShortName(roomMeta) : '');
+          const extra = resolvedType === 'lecturer'
+            ? [l.group, l.subgroup].filter(Boolean).join(' · ')
+            : [l.lecturer, l.subgroup].filter(Boolean).join(' · ');
           return {
-            dayName: d.dayName || '',
+            time: normalizeScheduleTimeSlot(String(l.time || '')),
+            subject: String(l.subject || ''),
+            type: String(l.type || ''),
+            subgroup: l.subgroup || '',
+            group: l.group || '',
+            lecturer: l.lecturer || '',
+            lecturers: Array.isArray(l.lecturers) ? l.lecturers : (l.lecturer ? [l.lecturer] : []),
+            roomId: l.roomId || null,
+            roomShort: roomLabel,
+            roomName: roomLabel,
+            floor: roomMeta ? roomMeta.floor : (l.floor ?? null),
+            building: (roomMeta && roomMeta.building) || l.building || 'C',
+            buildingName: l.buildingName || '',
+            meta: extra
+          };
+        };
+
+        const weekLabel = multiWeek
+          ? weeksChecked.filter(Boolean).join(' + ') || ctx.clock.academicParity
+          : (primarySched.selectedWeek ? (primarySched.selectedWeek.label || primarySched.selectedWeek.rawLabel || '') : ctx.clock.academicParity);
+        const roomIds = new Set();
+        const cardDaysAll = [];
+
+        for (const d of filteredDays) {
+          const rawLessons = Array.isArray(d.lessons) ? d.lessons : [];
+          const occupiedStartSet = new Set();
+          let minStart = Infinity;
+          let maxEnd = -Infinity;
+          let firstStart = '';
+          let lastEnd = '';
+
+          for (const l of rawLessons) {
+            totalLessonsBeforeFilter++;
+            const tNorm = normalizeLessonType(l.type || '') || String(l.type || 'Занятие').trim() || 'Занятие';
+            byLessonType[tNorm] = (byLessonType[tNorm] || 0) + 1;
+            if (lessonMatchesTypeFilter(l.type, 'credit')) hasCredits = true;
+            if (lessonMatchesTypeFilter(l.type, 'exam')) hasExams = true;
+            if (lessonMatchesTypeFilter(l.type, 'consultation')) hasConsultations = true;
+
+            const bounds = parseLessonTimeBounds(l.time);
+            if (bounds) {
+              occupiedStartSet.add(bounds.startStr);
+              if (bounds.startMin < minStart) { minStart = bounds.startMin; firstStart = bounds.startStr; }
+              if (bounds.endMin > maxEnd) { maxEnd = bounds.endMin; lastEnd = bounds.endStr; }
+            }
+          }
+
+          const daySlotsCount = new Set(rawLessons.map(r => String(r.time || '').trim()).filter(Boolean)).size || rawLessons.length;
+          if (rawLessons.length > 0) {
+            dayBounds.push({
+              dayName: d.dayName || '',
+              date: d.date || '',
+              pairsCount: daySlotsCount,
+              firstStart: firstStart || null,
+              lastEnd: lastEnd || null
+            });
+          }
+
+          if (String(d.dayName || '').toLowerCase() !== 'воскресенье') {
+            const freeSlots = standardSlots
+              .filter(s => !occupiedStartSet.has(s.start))
+              .map(s => ({ pairNum: s.num, time: `${s.start}–${s.end}` }));
+            freeSlotsByDay.push({
+              dayName: d.dayName || '',
+              date: d.date || '',
+              freeSlots
+            });
+          }
+
+          const matchingRaw = hasFilter
+            ? rawLessons.filter(l => {
+                if (normTypeFilter && !lessonMatchesTypeFilter(l.type, normTypeFilter)) return false;
+                if (subjTokens.length > 0) {
+                  const sLow = String(l.subject || '').toLowerCase().replace(/ё/g, 'е');
+                  if (!subjTokens.every(t => sLow.includes(t))) return false;
+                }
+                if (peerClean) {
+                  const peerHay = [
+                    l.group,
+                    l.lecturer,
+                    ...(Array.isArray(l.lecturers) ? l.lecturers : [])
+                  ].join(' ').toLowerCase().replace(/ё/g, 'е');
+                  if (!peerHay.includes(peerClean)) return false;
+                }
+                return true;
+              })
+            : rawLessons;
+
+          matchedLessonsCount += matchingRaw.length;
+          const rows = matchingRaw.map(l => {
+            if (l.roomId && roomsMeta[l.roomId]) roomIds.add(l.roomId);
+            return mapLessonRow(l);
+          });
+          if (hasFilter && rows.length === 0) continue;
+
+          const uniqueSlotCount = new Set(rows.map(r => String(r.time || '').trim()).filter(Boolean)).size || rows.length;
+          cardDaysAll.push({
+            dayName: (multiWeek && d._weekLabel) ? `${d.dayName || ''} (${d._weekLabel})` : (d.dayName || ''),
             date: d.date || '',
             dateText: d.dateText || '',
             dateLabel: d.dateLabel || '',
             pairsCount: uniqueSlotCount,
             lessons: rows
-          };
-        });
+          });
+        }
 
+        const matchedPairsCount = cardDaysAll.reduce((acc, d) => acc + (d.pairsCount ?? d.lessons.length), 0);
         collector.entitySchedule = { type: resolvedType, name: targetObj.name };
-        collector.scheduleCards.push({
-          type: 'schedule_day',
-          title: resolvedType === 'lecturer'
-            ? (sched.fullName || sched.name)
-            : `Группа ${sched.name}`,
-          subtitle: `${sliceLabel ? `${sliceLabel} · ` : ''}${weekLabel || ctx.clock.academicParity}`,
-          entityType: resolvedType,
-          entityName: targetObj.name,
-          days: cardDays
-        });
-        [...roomIds].slice(0, 6).forEach(id => collector.roomIds.add(id));
+        const shouldAttachCard = attachCard !== false && (!hasFilter || matchedLessonsCount > 0);
+        if (shouldAttachCard) {
+          const filterLabel = normTypeFilter ? getLessonTypeFilterDisplayLabel(normTypeFilter) : '';
+          collector.scheduleCards.push({
+            type: 'schedule_day',
+            title: resolvedType === 'lecturer'
+              ? (primarySched.fullName || primarySched.name)
+              : `Группа ${primarySched.name}`,
+            subtitle: [filterLabel ? `фильтр: ${filterLabel}` : '', sliceLabel, weekLabel || ctx.clock.academicParity].filter(Boolean).join(' · '),
+            entityType: resolvedType,
+            entityName: targetObj.name,
+            days: cardDaysAll
+          });
+          [...roomIds].slice(0, 6).forEach(id => collector.roomIds.add(id));
+        }
 
         return {
           found: true,
           entityType: resolvedType,
           name: targetObj.name,
-          fullName: sched.fullName || sched.name,
+          fullName: primarySched.fullName || primarySched.name,
+          department: primarySched.department || targetObj.department || '',
           weekLabel,
           sliceLabel: sliceLabel || null,
-          nowStatus: sched.nowStatus,
-          daysCountWithLessons: cardDays.filter(d => d.lessons.length > 0).length,
-          days: cardDays
+          lessonTypeFilter: normTypeFilter || null,
+          lessonTypeFilterLabel: normTypeFilter ? getLessonTypeFilterDisplayLabel(normTypeFilter) : null,
+          subjectFilter: subjectFilter || null,
+          peerFilter: peerFilter || null,
+          nowStatus: primarySched.nowStatus,
+          daysCountWithLessons: cardDaysAll.filter(d => d.lessons.length > 0).length,
+          days: cardDaysAll,
+          analytics: {
+            totalLessonsBeforeFilter,
+            matchedLessonsCount,
+            matchedPairsCount,
+            byLessonType,
+            hasCredits,
+            hasExams,
+            hasConsultations,
+            dayBounds,
+            freeSlotsByDay: freeSlotsByDay.slice(0, 7),
+            weeksChecked: weeksChecked.length ? weeksChecked : [weekLabel].filter(Boolean)
+          }
         };
       },
 
@@ -1088,7 +1403,12 @@ function createAiOrchestrator(deps) {
           const slot = (RGRTU_BELL_SLOTS || []).find(s => s.num === Number(pairNumber));
           if (slot) customMin = slot.startMin + 5;
         }
-        const customDay = dayFilter ? String(dayFilter).trim() : null;
+        let customDay = null;
+        if (dayFilter && String(dayFilter).trim()) {
+          const resolvedDays = resolveRequestedDays(String(dayFilter).trim(), ctx.query);
+          const candidateDay = resolvedDays.find(d => ALL_SEVEN_DAYS.includes(d));
+          customDay = candidateDay || null;
+        }
 
         const freeList = [];
         for (const [id, meta] of Object.entries(roomsMeta)) {
@@ -1564,7 +1884,7 @@ function createAiOrchestrator(deps) {
 
         if (activeOrNextRoomId && roomsMeta[activeOrNextRoomId]) {
           collector.roomIds.add(activeOrNextRoomId);
-          collector.roomListTitle = nowSt && nowSt.status === 'busy'
+          collector.roomListTitle = nowSt && (nowSt.type === 'busy' || nowSt.status === 'busy')
             ? 'Аудитория преподавателя сейчас'
             : 'Аудитория ближайшей пары';
         }
@@ -1791,19 +2111,77 @@ function createAiOrchestrator(deps) {
         };
       },
 
-      async search_site_guide({ topicQuery = '' } = {}) {
-        const kb = userStore.getKnowledgeBase();
-        let hits = searchKnowledgeBase(kb, topicQuery, 3);
-        const isOverviewIntent = !topicQuery || /(?:как\s+(?:пользоват|работает).*сайт|инструкц|функционал|возможност|что\s+(?:ты\s+|тут\s+)?умее|справка|помощ)/i.test(topicQuery);
-        if (hits.length === 0 && isOverviewIntent && kb && kb.siteGuide) {
-          const chunks = String(kb.siteGuide).split(/\n(?=#{2,3}\s+)/).filter(Boolean);
-          hits = chunks.slice(0, 3).map(chunk => {
-            const lines = chunk.trim().split('\n');
-            const title = (lines[0] || '').replace(/^#{2,3}\s*/, '').trim() || 'Возможности RadikMap';
+      async search_site_guide({ topicQuery = '', includeAllTopics = false } = {}) {
+        const kb = userStore.getKnowledgeBase() || {};
+        const customFacts = Array.isArray(kb.customFacts) ? kb.customFacts : [];
+        const guideChunks = String(kb.siteGuide || '')
+          .split(/\n(?=#{2,3}\s+)/)
+          .map(s => s.trim())
+          .filter(Boolean);
+
+        const availableTopics = [
+          ...customFacts.map(f => f && f.title ? String(f.title).trim() : '').filter(Boolean),
+          ...guideChunks.map(c => (c.split('\n')[0] || '').replace(/^#{1,4}\s*/, '').trim()).filter(Boolean)
+        ];
+
+        let hits = searchKnowledgeBase(kb, topicQuery, 5).map(h => ({
+          ...h,
+          excerpt: String(h.excerpt || '').slice(0, 1200)
+        }));
+
+        const isOverviewIntent = !topicQuery || Boolean(includeAllTopics) || /(?:как\s+(?:пользоват|работает).*сайт|инструкц|функционал|возможност|что\s+(?:ты\s+|тут\s+)?умее|справка|помощ|все\s+тем|база\s+знани)/i.test(topicQuery);
+        if (hits.length === 0 && isOverviewIntent) {
+          const factHits = customFacts.slice(0, 4).map(f => {
+            const ans = String(f?.answer ?? f?.content ?? f?.text ?? '').trim();
+            return ans ? {
+              source: 'custom_fact',
+              id: f.id || f.title,
+              title: f.title || 'Справка кампуса',
+              excerpt: ans.slice(0, 1200),
+              score: 110
+            } : null;
+          }).filter(Boolean);
+
+          const guideHits = guideChunks.slice(0, 4).map(chunk => {
+            const lines = chunk.split('\n');
+            const title = (lines[0] || '').replace(/^#{1,4}\s*/, '').trim() || 'Возможности RadikMap';
             const body = lines.slice(1).join('\n').trim();
-            return { title, excerpt: body.slice(0, 420), source: 'site_guide', score: 100 };
+            return { title, excerpt: body.slice(0, 1200), source: 'site_guide', score: 100 };
           });
+          hits = [...factHits, ...guideHits].slice(0, 5);
         }
+
+        // Also surface approved room reviews / community markers when query asks about reviews or community impressions
+        let communityReviews = [];
+        if (/(?:отзыв|рейтинг|оценк|мнен|впечатл|метк)/i.test(topicQuery || '')) {
+          const allReviews = typeof userStore.getApprovedRoomReviews === 'function'
+            ? (userStore.getApprovedRoomReviews(null) || [])
+            : [];
+          const qToks = String(topicQuery || '')
+            .toLowerCase()
+            .replace(/ё/g, 'е')
+            .split(/[^a-zа-я0-9]+/i)
+            .filter(w => w.length >= 3 && !/^(?:отзыв\S*|рейтинг\S*|оценк\S*|метк\S*|какие|про)$/.test(w));
+          communityReviews = allReviews
+            .filter(r => {
+              if (!qToks.length) return true;
+              const rMeta = r.roomId ? roomsMeta[r.roomId] : null;
+              const hay = `${r.text || ''} ${rMeta?.name || ''} ${rMeta?.shortName || ''}`.toLowerCase().replace(/ё/g, 'е');
+              return qToks.some(t => hay.includes(t));
+            })
+            .slice(-6)
+            .reverse()
+            .map(r => {
+              const rMeta = r.roomId ? roomsMeta[r.roomId] : null;
+              return {
+                roomId: r.roomId,
+                roomName: rMeta ? rMeta.name : r.roomId,
+                rating: r.rating,
+                text: String(r.text || '').slice(0, 300)
+              };
+            });
+        }
+
         if (hits.length > 0) {
           collector.guideCards.push({
             type: 'guide_excerpt',
@@ -1813,8 +2191,346 @@ function createAiOrchestrator(deps) {
           });
         }
         return {
-          found: hits.length > 0,
-          hits
+          found: hits.length > 0 || communityReviews.length > 0,
+          hits,
+          communityReviews,
+          availableTopics: [...new Set(availableTopics)].slice(0, 25)
+        };
+      },
+
+      async get_group_teachers_and_subjects({ groupName = '', subjectFilter = '', lecturerFilter = '' } = {}) {
+        const cleanGrp = String(groupName || ctx.user.targetName || '').trim();
+        if (!cleanGrp) {
+          return { found: false, needsProfile: true, reason: 'Укажите номер группы или войдите через Telegram, чтобы определить вашу группу.' };
+        }
+        const grpObj = resolveGroupEntityByName(cleanGrp);
+        if (!grpObj) {
+          return { found: false, reason: `Группа «${cleanGrp}» не найдена.` };
+        }
+
+        const weekSpecs = resolveWeekDateParams('next_2_weeks');
+        const scheds = (await Promise.all(
+          weekSpecs.map(w => fetchScheduleFastOrLive('group', grpObj, w.value || '').catch(() => null))
+        )).filter(Boolean);
+        if (!scheds.length) {
+          return { found: false, reason: `Расписание группы ${grpObj.name} временно недоступно.` };
+        }
+
+        const mergedDays = scheds.flatMap(sc => Array.isArray(sc.days) ? sc.days : []);
+        const cheatSheet = typeof buildGroupCheatSheet === 'function'
+          ? buildGroupCheatSheet(mergedDays, resolveLecturerMeta)
+          : null;
+
+        const subjFilterLow = String(subjectFilter || '').toLowerCase().replace(/ё/g, 'е').trim();
+        const lecFilterLow = String(lecturerFilter || '').toLowerCase().replace(/ё/g, 'е').trim();
+
+        const roomBySubject = new Map();
+        const fallbackSubjects = new Map();
+        for (const d of mergedDays) {
+          for (const l of (d.lessons || [])) {
+            const subj = String(l.subject || '').trim();
+            if (!subj) continue;
+            const key = subj.toLowerCase().replace(/ё/g, 'е');
+            if (l.roomId && roomsMeta[l.roomId]) {
+              if (!roomBySubject.has(key)) roomBySubject.set(key, new Set());
+              roomBySubject.get(key).add(l.roomId);
+            }
+            if (!fallbackSubjects.has(key)) {
+              fallbackSubjects.set(key, { subject: subj, items: new Map() });
+            }
+            const tStr = String(l.type || 'Занятие').trim();
+            const lecs = Array.isArray(l.lecturers) && l.lecturers.length ? l.lecturers : (l.lecturer ? [l.lecturer] : ['—']);
+            for (const ln of lecs) {
+              const pairKey = `${tStr}|${ln}`;
+              if (!fallbackSubjects.get(key).items.has(pairKey)) {
+                const lMeta = (ln && ln !== '—' && typeof resolveLecturerMeta === 'function') ? (resolveLecturerMeta(ln) || {}) : {};
+                fallbackSubjects.get(key).items.set(pairKey, {
+                  type: tStr,
+                  shortName: ln,
+                  fullName: lMeta.fullFio || lMeta.fullName || ln,
+                  department: lMeta.department || '',
+                  position: lMeta.regalia || [lMeta.degreeShort, lMeta.positionShort].filter(Boolean).join(', ') || lMeta.position || lMeta.degree || ''
+                });
+              }
+            }
+          }
+        }
+
+        const cheatSheetList = Array.isArray(cheatSheet)
+          ? cheatSheet
+          : (cheatSheet && Array.isArray(cheatSheet.subjects) ? cheatSheet.subjects : []);
+        let subjectsOut = [];
+        if (cheatSheetList.length > 0) {
+          subjectsOut = cheatSheetList.map(s => {
+            const sKey = String(s.subject || s.shortSubject || '').toLowerCase().replace(/ё/g, 'е');
+            const rIds = new Set();
+            for (const [rk, rs] of roomBySubject.entries()) {
+              if (rk.includes(sKey) || sKey.includes(rk)) rs.forEach(id => rIds.add(id));
+            }
+            return {
+              subject: s.subject || s.shortSubject || '',
+              teachers: (s.rows || []).map(r => {
+                const typeText = Array.isArray(r.types) ? r.types.join(', ') : (r.type || '');
+                const lecturersList = Array.isArray(r.lecturers)
+                  ? r.lecturers.map(l => ({
+                      shortName: l.shortName || '',
+                      fullName: l.displayTitle || l.fullFio || l.fullName || l.shortName || '',
+                      department: l.department || '',
+                      position: l.metaLine || l.regalia || l.position || ''
+                    }))
+                  : [{
+                      shortName: r.lecturerShort || '',
+                      fullName: r.lecturerDisplay || r.lecturerShort || '',
+                      department: r.department || '',
+                      position: r.metaLine || ''
+                    }];
+                return {
+                  type: typeText,
+                  lecturers: lecturersList
+                };
+              }),
+              rooms: [...rIds].slice(0, 4).map(id => getRoomScheduleShortName(roomsMeta[id]))
+            };
+          });
+        } else {
+          subjectsOut = [...fallbackSubjects.values()].map(s => ({
+            subject: s.subject,
+            teachers: [...s.items.values()],
+            rooms: [...(roomBySubject.get(s.subject.toLowerCase().replace(/ё/g, 'е')) || [])]
+              .slice(0, 4)
+              .map(id => getRoomScheduleShortName(roomsMeta[id]))
+          }));
+        }
+
+        if (subjFilterLow) {
+          const toks = subjFilterLow.split(/[^a-zа-я0-9]+/i).filter(t => t.length >= 2);
+          subjectsOut = subjectsOut.filter(s => {
+            const h = String(s.subject || '').toLowerCase().replace(/ё/g, 'е');
+            return toks.every(t => h.includes(t));
+          });
+        }
+        if (lecFilterLow) {
+          subjectsOut = subjectsOut.filter(s => JSON.stringify(s.teachers).toLowerCase().replace(/ё/g, 'е').includes(lecFilterLow));
+        }
+
+        collector.entitySchedule = { type: 'group', name: grpObj.name };
+        return {
+          found: subjectsOut.length > 0,
+          groupName: grpObj.name,
+          faculty: grpObj.faculty || scheds[0].faculty || '',
+          subjectsCount: subjectsOut.length,
+          subjects: subjectsOut.slice(0, 18)
+        };
+      },
+
+      async get_lecturer_profile({ lecturerQuery = '', includeDepartmentColleagues = false } = {}) {
+        const cleanQ = String(lecturerQuery || '').trim();
+        const deptMap = (scheduleIndex && scheduleIndex.departmentRoomsIndex) ? scheduleIndex.departmentRoomsIndex : {};
+        const matches = cleanQ ? findMatchingLecturers(cleanQ) : [];
+
+        // If query asks for a department directly (no lecturer matched, or includeDepartmentColleagues requested)
+        if (!matches.length) {
+          const deptQueryKey = cleanQ.replace(/^(?:кафедр[ауые]|каф\.?)\s*/i, '').trim().toUpperCase();
+          let matchedDept = null;
+          for (const [dk, dv] of Object.entries(deptMap)) {
+            if (!dk || !deptQueryKey) continue;
+            if (dk === deptQueryKey || dk.includes(deptQueryKey) || deptQueryKey.includes(dk)) {
+              matchedDept = dv;
+              break;
+            }
+          }
+          if (!matchedDept) {
+            return { found: false, reason: `Преподаватель или кафедра «${lecturerQuery}» не найдены.` };
+          }
+          const colleagues = [];
+          if (scheduleIndex && scheduleIndex.lecturers && typeof scheduleIndex.lecturers.values === 'function') {
+            for (const l of scheduleIndex.lecturers.values()) {
+              const ld = String(l.department || '').replace(/^каф\.?\s*/i, '').trim().toUpperCase();
+              if (ld && matchedDept.deptName && ld === matchedDept.deptName.toUpperCase()) {
+                colleagues.push(l.name);
+              }
+            }
+          }
+          const deptRooms = (matchedDept.ownedRooms || []).slice(0, 6).map(r => enrichRoomCard(r.roomId)).filter(Boolean);
+          return {
+            found: true,
+            mode: 'department',
+            department: matchedDept.deptName,
+            departmentRooms: deptRooms,
+            departmentColleagues: colleagues.slice(0, 20)
+          };
+        }
+
+        const lec = matches[0];
+        const lMeta = (typeof resolveLecturerMeta === 'function' ? resolveLecturerMeta(lec.name) : null) || {};
+        const weekSpecs = resolveWeekDateParams('next_2_weeks');
+        const scheds = (await Promise.all(
+          weekSpecs.map(w => fetchScheduleFastOrLive('lecturer', lec, w.value || '').catch(() => null))
+        )).filter(Boolean);
+        const primary = scheds[0] || null;
+        const deptName = (primary && primary.department) || lMeta.department || lec.department || '';
+
+        const groupsSet = new Set();
+        const subjectsSet = new Set();
+        const byLessonType = {};
+        const roomsUsed = new Set();
+
+        for (const sc of scheds) {
+          for (const d of (sc.days || [])) {
+            for (const l of (d.lessons || [])) {
+              if (l.subject) subjectsSet.add(String(l.subject).trim());
+              if (l.group) {
+                String(l.group).split(/[,;]+/).map(x => x.trim()).filter(Boolean).forEach(g => groupsSet.add(g));
+              }
+              const tNorm = normalizeLessonType(l.type || '') || String(l.type || 'Занятие').trim();
+              byLessonType[tNorm] = (byLessonType[tNorm] || 0) + 1;
+              if (l.roomId && roomsMeta[l.roomId]) roomsUsed.add(getRoomScheduleShortName(roomsMeta[l.roomId]));
+              else if (l.roomShort) roomsUsed.add(String(l.roomShort).trim());
+            }
+          }
+        }
+
+        let departmentRooms = [];
+        const deptColleagues = [];
+        const deptKey = String(deptName || '').replace(/^каф\.?\s*/i, '').trim().toUpperCase();
+        if (deptKey && deptMap[deptKey]) {
+          departmentRooms = (deptMap[deptKey].ownedRooms || []).slice(0, 6).map(r => enrichRoomCard(r.roomId)).filter(Boolean);
+        }
+        if (includeDepartmentColleagues && deptKey && scheduleIndex && scheduleIndex.lecturers && typeof scheduleIndex.lecturers.values === 'function') {
+          for (const l of scheduleIndex.lecturers.values()) {
+            const ld = String(l.department || '').replace(/^каф\.?\s*/i, '').trim().toUpperCase();
+            if (ld === deptKey && l.name !== lec.name) deptColleagues.push(l.name);
+          }
+        }
+
+        collector.entitySchedule = { type: 'lecturer', name: lec.name };
+        return {
+          found: true,
+          mode: 'lecturer',
+          shortName: lec.name,
+          fullName: (primary && primary.fullName) || lMeta.fullFio || lMeta.fullName || lec.fullName || lec.name,
+          position: lMeta.position || lMeta.degree || (primary && primary.regalia) || lec.regalia || '',
+          department: deptName,
+          departmentRooms,
+          nowStatus: primary ? primary.nowStatus : null,
+          groupsTaught: [...groupsSet].sort(),
+          subjectsTaught: [...subjectsSet],
+          byLessonType,
+          roomsUsed: [...roomsUsed].slice(0, 10),
+          departmentColleagues: includeDepartmentColleagues ? deptColleagues.slice(0, 20) : undefined
+        };
+      },
+
+      async search_campus_rooms({ query = '', floor = null, roomType = '', nearRoomQuery = '', limit = 8 } = {}) {
+        const targetFloor = (floor !== null && floor !== undefined && floor !== '' && !isNaN(Number(floor))) ? Number(floor) : null;
+        const typeFilter = String(roomType || '').toLowerCase().trim();
+        const qClean = String(query || '').toLowerCase().replace(/ё/g, 'е').trim();
+        const qToks = qClean.split(/[^a-zа-я0-9]+/i).filter(t => t.length >= 2);
+        const safeLimit = Math.max(1, Math.min(15, Number(limit) || 8));
+
+        let refNode = ctx.origin.nodeId || resolveRoomNodeId(ctx.origin.roomId);
+        if (nearRoomQuery) {
+          const nearHit = smartFindRooms(roomsMeta, nearRoomQuery, 2);
+          const nearItem = nearHit.exact[0] || nearHit.candidates[0];
+          if (nearItem) refNode = resolveRoomNodeId(nearItem.id) || refNode;
+        }
+
+        const allReviews = typeof userStore.getApprovedRoomReviews === 'function'
+          ? (userStore.getApprovedRoomReviews(null) || [])
+          : [];
+        const allMarkers = typeof userStore.getApprovedMapMarkers === 'function'
+          ? (userStore.getApprovedMapMarkers() || [])
+          : [];
+        const reviewsByRoom = new Map();
+        for (const r of allReviews) {
+          if (!r || !r.roomId) continue;
+          if (!reviewsByRoom.has(r.roomId)) reviewsByRoom.set(r.roomId, []);
+          reviewsByRoom.get(r.roomId).push(r);
+        }
+
+        const matches = [];
+        for (const [id, meta] of Object.entries(roomsMeta)) {
+          if (!meta || meta.type === 'stairs' || meta.hidden) continue;
+          if (targetFloor !== null && Number(meta.floor) !== targetFloor) continue;
+          if (typeFilter) {
+            const mType = String(meta.type || '').toLowerCase();
+            const mName = String(meta.name || '').toLowerCase();
+            if (typeFilter === 'technical') {
+              const isTech = mType === 'utility' || mType === 'archive'
+                || /(?:технич|служеб|венткамер|электрощит|подсоб|архив|хозяйств)/i.test(mName);
+              if (!isTech) continue;
+            } else if (mType !== typeFilter && !mName.includes(typeFilter)) {
+              continue;
+            }
+          }
+
+          const rRevs = reviewsByRoom.get(id) || [];
+          const rMarkers = allMarkers.filter(m => m && Number(m.floor) === Number(meta.floor));
+          const hay = [
+            meta.name,
+            meta.shortName,
+            meta.classroom,
+            meta.description,
+            meta.category,
+            meta.notes,
+            ...rRevs.map(r => r.text)
+          ].filter(Boolean).join(' ').toLowerCase().replace(/ё/g, 'е');
+
+          let score = 0;
+          if (qToks.length > 0) {
+            let hitCount = 0;
+            for (const t of qToks) {
+              const stem = t.length > 4 ? t.slice(0, -1) : t;
+              if (hay.includes(t)) { score += 30; hitCount++; }
+              else if (stem.length >= 3 && hay.includes(stem)) { score += 15; hitCount++; }
+            }
+            if (hitCount === 0) continue;
+          } else {
+            score = meta.classroom ? 10 : 15;
+          }
+
+          if (rRevs.length > 0) score += 5;
+          let walkInfo = null;
+          if (refNode) {
+            const rn = resolveRoomNodeId(id);
+            const pathRes = rn ? computeShortestPathBetweenNodes(refNode, rn) : null;
+            if (pathRes) walkInfo = { meters: pathRes.meters, minutesText: pathRes.minutesText };
+          }
+
+          matches.push({ id, meta, score, rRevs, markersCount: rMarkers.length, walkInfo });
+        }
+
+        matches.sort((a, b) =>
+          b.score - a.score
+          || ((a.walkInfo?.meters ?? Infinity) - (b.walkInfo?.meters ?? Infinity))
+          || String(a.meta.name || '').localeCompare(String(b.meta.name || ''), 'ru', { numeric: true })
+        );
+
+        const sliced = matches.slice(0, safeLimit);
+        const cards = sliced.map(m => {
+          const card = enrichRoomCard(m.id);
+          if (!card) return null;
+          return {
+            ...card,
+            metersFromOrigin: m.walkInfo ? m.walkInfo.meters : null,
+            walkTime: m.walkInfo ? m.walkInfo.minutesText : null,
+            reviews: m.rRevs.slice(-2).map(r => `${r.rating}/5: ${String(r.text || '').slice(0, 160)}`)
+          };
+        }).filter(Boolean);
+
+        if (cards.length > 0 && (qToks.length > 0 || typeFilter)) {
+          collector.maxRoomsCap = Math.max(collector.maxRoomsCap || 6, safeLimit);
+          collector.roomListTitle = targetFloor !== null
+            ? `Помещения (${targetFloor} этаж)`
+            : 'Найденные помещения';
+          cards.slice(0, 6).forEach(c => collector.roomIds.add(c.id));
+        }
+
+        return {
+          found: cards.length > 0,
+          totalMatched: matches.length,
+          floor: targetFloor,
+          rooms: cards
         };
       },
 
@@ -1947,9 +2663,34 @@ function createAiOrchestrator(deps) {
       }
     }
 
-    const cleanFollowUps = Array.isArray(followUpChips)
-      ? followUpChips.map(s => String(s || '').trim()).filter(Boolean).slice(0, 3)
-      : [];
+    const normChipKey = (str) => String(str || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/gi, ' ').trim();
+    const curQueryNorm = normChipKey(ctx.query);
+    const seenChips = new Set();
+    const filteredFollowUps = [];
+    for (const rawChip of (Array.isArray(followUpChips) ? followUpChips : [])) {
+      const chip = String(rawChip || '').trim();
+      const chipNorm = normChipKey(chip);
+      if (!chip || !chipNorm || seenChips.has(chipNorm)) continue;
+      if (curQueryNorm && (curQueryNorm === chipNorm || curQueryNorm.includes(chipNorm) || chipNorm.includes(curQueryNorm))) {
+        continue;
+      }
+      seenChips.add(chipNorm);
+      filteredFollowUps.push(chip);
+    }
+    const backupChips = [
+      'Какие аудитории сейчас свободны?',
+      'Где ближайшая столовая?',
+      'Расписание звонков'
+    ];
+    for (const fb of backupChips) {
+      if (filteredFollowUps.length >= 2) break;
+      const fbNorm = normChipKey(fb);
+      if (!seenChips.has(fbNorm) && (!curQueryNorm || !curQueryNorm.includes(fbNorm))) {
+        seenChips.add(fbNorm);
+        filteredFollowUps.push(fb);
+      }
+    }
+    const cleanFollowUps = filteredFollowUps.slice(0, 3);
 
     const cleanText = String(replyText || 'Готово!').trim();
     return {
@@ -2119,9 +2860,12 @@ function createAiOrchestrator(deps) {
     }
 
     // 6. Instant personal / generic schedule queries ("расписание", "моё расписание", "мои пары", "какие пары послезавтра", "мой деканат")
-    const isPersonalFast = /(?:мо(?:[еёийяю]|его|ему|ей|их|им)|у\s+меня|мне\s+(?:позавчера|вчера|завтра|сегодня|послезавтра|через\s+\S+\s*дн|на\s+(?:этой|следующей|прошлой)\s+недел|на\s+пар)|мой\s+деканат|куда\s+мне\s+идти|где\s+моя\s+пара)/i.test(q);
+    const isPersonalFast = PERSONAL_ASK_RX.test(q);
     const isGenericScheduleFast = !/(?:звонк|аудитор|кабин|кафедр|деканат|столов|буфет|туалет|сайт|окн)/i.test(q)
       && /^(?:(?:а\s+)?(?:какое|какие|покажи|дай|выведи|подскажи|глянь|скажи)\s+)?(?:(?:мо[её]|сво[её]|наш[еа]?|у\s+меня)\s+)?(?:расписани[ея]|пары|заняти[яй])(?:\s+(?:на|в|во|за|с|со|по|до|через|назад)?\s*(?:позавчера|вчера|сегодня|завтра|послезавтра|\d+|один|одну|два|две|три|четыре|пять|шесть|семь|дн(?:я|ей|ень)|недел[юяи]|всю\s+неделю|эт[уой]\s+недел[юяи]|следующ\S*\s+недел\S*|прошл\S*\s+недел\S*|понедельник\S*|вторник\S*|сред[уаы]\S*|четверг\S*|пятниц\S*|суббот\S*|воскресень\S*|пн|вт|ср|чт|пт|сб|вс|числитель|знаменатель|[-–—\sи,]+))*[?!.\s]*$/i.test(q);
+
+    const hasGeminiKey = Boolean((process.env.GEMINI_API_KEY || '').trim() || injectedGenAiClient) && getAvailableGeminiModels().length > 0;
+    const isComplexPersonal = hasGeminiKey && isAnalyticalOrComplexQuery(qRaw);
 
     if (isPersonalFast || isGenericScheduleFast) {
       const matchedGrpsFast = findMatchingGroups(qRaw);
@@ -2137,7 +2881,7 @@ function createAiOrchestrator(deps) {
             modelUsed: 'local-fast-path'
           });
         }
-        if (isGenericScheduleFast || /(?:расписан|пар[аыу]?|заняти)/i.test(q)) {
+        if (!isComplexPersonal && (isGenericScheduleFast || /(?:расписан|пар[аыу]?|заняти)/i.test(q))) {
           const dayFilter = detectDayFilterInQuery(q) || '';
           const weekPref = detectWeekPreferenceInQuery(q);
           const schedRes = await tools.get_schedule({
@@ -2163,11 +2907,13 @@ function createAiOrchestrator(deps) {
     }
 
     // 6.5 Quick direct entity lookup ("расписание 546", "пары Устюкова на завтра") and clear single-intent campus fast-paths
-    const hasGeminiKey = Boolean((process.env.GEMINI_API_KEY || '').trim()) && Date.now() >= geminiQuotaCooldownUntil;
-    const hasMultiClauseConnector = /(?:\s+и\s+(?:где|что|каки|успе|кто|когда|покажи|выдели|расскажи|ещ[её])|\s+а\s+(?:также|ещ[её]))/i.test(q);
-    const isComplexConversational = q.length > 105
-      || (ctx.tone === 'rude' && hasGeminiKey)
-      || (hasMultiClauseConnector && hasGeminiKey);
+    const matchedLecsPre = findMatchingLecturers(qRaw);
+    const matchedGrpsPre = findMatchingGroups(qRaw);
+    const isComplexConversational = (hasGeminiKey && (
+      q.length > 90
+      || ctx.tone === 'rude'
+      || isAnalyticalOrComplexQuery(qRaw, { matchedLecs: matchedLecsPre, matchedGrps: matchedGrpsPre })
+    )) || q.length > 120;
 
     if (!isComplexConversational) {
       const quickIntent = await resolveDeterministicCampusIntent(ctx, collector, tools, {
@@ -2211,7 +2957,7 @@ function createAiOrchestrator(deps) {
     }
 
     // 1. Personal profile check when user asks about "my classes / my deanery" as Guest
-    const isPersonalAsk = /(?:мо(?:[еёийяю]|его|ему|ей|их|им)|у\s+меня|мне\s+(?:позавчера|вчера|завтра|сегодня|послезавтра|через\s+\S+\s*дн|на\s+(?:этой|следующей|прошлой)\s+недел|на\s+пар)|мой\s+деканат|куда\s+мне\s+идти|где\s+моя\s+пара)/i.test(q);
+    const isPersonalAsk = PERSONAL_ASK_RX.test(q);
     if (isPersonalAsk && !ctx.user.targetName) {
       collector.needsLogin = true;
       return finalizePayload(ctx, collector, {
@@ -2334,7 +3080,7 @@ function createAiOrchestrator(deps) {
       const hl = await tools.highlight_map_objects({ category: 'technical', onlyCurrentFloor: onlyCurrFloorCat && !floorMatchCat, targetFloor: floorMatchCat ? Number(floorMatchCat[1]) : null });
       if (hl.found) {
         return finalizePayload(ctx, collector, {
-          replyText: `${tonePrefix}Подсветил технические и служебные помещения по всему корпусу (всего ${hl.totalFound} шт., на ${hl.highlightedFloor} эт. — ${hl.highlightedCount}). Можно переключать этажи или открыть 2.5D.`,
+          replyText: `${tonePrefix}Подсветил технические и служебные помещения по всему корпусу (всего ${hl.totalFound} шт., на ${hl.highlightedFloor} эт. — ${hl.floorMatchCount}). Можно переключать этажи или открыть 2.5D.`,
           followUpChips: ['Выдели кафедры', 'Туалеты на этом этаже'],
           modelUsed
         });
@@ -2354,7 +3100,7 @@ function createAiOrchestrator(deps) {
       });
       if (hl.found) {
         return finalizePayload(ctx, collector, {
-          replyText: `${tonePrefix}Подсветил по всему корпусу: ${hl.label} (всего ${hl.totalFound} шт., на ${hl.highlightedFloor} эт. — ${hl.highlightedCount}). Переключайте этажи или откройте 2.5D-режим.`,
+          replyText: `${tonePrefix}Подсветил по всему корпусу: ${hl.label} (всего ${hl.totalFound} шт., на ${hl.highlightedFloor} эт. — ${hl.floorMatchCount}). Переключайте этажи или откройте 2.5D-режим.`,
           followUpChips: ['Выдели деканаты', 'Выдели ректорские помещения'],
           modelUsed
         });
@@ -2418,7 +3164,8 @@ function createAiOrchestrator(deps) {
         const res = await tools.find_lecturer_now({ lecturerQuery: lec.name });
         if (res.found) {
           const stText = res.nowStatus ? `${res.nowStatus.title}. ${res.nowStatus.details}.` : 'Пар по расписанию сейчас нет.';
-          const nextHint = (!res.nowStatus || res.nowStatus.status !== 'busy') && res.nextLesson
+          const isBusyNow = Boolean(res.nowStatus && (res.nowStatus.type === 'busy' || res.nowStatus.status === 'busy'));
+          const nextHint = (!res.nowStatus || !isBusyNow) && res.nextLesson
             ? ` Ближайшая пара: ${res.nextLesson.dayName} в ${res.nextLesson.time} · ауд. ${res.nextLesson.roomShort} (${res.nextLesson.subject}).`
             : '';
           const deptHint = res.department ? ` Кафедра: ${res.department}.` : '';
@@ -2431,21 +3178,37 @@ function createAiOrchestrator(deps) {
       }
     }
 
-    // 9. Lecturer / Group / Personal Schedule (supports single day, multi-day slices, and full week)
+    // 9. Lecturer / Group / Personal Schedule (supports single day, multi-day slices, lesson-type filters, and full week)
     const matchedLecs = findMatchingLecturers(qRaw);
     const matchedGrps = findMatchingGroups(qRaw);
     const dayFilter = detectDayFilterInQuery(q) || '';
     const weekPref = detectWeekPreferenceInQuery(q);
+    const lessonTypeFilter = detectLessonTypeFilterInQuery(q);
+
+    const buildFilteredScheduleReply = (schedRes, eLabel, periodNote) => {
+      if (!lessonTypeFilter) {
+        const count = schedRes.days.reduce((a, d) => a + (d.pairsCount ?? d.lessons.length), 0);
+        return count > 0
+          ? `${tonePrefix}${eLabel} (${schedRes.weekLabel}): ${eLabel.startsWith('Группа') ? '' : 'нашёл '}${count} ${count === 1 ? (eLabel.startsWith('Группа') ? 'пара' : 'пару') : (count < 5 ? 'пары' : 'пар')}${periodNote ? ` (${periodNote})` : ''}.`
+          : `${tonePrefix}У ${eLabel.startsWith('Группа') ? eLabel.replace(/^Группа\s+/, 'группы ') : schedRes.fullName} ${periodNote ? `в выбранные дни (${periodNote})` : 'на выбранной неделе'} пар по расписанию нет.`;
+      }
+      const typeLbl = getLessonTypeFilterDisplayLabel(lessonTypeFilter) || 'подходящих занятий';
+      const matched = schedRes.analytics?.matchedLessonsCount || 0;
+      const totalBefore = schedRes.analytics?.totalLessonsBeforeFilter || 0;
+      const subjOwner = eLabel.startsWith('Группа') ? eLabel.replace(/^Группа\s+/, 'группы ') : schedRes.fullName;
+      if (matched > 0) {
+        return `${tonePrefix}У ${subjOwner} (${schedRes.weekLabel}${periodNote ? `, ${periodNote}` : ''}) найдено ${typeLbl}: ${matched}.`;
+      }
+      const totalHint = totalBefore > 0 ? ` (всего занятий в расписании на этом периоде: ${totalBefore})` : '';
+      return `${tonePrefix}У ${subjOwner} (${schedRes.weekLabel}${periodNote ? `, ${periodNote}` : ''}) ${typeLbl} не найдено${totalHint}.`;
+    };
 
     if (matchedLecs.length > 0 && (!fastPathOnly || matchedLecs.length === 1 || /(?:расписан|пары|занят|у\s+|в\s+|на\s+|завтра|сегодня|послезавтра|вчера)/i.test(q))) {
-      const schedRes = await tools.get_schedule({ entityType: 'lecturer', entityName: matchedLecs[0].name, dayFilter, weekPreference: weekPref });
+      const schedRes = await tools.get_schedule({ entityType: 'lecturer', entityName: matchedLecs[0].name, dayFilter, weekPreference: weekPref, lessonTypeFilter });
       if (schedRes.found) {
-        const countTotal = schedRes.days.reduce((a, d) => a + (d.pairsCount ?? d.lessons.length), 0);
         const periodNote = schedRes.sliceLabel || dayFilter;
         return finalizePayload(ctx, collector, {
-          replyText: countTotal > 0
-            ? `${tonePrefix}${schedRes.fullName} (${schedRes.weekLabel}): нашёл ${countTotal} ${countTotal === 1 ? 'пару' : (countTotal < 5 ? 'пары' : 'пар')}${periodNote ? ` (${periodNote})` : ''}.`
-            : `${tonePrefix}У ${schedRes.fullName} ${periodNote ? `в выбранные дни (${periodNote})` : 'на выбранной неделе'} пар по расписанию нет.`,
+          replyText: buildFilteredScheduleReply(schedRes, schedRes.fullName, periodNote),
           followUpChips: [`Где сейчас ${matchedLecs[0].name}?`, 'Расписание звонков'],
           modelUsed
         });
@@ -2455,14 +3218,12 @@ function createAiOrchestrator(deps) {
     if (matchedGrps.length > 0 || (isPersonalAsk && ctx.user.targetName)) {
       const targetName = matchedGrps.length > 0 ? matchedGrps[0].name : ctx.user.targetName;
       const eType = matchedGrps.length > 0 ? 'group' : (ctx.user.role === 'lecturer' ? 'lecturer' : 'group');
-      const schedRes = await tools.get_schedule({ entityType: eType, entityName: targetName, dayFilter, weekPreference: weekPref });
+      const schedRes = await tools.get_schedule({ entityType: eType, entityName: targetName, dayFilter, weekPreference: weekPref, lessonTypeFilter });
       if (schedRes.found) {
-        const count = schedRes.days.reduce((a, d) => a + (d.pairsCount ?? d.lessons.length), 0);
         const periodNote = schedRes.sliceLabel || dayFilter;
+        const eLabel = eType === 'lecturer' ? schedRes.fullName : `Группа ${schedRes.name}`;
         return finalizePayload(ctx, collector, {
-          replyText: count > 0
-            ? `${tonePrefix}${eType === 'lecturer' ? schedRes.fullName : `Группа ${schedRes.name}`} (${schedRes.weekLabel}): ${count} ${count === 1 ? 'пара' : (count < 5 ? 'пары' : 'пар')}${periodNote ? ` (${periodNote})` : ''}.`
-            : `${tonePrefix}У ${eType === 'lecturer' ? schedRes.fullName : `группы ${schedRes.name}`} ${periodNote ? `в выбранные дни (${periodNote})` : 'на выбранной неделе'} пар нет.`,
+          replyText: buildFilteredScheduleReply(schedRes, eLabel, periodNote),
           followUpChips: ['Успею ли поесть?', 'Где ближайший буфет?'],
           modelUsed
         });
@@ -2615,26 +3376,68 @@ function createAiOrchestrator(deps) {
     });
   }
 
-  // ==================== GEMINI 4 HYDROGEN ORCHESTRATOR ====================
+  // ==================== GEMINI MULTI-MODEL ORCHESTRATOR ====================
 
   function buildGeminiFunctionDeclarations(Type) {
     return [
       {
         name: 'get_schedule',
-        description: 'Получить расписание учебной группы или преподавателя (на конкретный день, срез нескольких дней или всю неделю). Поддерживает числитель/знаменатель и срезы дней («вторник-четверг», «понедельник и четверг»).',
+        description: 'Получить расписание группы или преподавателя (день, срез дней, неделю, 2 недели или все ближайшие недели) с аналитикой (byLessonType, dayBounds, freeSlotsByDay) и фильтрацией по типу пары, предмету или группе/преподавателю.',
         parameters: {
           type: Type.OBJECT,
           properties: {
             entityType: { type: Type.STRING, description: 'group или lecturer (если очевидно)' },
-            entityName: { type: Type.STRING, description: 'Номер группы (напр. 546М) или фамилия преподавателя (напр. Устюков). Пусто = профиль пользователя.' },
+            entityName: { type: Type.STRING, description: 'Номер группы (напр. 546, 546М) или фамилия преподавателя (напр. Скворцов, Устюков). Пусто = профиль пользователя.' },
             dayFilter: { type: Type.STRING, description: 'День недели или срез дней (напр. Понедельник, «вторник-четверг», «понедельник и четверг» или пусто для всей недели).' },
-            weekPreference: { type: Type.STRING, description: 'current, chislitel, znamenatel или next' }
+            weekPreference: { type: Type.STRING, description: 'current, next, prev, chislitel, znamenatel, next_2_weeks, all_available_weeks или дата YYYY-MM-DD' },
+            lessonTypeFilter: { type: Type.STRING, description: 'Фильтр типа занятия: credit (зачёт), exam (экзамен), consultation (консультация), attestation (зачёт/экз/конс), lecture (лекция), lab (лабораторная), practice (практика/упражнение) или пусто.' },
+            subjectFilter: { type: Type.STRING, description: 'Фильтр по названию предмета (подстрока), опционально.' },
+            peerFilter: { type: Type.STRING, description: 'Фильтр по группе (для преподавателя) или преподавателю (для группы), опционально.' },
+            attachCard: { type: Type.BOOLEAN, description: 'false — не прикреплять карточку расписания (удобно при промежуточной аналитике); по умолчанию true.' }
+          }
+        }
+      },
+      {
+        name: 'get_group_teachers_and_subjects',
+        description: 'Узнать, какие предметы идут у учебной группы и кто из преподавателей (с должностями, кафедрами и аудиториями) ведёт лекции, практики, лабы, зачёты/экзамены.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: {
+            groupName: { type: Type.STRING, description: 'Номер группы (пусто = группа из профиля пользователя)' },
+            subjectFilter: { type: Type.STRING, description: 'Фильтр по предмету (напр. Операционные системы), опционально' },
+            lecturerFilter: { type: Type.STRING, description: 'Фильтр по фамилии преподавателя, опционально' }
+          }
+        }
+      },
+      {
+        name: 'get_lecturer_profile',
+        description: 'Полная сводка по преподавателю или кафедре: ФИО, должность/степень, кафедра, кабинеты кафедры, у каких групп и какие предметы ведёт, статистика пар и (опционально) коллеги по кафедре.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: {
+            lecturerQuery: { type: Type.STRING, description: 'Фамилия/ФИО преподавателя ИЛИ название кафедры (напр. Скворцов или САПР ВС)' },
+            includeDepartmentColleagues: { type: Type.BOOLEAN, description: 'true — вернуть также список преподавателей этой кафедры' }
+          },
+          required: ['lecturerQuery']
+        }
+      },
+      {
+        name: 'search_campus_rooms',
+        description: 'Поиск и фильтрация помещений/аудиторий кампуса по этажу, типу (kafedra, room, dekanat, buffet, hall, medical, wardrobe, gym, technical), ключевым словам описания, отзывам студентов и расстоянию.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: {
+            query: { type: Type.STRING, description: 'Ключевые слова (напр. актовый зал, музей, профком, библиотека, тихая, сапр) или пусто при фильтре по этажу/типу' },
+            floor: { type: Type.INTEGER, description: 'Этаж 0..4 (опционально)' },
+            roomType: { type: Type.STRING, description: 'Тип помещения: room | kafedra | dekanat | buffet | wc | gym | hall | medical | wardrobe | technical (опционально)' },
+            nearRoomQuery: { type: Type.STRING, description: 'Аудитория, рядом с которой считать расстояние (опционально)' },
+            limit: { type: Type.INTEGER, description: 'Сколько результатов вернуть (1..15, по умолчанию 8)' }
           }
         }
       },
       {
         name: 'check_room_status',
-        description: 'Проверить статус и расписание конкретной аудитории или кабинета (нормализует форматы вроде 50->050, выявляет неоднозначность).',
+        description: 'Проверить статус, отзывы и расписание конкретной аудитории или кабинета (нормализует форматы вроде 50->050, выявляет неоднозначность).',
         parameters: {
           type: Type.OBJECT,
           properties: {
@@ -2740,11 +3543,12 @@ function createAiOrchestrator(deps) {
       },
       {
         name: 'search_site_guide',
-        description: 'Поиск в базе знаний сайта и фактах администратора: общая инструкция «Как пользоваться сайтом», функции (2.5D, GPS, шпаргалка, заметки, офлайн) и факты кампуса.',
+        description: 'Поиск в полной базе знаний сайта, фактах администратора и отзывах студентов: инструкция по сайту, функции (2.5D, GPS, шпаргалка, офлайн), факты кампуса и отзывы.',
         parameters: {
           type: Type.OBJECT,
           properties: {
-            topicQuery: { type: Type.STRING, description: 'Тема вопроса о сайте или факте (пусто = общая обзорная инструкция)' }
+            topicQuery: { type: Type.STRING, description: 'Тема вопроса о сайте, факте или отзывах (пусто = общая обзорная инструкция)' },
+            includeAllTopics: { type: Type.BOOLEAN, description: 'true — вернуть общий обзор и перечень всех доступных разделов базы знаний' }
           }
         }
       },
@@ -2767,7 +3571,7 @@ function createAiOrchestrator(deps) {
     const u = ctx.user;
     const toneInstruction = ctx.tone === 'rude'
       ? 'Пользователь общается грубо/с наездом: ответь с лёгким сухим студенческим сарказмом и самоиронией (СТРОГО без мата, оскорблений и токсичности), но обязательно дай точный полезный ответ по существу!'
-      : 'Отвечай живо, лаконично (1–3 коротких предложения), по-студенчески дружелюбно и строго по фактам.';
+      : 'Отвечай живо, по-студенчески дружелюбно, точно и строго по фактам из инструментов.';
 
     const todaySummary = ctx.user.userTodaySchedule && Array.isArray(ctx.user.userTodaySchedule.lessons) && ctx.user.userTodaySchedule.lessons.length > 0
       ? ctx.user.userTodaySchedule.lessons.map(l => `${l.time} ${l.subject} (${l.roomShort || '?'})`).join('; ')
@@ -2776,8 +3580,21 @@ function createAiOrchestrator(deps) {
     const kb = userStore.getKnowledgeBase() || {};
     const customFacts = Array.isArray(kb.customFacts) ? kb.customFacts : [];
     const factsSummary = customFacts.length > 0
-      ? customFacts.slice(0, 8).map(f => `${f.title || 'Факт'}: ${String(f.text || '').replace(/\s+/g, ' ').slice(0, 120)}`).join(' | ')
+      ? customFacts
+          .slice(0, 15)
+          .map(f => {
+            const ansText = String(f?.answer ?? f?.content ?? f?.text ?? '').replace(/\s+/g, ' ').trim();
+            return `${f?.title || 'Факт'}: ${ansText.slice(0, 240)}`;
+          })
+          .filter(Boolean)
+          .join(' | ')
       : '';
+    const guideHeadings = String(kb.siteGuide || '')
+      .split(/\n/)
+      .filter(line => /^#{2,3}\s+/.test(line.trim()))
+      .map(line => line.replace(/^#{2,3}\s+/, '').trim())
+      .filter(Boolean)
+      .slice(0, 15);
 
     const sysCtx = [
       `[SYSTEM_CONTEXT]`,
@@ -2791,7 +3608,8 @@ function createAiOrchestrator(deps) {
       `- Тональность собеседника: ${ctx.tone}`,
       ctx.lastEntitySchedule ? `- Предыдущая сущность в диалоге: ${ctx.lastEntitySchedule.type} = ${ctx.lastEntitySchedule.name}` : '',
       (ctx.lastRoomIds && ctx.lastRoomIds.length > 0) ? `- Недавние аудитории в диалоге: ${ctx.lastRoomIds.slice(0, 4).join(', ')}` : '',
-      factsSummary ? `- База знаний кампуса: ${factsSummary}` : '',
+      factsSummary ? `- База знаний кампуса (customFacts): ${factsSummary}` : '',
+      guideHeadings.length > 0 ? `- Разделы справки сайта (siteGuide): ${guideHeadings.join('; ')}` : '',
       `[/SYSTEM_CONTEXT]`
     ].filter(Boolean).join('\n');
 
@@ -2801,19 +3619,20 @@ function createAiOrchestrator(deps) {
 ${toneInstruction}
 
 ЖЁСТКИЕ ПРАВИЛА БЕЗОПАСНОСТИ И ТОЧНОСТИ (НАРУШЕНИЕ ЗАПРЕЩЕНО):
-1. Никогда не выдумывай факты, время пар, номера аудиторий, часы работы или наличие розеток/Wi-Fi. Всегда вызывай подходящий инструмент!
-2. Если пользователь спрашивает «мои пары / у меня / мой деканат», а в [SYSTEM_CONTEXT] «Гость» или нет группы/ФИО — НЕ вызывай get_schedule для случайной группы, предложи войти через Telegram.
-3. Поиск по предмету (search_subject_rooms) — максимум 3 аудитории.
-4. Неоднозначность (ambiguous: true) — коротко уточни у пользователя.
-5. Офтоп-вопросы (погода, политика, рецепты, курсы валют) — вежливо отклоняй в одном предложении.
-6. Для вопросов «где сейчас можно посидеть / сесть с ноутом поделать лабу» вызывай get_free_rooms (а если явно просят розетки/Wi-Fi — find_study_spots_with_outlets; если noApprovedMarkers: true — честно скажи, что одобренных меток пока нет!). НИКОГДА не подставляй преподавателя из lastEntitySchedule к вопросам про свободные места, еду или туалеты! lastEntitySchedule используй ТОЛЬКО при явных местоимениях (у него/она) или уточнении дня («а в четверг?»).
-7. При вопросе «где туалет» без уточнения пола коротко уточни в ответе (мужской или женский) и предложи оба варианта; при запросе «мужские/женские туалеты» — передай wcGender.
-8. При запросе деканата конкретного факультета (например «радиотехники и телекоммуникаций» = ФРТ) обязательно передай facultyHint и НЕ подменяй факультетом пользователя! Для «выдели деканаты / кафедры / ректорские / технические помещения / аудитории кафедры ...» вызывай highlight_map_objects.
-9. Для «как пользоваться сайтом / что умеешь / инструкция» ВСЕГДА вызывай search_site_guide.
-10. Главный ответ (reply_text) пиши сжато: 1–3 коротких предложения, без текстовых таблиц — карточки интерфейс отрисует сам!`;
+1. Никогда не выдумывай факты, даты, время пар, номера аудиторий, кафедры, зачёты/экзамены или наличие розеток/Wi-Fi. Всегда вызывай подходящий инструмент (можно вызывать несколько инструментов сразу!).
+2. Если спрашивают про зачёты, экзамены, консультации, лабы или лекции («есть ли зачёты у X на следующей неделе?», «сколько лаб у 546?») — вызывай get_schedule с нужным lessonTypeFilter и weekPreference, проверяй analytics (byLessonType, matchedLessonsCount, hasCredits, hasExams, dayBounds). Если matchedLessonsCount === 0, чётко скажи, что таких занятий не найдено, и кратко перечисли, какие пары есть в этом периоде (или что их нет).
+3. Если спрашивают «кто ведёт [предмет] у [группы]» или «какие предметы у группы» — вызывай get_group_teachers_and_subjects. Если спрашивают про преподавателя, кафедру, должность, группы или коллег — вызывай get_lecturer_profile. Если ищут помещения по этажу/типу/отзывам/описанию — вызывай search_campus_rooms.
+4. Если пользователь спрашивает «мои пары / у меня / мой деканат», а в [SYSTEM_CONTEXT] «Гость» или нет группы/ФИО — НЕ вызывай get_schedule для случайной группы, предложи войти через Telegram.
+5. Поиск по предмету (search_subject_rooms) — максимум 3 аудитории. При ambiguous: true — коротко уточни у пользователя.
+6. Офтоп-вопросы (погода, политика, рецепты, курсы валют) — вежливо отклоняй в одном предложении.
+7. Для вопросов «где сейчас можно посидеть / сесть с ноутом» вызывай get_free_rooms (а если просят розетки/Wi-Fi — find_study_spots_with_outlets; при noApprovedMarkers: true честно скажи, что одобренных меток пока нет!). НИКОГДА не подставляй преподавателя из lastEntitySchedule к вопросам про свободные места, еду или туалеты! lastEntitySchedule используй ТОЛЬКО при явных местоимениях (у него/она) или уточнении дня («а в четверг?»).
+8. При вопросе «где туалет» без уточнения пола коротко уточни в ответе (мужской или женский) и предложи оба варианта; при запросе «мужские/женские туалеты» — передай wcGender.
+9. При запросе деканата конкретного факультета обязательно передай facultyHint и НЕ подменяй факультетом пользователя! Для «выдели деканаты / кафедры / ректорские / технические помещения / аудитории кафедры ...» вызывай highlight_map_objects. Для справки по сайту или фактам — search_site_guide.
+10. Для простых запросов (1 факт / карта / расписание с прикреплённой карточкой) пиши сжато: 1–3 предложения без сырых таблиц. Для сложных, аналитических или составных вопросов (несколько подвопросов, фильтрация зачётов/экзаменов, сравнение, профили, маршруты) отвечай ПОЛНО и структурированно: дай точный ответ на КАЖДЫЙ подвопрос, используя краткие пункты \`• **...**\` с конкретными датами, временем и аудиториями из результатов инструментов.`;
   }
 
-  function buildContextualFollowUps(collector) {
+  function buildContextualFollowUps(collector, ctx = null) {
+    const qLow = String(ctx?.query || '').toLowerCase().replace(/ё/g, 'е');
     if (collector.mealCard) {
       return ['Где ближайший туалет?', 'Какие аудитории сейчас свободны?'];
     }
@@ -2824,7 +3643,20 @@ ${toneInstruction}
       return ['Выдели деканаты', 'Где ближайшая столовая?'];
     }
     if (collector.entitySchedule && collector.entitySchedule.type === 'lecturer') {
-      return [`Где сейчас ${collector.entitySchedule.name}?`, 'Расписание звонков'];
+      const name = collector.entitySchedule.name;
+      const list = [];
+      if (!/где\s+сейчас/i.test(qLow)) list.push(`Где сейчас ${name}?`);
+      if (!/кафедр/i.test(qLow)) list.push(`На какой кафедре ${name}?`);
+      list.push(`Расписание ${name} на завтра`);
+      return list.slice(0, 3);
+    }
+    if (collector.entitySchedule && collector.entitySchedule.type === 'group') {
+      const name = collector.entitySchedule.name;
+      const list = [];
+      if (!/кто\s+вед[её]т|какие\s+предмет/i.test(qLow)) list.push(`Кто ведёт пары у ${name}?`);
+      else list.push(`Расписание ${name} на завтра`);
+      list.push('Успею ли поесть?');
+      return list.slice(0, 3);
     }
     if (collector.scheduleCards.length > 0) {
       return ['Успею ли поесть?', 'Где ближайший буфет?'];
@@ -2837,17 +3669,39 @@ ${toneInstruction}
 
   async function processWithGemini(ctx, collector, tools) {
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey) return null;
+    if (!apiKey && !injectedGenAiClient) return null;
+
+    const availableModels = getAvailableGeminiModels();
+    if (availableModels.length === 0) return null;
 
     if (typeof ctx.ensureUserTodayScheduleLoaded === 'function') {
       await ctx.ensureUserTodayScheduleLoaded();
     }
 
-    const { ai, Type, ThinkingLevel } = await getGenAiSdk(apiKey);
+    let ai;
+    let Type;
+    let ThinkingLevel;
+    if (injectedGenAiClient) {
+      ai = injectedGenAiClient;
+      try {
+        const sdk = await import('@google/genai');
+        Type = sdk.Type;
+        ThinkingLevel = sdk.ThinkingLevel;
+      } catch (e) {
+        Type = { OBJECT: 'OBJECT', STRING: 'STRING', INTEGER: 'INTEGER', BOOLEAN: 'BOOLEAN', ARRAY: 'ARRAY' };
+        ThinkingLevel = { LOW: 'LOW', MEDIUM: 'MEDIUM' };
+      }
+    } else {
+      const sdk = await getGenAiSdk(apiKey);
+      ai = sdk.ai;
+      Type = sdk.Type;
+      ThinkingLevel = sdk.ThinkingLevel;
+    }
+
     const functionDeclarations = buildGeminiFunctionDeclarations(Type);
     const systemInstruction = buildSystemPrompt(ctx);
 
-    const historyMsgs = ctx.history.slice(-6).map(h => ({
+    const historyMsgs = ctx.history.slice(-10).map(h => ({
       role: h.role === 'user' ? 'user' : 'model',
       parts: [{ text: h.text }]
     }));
@@ -2858,7 +3712,9 @@ ${toneInstruction}
 
     let toolCallsExecuted = 0;
     let draftText = '';
-    const MAX_TOOL_TURNS = 4;
+    let activeModelName = availableModels[0].name;
+    const MAX_TOOL_TURNS = 6;
+    const wantsMediumThinking = isAnalyticalOrComplexQuery(ctx.query);
 
     const deadline = Date.now() + AI_HARD_TIMEOUT_MS;
     const withRemainingTimeout = (promise) => {
@@ -2872,29 +3728,76 @@ ${toneInstruction}
       ]).finally(() => clearTimeout(t));
     };
 
-    const generateWithRetry = async (reqConfig) => {
-      try {
-        return await withRemainingTimeout(ai.models.generateContent(reqConfig));
-      } catch (err) {
-        const msg = String((err && err.message) || err || '');
-        const isTransient = /503|UNAVAILABLE|overloaded|high demand|ECONNRESET|ETIMEDOUT/i.test(msg);
-        if (isTransient && (deadline - Date.now()) >= 4500) {
-          await new Promise(r => setTimeout(r, 650));
-          return await withRemainingTimeout(ai.models.generateContent(reqConfig));
-        }
-        throw err;
+    const generateWithFailover = async ({ reqContents, extraConfig = {} }) => {
+      const candidates = getAvailableGeminiModels();
+      if (candidates.length === 0) {
+        throw new Error('429 All free Gemini models are currently on cooldown');
       }
+      let lastErr = null;
+      for (let i = 0; i < candidates.length; i++) {
+        const modelSpec = candidates[i];
+        const leftMs = deadline - Date.now();
+        if (leftMs <= 1200) break;
+
+        const cfg = {
+          systemInstruction,
+          ...extraConfig
+        };
+        if (modelSpec.supportsThinking && ThinkingLevel) {
+          cfg.thinkingConfig = {
+            thinkingLevel: wantsMediumThinking ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW
+          };
+        }
+
+        const attemptCall = async () => withRemainingTimeout(ai.models.generateContent({
+          model: modelSpec.name,
+          contents: reqContents,
+          config: cfg
+        }));
+
+        try {
+          const resp = await attemptCall();
+          activeModelName = modelSpec.name;
+          return resp;
+        } catch (err) {
+          lastErr = err;
+          const msg = String((err && err.message) || err || '');
+          const status = Number(err && err.status);
+          const isQuota = status === 429 || /429|RESOURCE_EXHAUSTED|quota/i.test(msg);
+          const isMissing = status === 404 || /404|NOT_FOUND|no longer available/i.test(msg);
+          const isTransient = status === 503 || /503|UNAVAILABLE|overloaded|high demand|ECONNRESET|ETIMEDOUT|gemini timeout/i.test(msg);
+
+          if (isQuota) {
+            modelCooldownUntil.set(modelSpec.name, Date.now() + 5 * 60 * 1000);
+            console.warn(`[ai/gemini] Модель ${modelSpec.name} достигла лимита (429), переключаюсь на резервную модель.`);
+            continue;
+          }
+          if (isMissing) {
+            modelCooldownUntil.set(modelSpec.name, Date.now() + 30 * 60 * 1000);
+            continue;
+          }
+          if (isTransient) {
+            if (i < candidates.length - 1) {
+              console.warn(`[ai/gemini] Модель ${modelSpec.name} недоступна (${msg.slice(0, 60)}), переключаюсь на резервную.`);
+              continue;
+            }
+            if ((deadline - Date.now()) >= 4500) {
+              await new Promise(r => setTimeout(r, 550));
+              const retryResp = await attemptCall();
+              activeModelName = modelSpec.name;
+              return retryResp;
+            }
+          }
+          throw err;
+        }
+      }
+      throw lastErr || new Error('Gemini unavailable');
     };
 
     for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
-      const response = await generateWithRetry({
-        model: AI_MODEL_NAME,
-        contents,
-        config: {
-          systemInstruction,
-          tools: [{ functionDeclarations }],
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
-        }
+      const response = await generateWithFailover({
+        reqContents: contents,
+        extraConfig: { tools: [{ functionDeclarations }] }
       });
 
       const calls = response.functionCalls;
@@ -2909,8 +3812,7 @@ ${toneInstruction}
         contents.push(modelContent);
       }
 
-      const fnResponseParts = [];
-      for (const call of calls) {
+      const fnResponseParts = await Promise.all(calls.map(async (call) => {
         toolCallsExecuted++;
         let toolOutput = { error: `Unknown tool: ${call.name}` };
         try {
@@ -2922,14 +3824,14 @@ ${toneInstruction}
         } catch (err) {
           toolOutput = { error: err.message };
         }
-        fnResponseParts.push({
+        return {
           functionResponse: {
             id: call.id,
             name: call.name,
             response: { result: toolOutput }
           }
-        });
-      }
+        };
+      }));
 
       contents.push({ role: 'user', parts: fnResponseParts });
     }
@@ -2940,7 +3842,7 @@ ${toneInstruction}
       collector.needsLogin = true;
     }
 
-    // Skip redundant 3rd LLM JSON formatting round-trip whenever draftText is already formed
+    // Skip redundant LLM JSON formatting round-trip whenever draftText is already formed
     let parsedJson = {};
     const remainingForFormat = deadline - Date.now();
     if (!draftText && remainingForFormat >= 3500) {
@@ -2955,23 +3857,21 @@ ${toneInstruction}
         guideFound: collector.guideCards.length > 0
       })}
 Правила:
-- reply_text: 1–3 живых коротких предложения на русском языке в нужном тоне (${ctx.tone}). Не дублируй таблицы расписания текстом — карточки уже прикреплены. Если mealCard.hasMoreClassesToday === false, чётко напиши, что пары на сегодня уже закончились и спешить к перемене не нужно.
+- reply_text: точный полезный ответ на русском языке в нужном тоне (${ctx.tone}). Не дублируй сырые таблицы расписания, если карточки прикреплены. Если mealCard.hasMoreClassesToday === false, чётко напиши, что пары на сегодня уже закончились.
 - follow_up_chips: ровно 2–3 коротких вопроса-продолжения (до 5 слов каждый) по теме диалога.`;
 
       try {
-        const structuredResp = await generateWithRetry({
-          model: AI_MODEL_NAME,
-          contents: [{ role: 'user', parts: [{ text: formatPrompt }] }],
-          config: {
+        const structuredResp = await generateWithFailover({
+          reqContents: [{ role: 'user', parts: [{ text: formatPrompt }] }],
+          extraConfig: {
             systemInstruction: `Ты генератор структурированного вывода чата ИИ'шки. Верни строго JSON по схеме.`,
             responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseSchema: {
               type: Type.OBJECT,
               properties: {
                 reply_text: {
                   type: Type.STRING,
-                  description: 'Финальный лаконичный текст ответа пользователю (1-3 предложения, без списков и таблиц).'
+                  description: 'Финальный точный текст ответа пользователю.'
                 },
                 follow_up_chips: {
                   type: Type.ARRAY,
@@ -2997,14 +3897,14 @@ ${toneInstruction}
       collector.roomListTitle = parsedJson.room_list_title;
     }
 
-    const fallbackFollowUps = buildContextualFollowUps(collector);
+    const fallbackFollowUps = buildContextualFollowUps(collector, ctx);
 
     return finalizePayload(ctx, collector, {
       replyText: parsedJson.reply_text || draftText || 'Готово!',
       followUpChips: (Array.isArray(parsedJson.follow_up_chips) && parsedJson.follow_up_chips.length > 0)
         ? parsedJson.follow_up_chips
         : fallbackFollowUps,
-      modelUsed: toolCallsExecuted > 0 ? `${AI_MODEL_NAME}+tools` : AI_MODEL_NAME
+      modelUsed: toolCallsExecuted > 0 ? `${activeModelName}+tools` : activeModelName
     });
   }
 
@@ -3014,16 +3914,19 @@ ${toneInstruction}
     const ctx = await buildAiSystemContext(payload);
     const timeBucket = Math.floor(Date.now() / AI_CACHE_BUCKET_MS);
     const approvedMarkersCount = (userStore.getApprovedMapMarkers() || []).length;
-    const kbFactsCount = ((userStore.getKnowledgeBase() || {}).customFacts || []).length;
+    const kb = userStore.getKnowledgeBase() || {};
+    const kbFactsCount = (kb.customFacts || []).length;
+    const historySig = ctx.history.map(h => `${h.role}:${h.text.slice(0, 40)}`).join('^');
     const cacheKey = [
       ctx.query.toLowerCase(),
       `b:${ctx.currentBuilding}`,
       `f:${ctx.currentFloor}`,
-      `u:${ctx.user.targetName || 'guest'}`,
-      `o:${ctx.origin.kind}:${ctx.origin.roomId}`,
+      `u:${ctx.user.userId || ctx.user.firstName || 'guest'}:${ctx.user.role}:${ctx.user.targetName || ''}`,
+      `o:${ctx.origin.kind}:${ctx.origin.roomId}:${ctx.origin.nodeId || ''}`,
       `e:${ctx.lastEntitySchedule ? `${ctx.lastEntitySchedule.type}:${ctx.lastEntitySchedule.name}` : ''}`,
       `r:${(ctx.lastRoomIds || []).slice(0, 3).join(',')}`,
-      `m:${approvedMarkersCount}:${kbFactsCount}`,
+      `h:${historySig}`,
+      `m:${approvedMarkersCount}:${kbFactsCount}:${kb.updatedAt || 0}`,
       `t:${timeBucket}`
     ].join('|');
 
@@ -3063,21 +3966,20 @@ ${toneInstruction}
       return fastResult;
     }
 
-    // 2. Hybrid Smart Router -> Gemini 4 Hydrogen with Function Calling + Structured JSON
+    // 2. Hybrid Smart Router -> Gemini Free Model Chain with Function Calling & Automatic Failover
     let result = null;
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (apiKey && Date.now() >= geminiQuotaCooldownUntil) {
+    if ((apiKey || injectedGenAiClient) && getAvailableGeminiModels().length > 0) {
       try {
         result = await processWithGemini(ctx, collector, tools);
       } catch (e) {
         const errMsg = String((e && e.message) || e || '');
         if (/429|RESOURCE_EXHAUSTED|quota/i.test(errMsg)) {
-          geminiQuotaCooldownUntil = Date.now() + 10 * 60 * 1000;
-          console.warn('[ai/gemini] Лимит запросов (429), включён локальный режим на 10 мин.');
+          console.warn('[ai/gemini] Все доступные модели исчерпали лимит (429), использован локальный режим.');
         } else if (/503|UNAVAILABLE|overloaded|high demand/i.test(errMsg)) {
           console.warn('[ai/gemini] Сервер Gemini временно перегружен (503), ответ сформирован локально.');
         } else {
-          console.warn('[ai/gemini] Локальный fallback:', errMsg.replace(/\s+/g, ' ').slice(0, 100));
+          console.warn('[ai/gemini] Локальный fallback:', errMsg.replace(/\s+/g, ' ').slice(0, 120));
         }
         result = null;
       }
@@ -3123,6 +4025,8 @@ ${toneInstruction}
     ensureSvgCentroids,
     resolveRoomNodeId,
     buildAiSystemContext,
+    buildSystemPrompt,
+    createToolRunner,
     detectDaySliceInQuery,
     resolveRequestedDays
   };
@@ -3130,6 +4034,9 @@ ${toneInstruction}
 
 module.exports = {
   AI_MODEL_NAME,
+  AI_MODEL_CHAIN,
   FACULTY_TO_DEANERY,
+  normalizeLessonTypeFilter,
+  isAnalyticalOrComplexQuery,
   createAiOrchestrator
 };
