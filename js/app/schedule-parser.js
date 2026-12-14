@@ -229,7 +229,13 @@ export const STANDARD_TIME_SLOTS = [
   '20:25–21:50'
 ];
 
-export function buildWeeklyScheduleTableHtml(days = [], { mode = 'group', nowDate = null } = {}) {
+export function buildLessonNoteKey(day, slot, subject) {
+  const datePart = (day && typeof day.date === 'string' && day.date.trim()) ? day.date.trim() : '';
+  const dayPart = datePart || String(day && day.dayName ? day.dayName : '').trim();
+  return `${dayPart}|${String(slot || '').trim()}|${String(subject || '').trim()}`;
+}
+
+export function buildWeeklyScheduleTableHtml(days = [], { mode = 'group', nowDate = null, compactSlots = false } = {}) {
   const refNow = nowDate ? new Date(nowDate) : new Date();
   let todayISO = '';
   let tomorrowISO = '';
@@ -310,13 +316,25 @@ export function buildWeeklyScheduleTableHtml(days = [], { mode = 'group', nowDat
     return '';
   };
 
-  const slotSet = new Set(STANDARD_TIME_SLOTS);
+  const populatedSlotSet = new Set();
   days.forEach(d => {
     (d.lessons || []).forEach(l => {
-      if (l.time) slotSet.add(normalizeLessonTimeSlot(l.time));
+      if (l.time) populatedSlotSet.add(normalizeLessonTimeSlot(l.time));
     });
   });
-  const allSlots = [...slotSet].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const fullSlots = [...new Set([...STANDARD_TIME_SLOTS, ...populatedSlotSet])]
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+  let allSlots = fullSlots;
+  if (compactSlots && populatedSlotSet.size > 0) {
+    let maxPopulatedIdx = -1;
+    for (let i = 0; i < fullSlots.length; i++) {
+      if (populatedSlotSet.has(fullSlots[i])) maxPopulatedIdx = i;
+    }
+    if (maxPopulatedIdx >= 0) {
+      allSlots = fullSlots.slice(0, maxPopulatedIdx + 1);
+    }
+  }
 
   const hasTodayCol = days.some(d => isDayToday(d));
   let nowRowIdx = -1;
@@ -356,7 +374,8 @@ export function buildWeeklyScheduleTableHtml(days = [], { mode = 'group', nowDat
   const rowsHtml = allSlots.map((slot, slotIdx) => {
     const mStart = slot.match(/^(\d{1,2}:\d{2})/);
     const breakRange = mStart && BREAKS[mStart[1]] ? BREAKS[mStart[1]] : '';
-    const pairLabel = `${slotIdx + 1} пара`;
+    const stdIdx = STANDARD_TIME_SLOTS.indexOf(slot);
+    const pairLabel = `${(stdIdx !== -1 ? stdIdx : slotIdx) + 1} пара`;
     const isRowNow = slotIdx === nowRowIdx;
     const isRowNext = slotIdx === nextRowIdx;
 
@@ -432,12 +451,13 @@ export function buildWeeklyScheduleTableHtml(days = [], { mode = 'group', nowDat
           return detailsParts.join(', ');
         };
 
-        const noteKey = `${day.dayName || ''}|${slot}|${(entry.subject || '').trim()}`;
+        const noteKey = buildLessonNoteKey(day, slot, entry.subject);
         const rawNoteVal = (appState.userProfile.lessonNotes && appState.userProfile.lessonNotes[noteKey]);
         const savedNote = rawNoteVal
           ? (typeof rawNoteVal === 'object' ? String(rawNoteVal.text || '') : String(rawNoteVal))
           : '';
-        const noteLabelStr = `${day.dayName || ''} · ${slot} · ${entry.subject || ''}`;
+        const dateHeaderStr = formatDayHeaderDate(day);
+        const noteLabelStr = `${day.dayName || ''}${dateHeaderStr ? `, ${dateHeaderStr}` : ''} · ${slot} · ${entry.subject || ''}`;
         const noteBtnHtml = `<button type="button" class="wt-note-btn ${savedNote ? 'has-note' : ''}" data-note-key="${escapeHtml(noteKey)}" data-note-label="${escapeHtml(noteLabelStr)}" title="${savedNote ? 'Редактировать личную заметку к паре' : 'Добавить личную заметку к паре'}" aria-label="Личная заметка к паре"><i class="mdi ${savedNote ? 'mdi-note-text-outline' : 'mdi-note-plus-outline'}"></i></button>`;
         const noteBoxHtml = savedNote
           ? `<div class="wt-user-note-box" data-note-key="${escapeHtml(noteKey)}" data-note-label="${escapeHtml(noteLabelStr)}"><i class="mdi mdi-text-short"></i><span>${escapeHtml(savedNote)}</span></div>`

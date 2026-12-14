@@ -50,8 +50,25 @@ function createScheduleService({ campusData, userStore }) {
   let warmUpRunning = false;
   let lastSubscribedWarmupAt = 0;
 
+  function getMondayISOFromDateStr(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate).trim())) return '';
+    try {
+      const d = new Date(`${String(isoDate).trim()}T12:00:00Z`);
+      if (Number.isNaN(d.getTime())) return '';
+      const dow = d.getUTCDay();
+      const shift = dow === 0 ? -6 : 1 - dow;
+      const mon = new Date(d);
+      mon.setUTCDate(d.getUTCDate() + shift);
+      return mon.toISOString().slice(0, 10);
+    } catch (e) {
+      return '';
+    }
+  }
+
   function sanitizeEntityCacheRoomShorts(cacheObj) {
-    if (!cacheObj || typeof cacheObj !== 'object') return;
+    if (!cacheObj || typeof cacheObj !== 'object') {
+      return { fixedYearDates: 0, fixedWeekKeys: 0, mergedWeeksCount: 0 };
+    }
     const roomsMeta = campusData.getRoomsMeta();
     const raspDirectoryMeta = campusData.getRaspDirectoryMeta();
     const nonMainByShort = new Map();
@@ -63,9 +80,28 @@ function createScheduleService({ campusData, userStore }) {
       }
     }
 
-    for (const entry of Object.values(cacheObj)) {
-      if (!entry || !Array.isArray(entry.days)) continue;
+    let fixedYearDates = 0;
+    let fixedWeekKeys = 0;
+    const collectedWeeks = [];
+
+    for (const [k, entry] of Object.entries(cacheObj)) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (Array.isArray(entry.availableWeeks)) {
+        collectedWeeks.push(...entry.availableWeeks);
+      }
+      if (!Array.isArray(entry.days)) continue;
+
+      const lastColon = k.lastIndexOf(':');
+      const prefix = lastColon > 0 ? k.slice(0, lastColon + 1) : '';
+      const wkKey = lastColon > 0 ? k.slice(lastColon + 1) : '';
+      const wkIsDec = /^\d{4}-12-\d{2}$/.test(wkKey);
+      const wkYear = wkIsDec ? Number(wkKey.slice(0, 4)) : 0;
+
       for (const day of entry.days) {
+        if (wkIsDec && day && typeof day.date === 'string' && day.date.startsWith(`${wkYear}-01-`)) {
+          day.date = `${wkYear + 1}${day.date.slice(4)}`;
+          fixedYearDates++;
+        }
         for (const lesson of (day.lessons || [])) {
           if (lesson.subject) {
             lesson.subject = normalizeSubjectNameForCheatSheet(lesson.subject);
@@ -104,7 +140,33 @@ function createScheduleService({ campusData, userStore }) {
           }
         }
       }
+
+      if (prefix && /^\d{4}-\d{2}-\d{2}$/.test(wkKey) && entry.days.length > 0 && entry.days[0]?.date) {
+        const tKey = Date.parse(`${wkKey}T12:00:00Z`);
+        const tFirst = Date.parse(`${entry.days[0].date}T12:00:00Z`);
+        if (Number.isFinite(tKey) && Number.isFinite(tFirst)) {
+          const diffDays = Math.round((tFirst - tKey) / 86400000);
+          if (diffDays < 0 || diffDays > 6) {
+            const realMon = getMondayISOFromDateStr(entry.days[0].date);
+            if (realMon && realMon !== wkKey) {
+              const targetKey = `${prefix}${realMon}`;
+              if (!cacheObj[targetKey]) {
+                cacheObj[targetKey] = entry;
+              }
+              delete cacheObj[k];
+              fixedWeekKeys++;
+            }
+          }
+        }
+      }
     }
+
+    let mergedWeeksCount = 0;
+    if (collectedWeeks.length > 0 && typeof mergeWeeksIntoDirectoryMeta === 'function') {
+      const merged = mergeWeeksIntoDirectoryMeta(collectedWeeks, { persist: false });
+      mergedWeeksCount = Array.isArray(merged) ? merged.length : 0;
+    }
+    return { fixedYearDates, fixedWeekKeys, mergedWeeksCount };
   }
 
   function getEntityCachePrefixFromKey(cacheKey) {
@@ -291,6 +353,81 @@ function createScheduleService({ campusData, userStore }) {
         isCurrent: isCurr
       };
     });
+  }
+
+  function mergeAvailableWeeksLists(...lists) {
+    const byVal = new Map();
+    const scoreWeekLabel = (raw) => {
+      const s = String(raw || '').toLowerCase();
+      let score = 0;
+      if (s.includes('числ') || s.includes('знам')) score += 4;
+      if (/\d{2}\.\d{2}\.\d{4}/.test(s)) score += 2;
+      if (s.trim()) score += 1;
+      return score;
+    };
+
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (const w of list) {
+        if (!w || !w.value) continue;
+        const val = String(w.value).trim();
+        if (!val) continue;
+        const rawInput = String(w.rawLabel || w.label || '')
+          .replace(/\s*\([^)]*текущ[^)]*\)/gi, '')
+          .replace(/\s*\bтекущ(?:ая|ий|ее|ей)\b/gi, '')
+          .trim();
+        const prev = byVal.get(val);
+        if (!prev) {
+          byVal.set(val, {
+            value: val,
+            rawLabel: rawInput,
+            label: w.label || rawInput,
+            isDefault: Boolean(w.isDefault),
+            isCurrent: Boolean(w.isCurrent)
+          });
+        } else {
+          const prevScore = scoreWeekLabel(prev.rawLabel || prev.label);
+          const nextScore = scoreWeekLabel(rawInput || w.label);
+          if (nextScore > prevScore) {
+            prev.rawLabel = rawInput || prev.rawLabel;
+            prev.label = w.label || rawInput || prev.label;
+          }
+          if (w.isDefault) prev.isDefault = true;
+          if (w.isCurrent) prev.isCurrent = true;
+        }
+      }
+    }
+
+    const sorted = [...byVal.values()].sort((a, b) => a.value.localeCompare(b.value));
+    return normalizeAvailableWeeksList(sorted);
+  }
+
+  function mergeWeeksIntoDirectoryMeta(incomingWeeks = [], { persist = false } = {}) {
+    const raspDirectoryMeta = campusData.getRaspDirectoryMeta();
+    const existingRaw = Array.isArray(raspDirectoryMeta.availableWeeks) ? raspDirectoryMeta.availableWeeks : [];
+    const incomingList = Array.isArray(incomingWeeks) ? incomingWeeks : [];
+    if (incomingList.length === 0) {
+      return normalizeAvailableWeeksList(existingRaw);
+    }
+
+    const prevSig = existingRaw.map(w => `${w.value}:${w.rawLabel || w.label || ''}`).join('|');
+    const mergedNormalized = mergeAvailableWeeksLists(existingRaw, incomingList);
+    if (mergedNormalized.length === 0) return [];
+
+    const nextStored = mergedNormalized.map(w => ({
+      value: w.value,
+      label: w.rawLabel || w.label,
+      isDefault: Boolean(w.isDefault)
+    }));
+    const nextSig = nextStored.map(w => `${w.value}:${w.label || ''}`).join('|');
+
+    if (nextSig !== prevSig) {
+      raspDirectoryMeta.availableWeeks = nextStored;
+      if (persist && typeof campusData.saveRaspDirectoryMeta === 'function') {
+        campusData.saveRaspDirectoryMeta();
+      }
+    }
+    return mergedNormalized;
   }
 
   function getFormattedAvailableWeeks() {
@@ -642,7 +779,9 @@ function createScheduleService({ campusData, userStore }) {
     const roomsMeta = campusData.getRoomsMeta();
 
     const defaultDays = buildDefaultDaysFromEntityObj(entityObj);
-    const days = (Array.isArray(customDays) && customDays.length > 0) ? customDays : defaultDays;
+    const days = weekData.explicitEmpty
+      ? []
+      : ((Array.isArray(customDays) && customDays.length > 0) ? customDays : defaultDays);
 
     const statusSourceDays = (Array.isArray(weekData.currentWeekDays) && weekData.currentWeekDays.length > 0)
       ? weekData.currentWeekDays
@@ -665,9 +804,10 @@ function createScheduleService({ campusData, userStore }) {
       })
       .filter(Boolean);
 
-    const availableWeeks = weekData.availableWeeks && weekData.availableWeeks.length > 0
-      ? normalizeAvailableWeeksList(weekData.availableWeeks)
-      : getFormattedAvailableWeeks();
+    const availableWeeks = mergeAvailableWeeksLists(
+      getFormattedAvailableWeeks(),
+      Array.isArray(weekData.availableWeeks) ? weekData.availableWeeks : []
+    );
 
     const selectedWeek = (weekData.selectedWeek && availableWeeks.find(w => w.value === weekData.selectedWeek.value))
       || weekData.selectedWeek
@@ -764,10 +904,22 @@ function createScheduleService({ campusData, userStore }) {
             entityName: entityObj.name,
             classroomToRoomMap
           });
+          if (parsed.availableWeeks && parsed.availableWeeks.length > 0) {
+            mergeWeeksIntoDirectoryMeta(parsed.availableWeeks, { persist: true });
+          }
           if (!parsed.empty && Array.isArray(parsed.days) && parsed.days.length > 0) {
             setEntityScheduleCacheEntry(`${type}:${entityObj.name}:${wVal}`, {
               days: parsed.days,
-              availableWeeks: parsed.availableWeeks,
+              availableWeeks: mergeAvailableWeeksLists(getFormattedAvailableWeeks(), parsed.availableWeeks),
+              selectedWeek: parsed.selectedWeek,
+              fetchedAt: Date.now()
+            });
+            didUpdate = true;
+          } else if (parsed.empty) {
+            setEntityScheduleCacheEntry(`${type}:${entityObj.name}:${wVal}`, {
+              days: [],
+              empty: true,
+              availableWeeks: mergeAvailableWeeksLists(getFormattedAvailableWeeks(), parsed.availableWeeks),
               selectedWeek: parsed.selectedWeek,
               fetchedAt: Date.now()
             });
@@ -989,30 +1141,49 @@ function createScheduleService({ campusData, userStore }) {
               classroomToRoomMap
             });
             if (parsed.availableWeeks && parsed.availableWeeks.length > 0) {
-              raspDirectoryMeta.availableWeeks = parsed.availableWeeks.map(w => ({
-                value: w.value,
-                label: w.rawLabel || w.label,
-                isDefault: Boolean(w.isCurrent)
-              }));
+              mergeWeeksIntoDirectoryMeta(parsed.availableWeeks, { persist: true });
             }
+            const mergedWeeks = mergeAvailableWeeksLists(getFormattedAvailableWeeks(), parsed.availableWeeks);
             if (!parsed.empty && Array.isArray(parsed.days) && parsed.days.length > 0) {
               setEntityScheduleCacheEntry(cacheKey, {
                 days: parsed.days,
-                availableWeeks: parsed.availableWeeks,
+                availableWeeks: mergedWeeks,
                 selectedWeek: parsed.selectedWeek,
                 fetchedAt: Date.now()
               });
               saveEntityCacheToDisk();
               if (!lite) {
-                ensureAllSemesterWeeksCache(type, entityObj, parsed.availableWeeks || getFormattedAvailableWeeks()).catch(() => {});
+                ensureAllSemesterWeeksCache(type, entityObj, mergedWeeks).catch(() => {});
               }
               return buildEntityScheduleResponse(type, entityObj, parsed.days, {
-                availableWeeks: parsed.availableWeeks,
+                availableWeeks: mergedWeeks,
                 selectedWeek: parsed.selectedWeek,
                 isCurrentWeek,
                 currentWeekDays: isCurrentWeek ? parsed.days : currentWeekCachedDays,
                 skipCheatSheet: lite,
                 cheatSheetDays: (!lite && type === 'group') ? getAllCachedDaysForGroup(entityObj.name, parsed.days, entityObj) : undefined
+              });
+            }
+            if (parsed.empty) {
+              setEntityScheduleCacheEntry(cacheKey, {
+                days: [],
+                empty: true,
+                availableWeeks: mergedWeeks,
+                selectedWeek: parsed.selectedWeek,
+                fetchedAt: Date.now()
+              });
+              saveEntityCacheToDisk();
+              if (!lite) {
+                ensureAllSemesterWeeksCache(type, entityObj, mergedWeeks).catch(() => {});
+              }
+              return buildEntityScheduleResponse(type, entityObj, [], {
+                availableWeeks: mergedWeeks,
+                selectedWeek: parsed.selectedWeek,
+                isCurrentWeek,
+                currentWeekDays: currentWeekCachedDays,
+                explicitEmpty: true,
+                skipCheatSheet: lite,
+                cheatSheetDays: (!lite && type === 'group') ? getAllCachedDaysForGroup(entityObj.name, [], entityObj) : undefined
               });
             }
           }
@@ -1454,9 +1625,7 @@ function createScheduleService({ campusData, userStore }) {
   function seedEntityCacheFromRoomCache() {
     const roomsMeta = campusData.getRoomsMeta();
     const defaultWeek = getDefaultWeekValue();
-    if (!defaultWeek) return;
     const weeks = getFormattedAvailableWeeks();
-    const selWeek = weeks.find(w => w.value === defaultWeek) || weeks[0] || null;
     let added = 0;
 
     for (const [roomId, entry] of Object.entries(scheduleCache)) {
@@ -1465,7 +1634,10 @@ function createScheduleService({ campusData, userStore }) {
       if (!meta || !meta.classroom) continue;
       const shortName = campusData.getRoomScheduleShortName(meta);
       if (!shortName) continue;
-      const k = `classroom:${shortName}:${defaultWeek}`;
+      const inferredWeek = (entry.days[0] && getMondayISOFromDateStr(entry.days[0].date)) || defaultWeek;
+      if (!inferredWeek) continue;
+      const selWeek = weeks.find(w => w.value === inferredWeek) || weeks[0] || null;
+      const k = `classroom:${shortName}:${inferredWeek}`;
       if (!entityScheduleCache[k] && (entry.days.length > 0 || entry.empty)) {
         setEntityScheduleCacheEntry(k, {
           days: entry.days,
@@ -1613,10 +1785,13 @@ function createScheduleService({ campusData, userStore }) {
                 entityName: task.name,
                 classroomToRoomMap
               });
+              if (parsed.availableWeeks && parsed.availableWeeks.length > 0) {
+                mergeWeeksIntoDirectoryMeta(parsed.availableWeeks, { persist: true });
+              }
               setEntityScheduleCacheEntry(task.cacheKey, {
                 days: Array.isArray(parsed.days) ? parsed.days : [],
                 empty: Boolean(parsed.empty),
-                availableWeeks: parsed.availableWeeks,
+                availableWeeks: mergeAvailableWeeksLists(getFormattedAvailableWeeks(), parsed.availableWeeks),
                 selectedWeek: parsed.selectedWeek,
                 fetchedAt: Date.now()
               });
@@ -1664,6 +1839,7 @@ function createScheduleService({ campusData, userStore }) {
     const BATCH_DELAY = 200;
     const newCache = {};
     const startedAt = Date.now();
+    let discoveredWeeksFromWarmup = false;
 
     try {
       for (let i = 0; i < entries.length; i += BATCH_SIZE) {
@@ -1671,6 +1847,13 @@ function createScheduleService({ campusData, userStore }) {
         await Promise.all(batch.map(async ([id, meta]) => {
           try {
             const html = await fetchScheduleHtml(meta.building, meta.classroom, mondayISO);
+            if (!discoveredWeeksFromWarmup && html && html.includes('name="date"')) {
+              const pMeta = parseRaspSchedulePageHtml(html, { entityType: 'classroom', entityName: meta.classroom });
+              if (pMeta.availableWeeks && pMeta.availableWeeks.length > 0) {
+                mergeWeeksIntoDirectoryMeta(pMeta.availableWeeks, { persist: true });
+                discoveredWeeksFromWarmup = true;
+              }
+            }
             const parsed = parseScheduleWithCheerio(html, mondayISO);
             newCache[id] = { empty: parsed.empty, days: parsed.days, fetchedAt: Date.now() };
           } catch (e) {
@@ -1946,6 +2129,9 @@ function createScheduleService({ campusData, userStore }) {
     getMoscowClockNow,
     getCurrentMondayISO,
     normalizeAvailableWeeksList,
+    mergeAvailableWeeksLists,
+    mergeWeeksIntoDirectoryMeta,
+    sanitizeEntityCacheRoomShorts,
     getFormattedAvailableWeeks,
     getDefaultWeekValue,
     getAcademicWeekParity,

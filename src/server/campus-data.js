@@ -108,6 +108,19 @@ function createCampusData({ userStore, onRoomsChanged } = {}) {
     }
   }
 
+  function saveRaspDirectoryMeta() {
+    try {
+      const raspMetaPath = path.join(ROOT, 'data', 'rasp-directory-meta.json');
+      const tmpPath = `${raspMetaPath}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(raspDirectoryMeta, null, 2), 'utf8');
+      fs.renameSync(tmpPath, raspMetaPath);
+      return true;
+    } catch (e) {
+      console.warn('[campus-data] Не удалось сохранить rasp-directory-meta.json:', e.message);
+      return false;
+    }
+  }
+
   function loadCampusGraphFromDisk() {
     try {
       if (fs.existsSync(GRAPH_FILE)) {
@@ -487,6 +500,7 @@ function createCampusData({ userStore, onRoomsChanged } = {}) {
     loadCampusGraphFromDisk,
     saveCampusGraph,
     getRaspDirectoryMeta: () => raspDirectoryMeta,
+    saveRaspDirectoryMeta,
     getLecturersReportList: () => lecturersReportList,
     resolveLecturerMeta,
     resolveGroupFacultyCode,

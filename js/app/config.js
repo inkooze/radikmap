@@ -178,4 +178,4 @@ export const AI_QUICK_PROMPTS = [
   ...AI_QUICK_PROMPT_GROUPS.flatMap(g => g.items)
 ].filter((item, idx, arr) => arr.indexOf(item) === idx);
 
-export const APP_CACHE_NAME = 'rgrtu-map-v1.6.5';
+export const APP_CACHE_NAME = 'rgrtu-map-v2.0.2';

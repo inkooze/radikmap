@@ -35,13 +35,115 @@ import { closeRouteStack3d, openHighlightStack3d } from './stack-3d.js';
 
 // ================ ИИ-НАВИГАТОР РГРТУ ================
 
-function formatAiInlineMarkdown(rawText) {
-  let s = escapeHtml(rawText || '');
-  s = s.replace(/(^|\n)\s*[-*]\s+/g, '$1• ');
-  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?![*\w])/g, '$1<em>$2</em>');
-  s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-  return s.replace(/\n/g, '<br>');
+export function formatAiInlineMarkdown(rawText) {
+  const renderInline = (line) => {
+    const parts = String(line || '').split(/(`[^`\n]+`)/g);
+    return parts.map(part => {
+      if (part.length >= 2 && part.startsWith('`') && part.endsWith('`')) {
+        return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
+      }
+      let seg = escapeHtml(part);
+      seg = seg.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+      seg = seg.replace(/(^|[^*\w])\*([^*\n]+)\*(?![*\w])/g, '$1<em>$2</em>');
+      return seg;
+    }).join('');
+  };
+
+  const lines = String(rawText || '').replace(/\r\n?/g, '\n').split('\n');
+  const blocks = [];
+  let paraLines = [];
+  let listType = null;
+  let listBuf = [];
+  let inLi = false;
+  let inSublist = false;
+
+  const flushPara = () => {
+    if (paraLines.length === 0) return;
+    blocks.push(`<p class="ai-md-p">${paraLines.map(renderInline).join('<br>')}</p>`);
+    paraLines = [];
+  };
+  const closeSublist = () => {
+    if (!inSublist) return;
+    listBuf.push('</ul>');
+    inSublist = false;
+  };
+  const closeLi = () => {
+    closeSublist();
+    if (!inLi) return;
+    listBuf.push('</li>');
+    inLi = false;
+  };
+  const closeList = () => {
+    closeLi();
+    if (!listType) return;
+    blocks.push(`${listBuf.join('')}</${listType}>`);
+    listType = null;
+    listBuf = [];
+  };
+
+  for (const line of lines) {
+    if (!line.trim()) {
+      flushPara();
+      closeList();
+      continue;
+    }
+
+    const headMatch = line.match(/^#{1,3}\s+(.+)$/);
+    if (headMatch) {
+      flushPara();
+      closeList();
+      blocks.push(`<div class="ai-md-heading">${renderInline(headMatch[1].trim())}</div>`);
+      continue;
+    }
+
+    const ulMatch = line.match(/^(\s*)(?:[-*•])\s+(.+)$/);
+    if (ulMatch) {
+      flushPara();
+      const indent = ulMatch[1].replace(/\t/g, '  ').length;
+      if (indent >= 2 && listType === 'ul' && inLi) {
+        if (!inSublist) {
+          listBuf.push('<ul class="ai-md-sublist">');
+          inSublist = true;
+        }
+        listBuf.push(`<li>${renderInline(ulMatch[2])}</li>`);
+      } else {
+        if (listType !== 'ul') {
+          closeList();
+          listType = 'ul';
+          listBuf = ['<ul class="ai-md-list">'];
+        } else {
+          closeLi();
+        }
+        listBuf.push(`<li>${renderInline(ulMatch[2])}`);
+        inLi = true;
+      }
+      continue;
+    }
+
+    const olMatch = line.match(/^(\s*)(\d+)[.)]\s+(.+)$/);
+    if (olMatch) {
+      flushPara();
+      if (listType !== 'ol') {
+        closeList();
+        const startNum = Number(olMatch[2]);
+        const startAttr = Number.isFinite(startNum) && startNum > 1 ? ` start="${startNum}"` : '';
+        listType = 'ol';
+        listBuf = [`<ol class="ai-md-olist"${startAttr}>`];
+      } else {
+        closeLi();
+      }
+      listBuf.push(`<li>${renderInline(olMatch[3])}`);
+      inLi = true;
+      continue;
+    }
+
+    closeList();
+    paraLines.push(line);
+  }
+
+  flushPara();
+  closeList();
+  return blocks.join('');
 }
 
 function buildScheduleDayCardHtml(card) {
@@ -62,13 +164,21 @@ function buildScheduleDayCardHtml(card) {
         lecturers: Array.isArray(l.lecturers) ? l.lecturers : (l.lecturer ? [l.lecturer] : [])
       }))
     }));
-    innerHtml = `<div class="ai-sched-table-host">${buildWeeklyScheduleTableHtml(normalizedDays, { mode: tableMode })}</div>`;
+    innerHtml = `<div class="ai-sched-table-host">${buildWeeklyScheduleTableHtml(normalizedDays, { mode: tableMode, compactSlots: true })}</div>`;
   } else {
     innerHtml = `<div class="ai-card-empty">Пар по расписанию нет.</div>`;
   }
 
+  const headHtml = card.filtered
+    ? `<div class="ai-card-head">
+        ${card.title ? `<div class="ai-card-title">${escapeHtml(card.title)}</div>` : ''}
+        ${card.subtitle ? `<div class="ai-card-sub">${escapeHtml(card.subtitle)}</div>` : ''}
+      </div>`
+    : '';
+
   return `
     <div class="ai-card ai-card-schedule" data-sched-days="${nonEmptyDays.length}">
+      ${headHtml}
       ${innerHtml}
     </div>
   `;

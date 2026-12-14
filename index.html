@@ -15,7 +15,7 @@
       document.documentElement.dataset.themePref = 'system';
     }
     try {
-      const APP_SW_VER = '1.6.5';
+      const APP_SW_VER = '2.0.2';
       if (localStorage.getItem('radikmap_sw_ver') !== APP_SW_VER && 'caches' in window) {
         caches.keys().then(function (keys) {
           keys.forEach(function (k) { caches.delete(k); });
@@ -33,10 +33,19 @@
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="shortcut icon" href="favicon.ico">
   <link rel="manifest" href="manifest.json">
+  <link rel="preload" as="font" href="css/fonts/Onest-Cyrillic.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="fetch" href="data/rooms.json?v=1.6.0" crossorigin>
+  <link rel="preload" as="fetch" href="data/floor1.svg?v=1.5.6" crossorigin>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="vendor/mdi/css/materialdesignicons.min.css">
-  <link rel="stylesheet" href="css/style.css?v=1.6.5">
-  <script src="vendor/telegram/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="css/style.css?v=2.0.2">
+  <link rel="stylesheet" href="css/ui/chrome.css?v=2.0.2">
+  <link rel="stylesheet" href="css/ui/panels.css?v=2.0.2">
+  <link rel="stylesheet" href="css/ui/ai.css?v=2.0.2">
+  <link rel="stylesheet" href="css/ui/schedule.css?v=2.0.2">
+  <link rel="stylesheet" href="css/ui/responsive.css?v=2.0.2">
+  <link rel="stylesheet" href="css/ui/features.css?v=2.0.2">
+  <script defer src="vendor/telegram/telegram-web-app.js"></script>
 </head>
 <body>
   <!-- Угловой язычок «Расписание / На карту» в левом верхнем углу -->
@@ -368,7 +377,7 @@
     </div>
   </div>
 
-  <script src="vendor/leaflet/leaflet.js"></script>
-  <script type="module" src="js/app.js?v=1.6.5"></script>
+  <script defer src="vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="js/app.js?v=2.0.2"></script>
 </body>
 </html>

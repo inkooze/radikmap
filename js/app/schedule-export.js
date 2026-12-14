@@ -5,6 +5,7 @@ import { appState } from './state.js';
 import { formatRoomWithBuildingSuffix, resolveLessonBuildingCode } from './room-panel.js';
 import {
   STANDARD_TIME_SLOTS,
+  buildLessonNoteKey,
   formatSubgroupDisplay,
   getRoomWeekTriggerLabel,
   normalizeLessonTimeSlot
@@ -712,7 +713,7 @@ function renderScheduleTableToPng({ title, subtitle, rawDays, mode = 'group', fi
         mctx.font = '600 13.5px Onest, -apple-system, BlinkMacSystemFont, sans-serif';
         const subjLines = layoutSubjectWithInlineBadge(mctx, subjectText, badgeW, innerW);
 
-        const noteKey = `${day.dayName || ''}|${slot}|${(entry.subject || '').trim()}`;
+        const noteKey = buildLessonNoteKey(day, slot, entry.subject);
         const rawNoteVal = (appState.userProfile && appState.userProfile.lessonNotes && appState.userProfile.lessonNotes[noteKey]);
         const savedNote = rawNoteVal
           ? (typeof rawNoteVal === 'object' ? String(rawNoteVal.text || '') : String(rawNoteVal))

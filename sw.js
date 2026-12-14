@@ -1,11 +1,17 @@
-const CACHE_NAME = 'rgrtu-map-v1.6.5';
+const CACHE_NAME = 'rgrtu-map-v2.0.2';
 
 const LOCAL_PRECACHE_URLS = [
   '/',
   '/index.html',
   '/favicon.ico',
-  '/css/style.css?v=1.6.5',
-  '/js/app.js?v=1.6.5',
+  '/css/style.css?v=2.0.2',
+  '/css/ui/chrome.css?v=2.0.2',
+  '/css/ui/panels.css?v=2.0.2',
+  '/css/ui/ai.css?v=2.0.2',
+  '/css/ui/schedule.css?v=2.0.2',
+  '/css/ui/responsive.css?v=2.0.2',
+  '/css/ui/features.css?v=2.0.2',
+  '/js/app.js?v=2.0.2',
   '/js/app/config.js',
   '/js/app/telegram.js',
   '/js/app/utils.js',
@@ -35,15 +41,18 @@ const LOCAL_PRECACHE_URLS = [
   '/css/fonts/Onest-Latin.woff2',
   '/data/rooms.json?v=1.6.0',
   '/data/graph.json?v=1.5.9',
+  '/data/floor1.svg?v=1.5.6',
+  '/manifest.json',
+  '/icons/icon-192.svg',
+  '/icons/icon-512.svg'
+];
+
+const BACKGROUND_PRECACHE_URLS = [
   '/data/cache.json',
   '/data/floor0.svg?v=1.5.6',
-  '/data/floor1.svg?v=1.5.6',
   '/data/floor2.svg?v=1.5.6',
   '/data/floor3.svg?v=1.5.6',
   '/data/floor4.svg?v=1.5.6',
-  '/manifest.json',
-  '/icons/icon-192.svg',
-  '/icons/icon-512.svg',
   '/api/schedule-directory'
 ];
 
@@ -52,7 +61,7 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then(async (cache) => {
       await Promise.allSettled(
         LOCAL_PRECACHE_URLS.map((url) =>
-          fetch(url, { cache: 'no-cache' })
+          fetch(url, { cache: 'default' })
             .then((res) => (res && res.ok ? cache.put(url, res) : null))
             .catch((err) => console.warn('[sw] Precache local failed:', url, err))
         )
@@ -64,13 +73,27 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) return caches.delete(key);
-        })
-      )
-    )
+    Promise.all([
+      caches.keys().then((keys) =>
+        Promise.all(
+          keys.map((key) => {
+            if (key !== CACHE_NAME) return caches.delete(key);
+          })
+        )
+      ),
+      caches.open(CACHE_NAME).then((cache) => {
+        Promise.allSettled(
+          BACKGROUND_PRECACHE_URLS.map((url) =>
+            cache.match(url).then((existing) => {
+              if (existing) return null;
+              return fetch(url, { cache: 'default' })
+                .then((res) => (res && res.ok ? cache.put(url, res) : null))
+                .catch(() => null);
+            })
+          )
+        );
+      })
+    ])
   );
   self.clients.claim();
 });
@@ -153,8 +176,29 @@ self.addEventListener('fetch', (event) => {
       url.pathname.endsWith('.png');
 
     if (isCodeOrDataAsset) {
+      const isVersionedOrImmutable =
+        url.searchParams.has('v') ||
+        url.pathname.startsWith('/vendor/') ||
+        url.pathname.startsWith('/css/fonts/') ||
+        url.pathname.startsWith('/icons/');
+      if (isVersionedOrImmutable) {
+        event.respondWith(
+          caches.match(event.request).then((cachedResponse) => {
+            if (cachedResponse) return cachedResponse;
+            return fetch(event.request)
+              .then((networkResponse) => {
+                if (networkResponse && networkResponse.status === 200) {
+                  const clone = networkResponse.clone();
+                  caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                }
+                return networkResponse;
+              });
+          })
+        );
+        return;
+      }
       event.respondWith(
-        fetch(event.request, { cache: 'no-cache' })
+        fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
               const clone = networkResponse.clone();

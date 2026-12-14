@@ -1127,7 +1127,9 @@ function createAiOrchestrator(deps) {
           ? combinedDays.filter(d => requestedDaySet.has(String(d.dayName || '').toLowerCase()))
           : combinedDays.filter(d => Array.isArray(d.lessons) && d.lessons.length > 0);
 
-        const normTypeFilter = normalizeLessonTypeFilter(lessonTypeFilter);
+        const wantsFullSchedule = /\b(?:полн\S*\s+расписани|вс[её]\s+расписани|все\s+пары)\b/i.test(String(ctx?.query || ''));
+        const inferredTypeFilter = (!lessonTypeFilter && !wantsFullSchedule) ? detectLessonTypeFilterInQuery(ctx?.query) : null;
+        const normTypeFilter = normalizeLessonTypeFilter(lessonTypeFilter || inferredTypeFilter);
         const subjTokens = String(subjectFilter || '')
           .toLowerCase()
           .replace(/ё/g, 'е')
@@ -1259,7 +1261,7 @@ function createAiOrchestrator(deps) {
 
           const uniqueSlotCount = new Set(rows.map(r => String(r.time || '').trim()).filter(Boolean)).size || rows.length;
           cardDaysAll.push({
-            dayName: (multiWeek && d._weekLabel) ? `${d.dayName || ''} (${d._weekLabel})` : (d.dayName || ''),
+            dayName: d.dayName || '',
             date: d.date || '',
             dateText: d.dateText || '',
             dateLabel: d.dateLabel || '',
@@ -1275,6 +1277,7 @@ function createAiOrchestrator(deps) {
           const filterLabel = normTypeFilter ? getLessonTypeFilterDisplayLabel(normTypeFilter) : '';
           collector.scheduleCards.push({
             type: 'schedule_day',
+            filtered: Boolean(hasFilter),
             title: resolvedType === 'lecturer'
               ? (primarySched.fullName || primarySched.name)
               : `Группа ${primarySched.name}`,
@@ -2583,7 +2586,67 @@ function createAiOrchestrator(deps) {
         rooms: collector.ambiguousCandidates.slice(0, 6)
       });
     } else if (collector.scheduleCards.length > 0) {
-      uiCards.push(...collector.scheduleCards.slice(0, 2));
+      const groupedCards = new Map();
+      for (const card of collector.scheduleCards) {
+        if (!card || card.type !== 'schedule_day') continue;
+        const entityKey = `${card.entityType || ''}:${card.entityName || ''}`;
+        if (!groupedCards.has(entityKey)) groupedCards.set(entityKey, []);
+        groupedCards.get(entityKey).push(card);
+      }
+      const consolidatedCards = [];
+      for (const cards of groupedCards.values()) {
+        const hasFiltered = cards.some(c => c.filtered);
+        const kept = hasFiltered ? cards.filter(c => c.filtered) : cards;
+        const dayMap = new Map();
+        const subParts = [];
+        for (const c of kept) {
+          for (const part of String(c.subtitle || '').split(' · ').map(s => s.trim()).filter(Boolean)) {
+            if (!subParts.includes(part)) subParts.push(part);
+          }
+          for (const d of (Array.isArray(c.days) ? c.days : [])) {
+            const lessons = Array.isArray(d.lessons) ? d.lessons : [];
+            if (hasFiltered && lessons.length === 0) continue;
+            const dayKey = String(d.date || `${d.dayName || ''}|${d.dateLabel || ''}`).trim();
+            if (!dayMap.has(dayKey)) {
+              dayMap.set(dayKey, {
+                ...d,
+                lessons: [],
+                _lessonSeen: new Set()
+              });
+            }
+            const targetDay = dayMap.get(dayKey);
+            for (const l of lessons) {
+              const lKey = [
+                l.time,
+                l.type,
+                l.subject,
+                l.roomShort || l.roomName || '',
+                l.subgroup || '',
+                Array.isArray(l.lecturers) ? l.lecturers.join(',') : (l.lecturer || '')
+              ].map(v => String(v || '').trim().toLowerCase()).join('|');
+              if (!targetDay._lessonSeen.has(lKey)) {
+                targetDay._lessonSeen.add(lKey);
+                targetDay.lessons.push(l);
+              }
+            }
+          }
+        }
+        const mergedDays = [...dayMap.values()]
+          .map(({ _lessonSeen, ...rest }) => ({
+            ...rest,
+            pairsCount: new Set(rest.lessons.map(r => String(r.time || '').trim()).filter(Boolean)).size || rest.lessons.length
+          }))
+          .sort((a, b) => String(a.date || '9999-99-99').localeCompare(String(b.date || '9999-99-99')));
+        if (hasFiltered && mergedDays.every(d => d.lessons.length === 0)) continue;
+        const base = kept[0];
+        consolidatedCards.push({
+          ...base,
+          filtered: hasFiltered,
+          subtitle: subParts.join(' · '),
+          days: mergedDays
+        });
+      }
+      uiCards.push(...consolidatedCards.slice(0, 2));
     }
 
     if (collector.mealCard) uiCards.push(collector.mealCard);
@@ -4027,6 +4090,7 @@ ${toneInstruction}
     buildAiSystemContext,
     buildSystemPrompt,
     createToolRunner,
+    finalizePayload,
     detectDaySliceInQuery,
     resolveRequestedDays
   };

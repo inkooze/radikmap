@@ -1,0 +1,2855 @@
+/* ===== v1.2 ДОПОЛНЕНИЯ В СТИЛЕ v1.1 ===== */
+
+/* Контр-вращение и масштабирование меток комнат при повороте и отдалении карты */
+.room-label {
+  transform: translate(-50%, -50%) rotate(var(--map-counter-rotation, 0deg)) scale(var(--map-label-scale, 1));
+  transition: transform 0.08s linear;
+}
+
+/* Плашка перетаскивания мобильной шторки без перехвата браузером */
+.panel-drag-bar {
+  touch-action: none;
+  user-select: none;
+}
+
+/* Защита горизонтального скролла таблицы расписания от белых полос */
+.weekly-table-wrap {
+  overscroll-behavior-x: contain;
+  background: var(--panel-bg);
+}
+
+/* Бейдж «ЗАВТРА» в шапке таблицы расписания в том же стиле, что и «СЕГОДНЯ» */
+.th-tomorrow-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  color: var(--text-accent);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  line-height: 1.2;
+}
+
+/* Выбор учебной недели и кнопка скачивания */
+.schedule-header-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  margin-bottom: 6px;
+}
+
+.schedule-week-picker-row {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.schedule-week-trigger {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 4px 6px 4px 2px;
+  margin: 0;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  max-width: 100%;
+  border-radius: 6px;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.schedule-week-trigger:hover {
+  color: var(--text-bright);
+  background: var(--dropdown-item-hover);
+}
+
+.schedule-week-trigger .mdi {
+  font-size: 15px;
+  line-height: 1;
+  display: inline-block;
+  transition: transform 0.2s ease;
+  color: var(--text-muted);
+}
+
+.schedule-week-trigger.open .mdi {
+  transform: rotate(180deg);
+}
+
+.schedule-icon-btn-borderless {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.schedule-icon-btn-borderless:hover {
+  background: var(--btn-hover);
+  color: var(--text-bright);
+}
+
+.schedule-icon-btn-borderless:active {
+  transform: scale(0.92);
+}
+
+.action-icon-download {
+  display: block;
+  width: 18px;
+  height: 18px;
+  opacity: 0.88;
+}
+
+.room-schedule-toolbar,
+.schedule-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  padding: 0 2px 6px;
+}
+
+.schedule-table-toolbar {
+  margin-top: 0;
+  margin-bottom: 6px;
+  padding: 2px 2px;
+}
+
+.schedule-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.schedule-export-right {
+  margin-left: auto;
+}
+
+.schedule-offline-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  flex-shrink: 0;
+  user-select: none;
+  font-family: inherit;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+}
+
+.schedule-offline-chip i {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.schedule-offline-chip.synced {
+  background: rgba(16, 185, 129, 0.12);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  cursor: default;
+}
+
+.schedule-offline-chip.not-saved {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  cursor: pointer;
+}
+
+.schedule-offline-chip.not-saved:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.schedule-offline-chip.not-saved:active {
+  transform: scale(0.92);
+}
+
+.schedule-offline-chip.syncing {
+  background: rgba(59, 130, 246, 0.12);
+  color: #3b82f6;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  cursor: wait;
+}
+
+@media (max-width: 768px) {
+  .schedule-week-trigger {
+    font-size: 12.5px;
+    padding: 4px 4px 4px 0;
+  }
+}
+
+.schedule-week-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 200px;
+  max-width: 280px;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--dropdown-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--dropdown-shadow);
+  padding: 5px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.schedule-week-dropdown.hidden {
+  display: none;
+}
+
+.schedule-week-option {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-bright);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.schedule-week-option:hover {
+  background: var(--dropdown-item-hover);
+}
+
+.schedule-week-option.active {
+  background: rgba(37, 99, 235, 0.14);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.schedule-week-option-tag {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* Подпись над единым полем поиска расписания */
+.sched-filter-caption {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  line-height: 1.25;
+  margin-top: 1px;
+  margin-bottom: 7px;
+}
+
+/* Стили для подгрупп в ячейках таблицы расписания */
+.wt-cell-subgroups {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 3px;
+}
+
+.wt-subgroup-line {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.wt-subgroup-line .entity-inline-link {
+  color: var(--text-accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.wt-subgroup-line .entity-inline-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.wt-subgrouped-item .wt-cell-main {
+  margin-bottom: 2px;
+}
+
+/* Кнопки действий расписания */
+.schedule-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.schedule-action-chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel-bg);
+  color: var(--text-bright);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.schedule-action-chip:hover {
+  background: var(--dropdown-item-hover);
+  color: var(--text-accent);
+  border-color: var(--btn-flr-active);
+}
+
+.schedule-action-chip .mdi {
+  font-size: 15px;
+  color: var(--text-accent);
+}
+
+/* Текстовая пометка аудитории без привязки к карте (например, Спортзал С) */
+.wt-room-unmapped {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* Модальное окно «Шпаргалка группы» (табличный вид) */
+@keyframes modalBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cheatsheet-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  background: rgba(10, 14, 23, 0.56);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.cheatsheet-modal-backdrop:not(.hidden) {
+  animation: modalBackdropIn 0.18s ease-out;
+}
+
+.cheatsheet-modal-backdrop:not(.hidden) .cheatsheet-modal-card {
+  animation: modalCardIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cheatsheet-modal-backdrop.hidden {
+  display: none;
+}
+
+.cheatsheet-modal-card {
+  width: min(820px, 94vw);
+  max-height: min(86vh, 720px);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--dropdown-shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cheatsheet-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.community-modal-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.modal-eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  line-height: 1.25;
+}
+
+.modal-eyebrow.hidden,
+.modal-subtitle.hidden,
+.modal-header-extra.hidden {
+  display: none !important;
+}
+
+.modal-subtitle {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-dim);
+  opacity: 0.85;
+  line-height: 1.3;
+  margin-top: 2px;
+}
+
+.cheatsheet-modal-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.modal-header-extra {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cheatsheet-modal-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.3;
+}
+
+.cheatsheet-modal-title .mdi {
+  color: var(--text-accent);
+  font-size: 18px;
+}
+
+.cheatsheet-modal-close,
+.schedule-detail-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.cheatsheet-modal-close:hover,
+.schedule-detail-close-btn:hover {
+  background: var(--btn-hover);
+  color: var(--text-bright);
+}
+
+.cheatsheet-modal-close:active,
+.schedule-detail-close-btn:active {
+  transform: scale(0.92);
+}
+
+.cheatsheet-modal-body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.cheatsheet-table-wrap {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--panel-bg);
+}
+
+.cheatsheet-table {
+  width: 100%;
+  min-width: 480px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-family: 'Onest', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.cheatsheet-table th,
+.cheatsheet-table td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  text-align: left;
+  font-family: 'Onest', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="light"] .cheatsheet-table th,
+[data-theme="light"] .cheatsheet-table td {
+  border-bottom-color: #e2e8f0;
+}
+
+.cheatsheet-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cheatsheet-table thead th {
+  background: #1f2229;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+[data-theme="light"] .cheatsheet-table thead th {
+  background: #f1f5f9;
+  color: #475569;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.cheatsheet-table .cs-col-subject {
+  width: 28%;
+  min-width: 130px;
+  border-right: 1px solid var(--border);
+  font-weight: 600;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.cheatsheet-table .cs-col-details {
+  width: 72%;
+  min-width: 310px;
+}
+
+.cheatsheet-subject-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+  line-height: 1.4;
+}
+
+.cheatsheet-table-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cheatsheet-table-row-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  line-height: 1.45;
+  margin-bottom: 4px;
+}
+
+.cheatsheet-table-row-item:last-child {
+  margin-bottom: 0;
+}
+
+.cheatsheet-table-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.cheatsheet-table-lecturers {
+  flex: 1 1 180px;
+  min-width: 0;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  color: var(--text-bright);
+  font-size: 13px;
+}
+
+.cheatsheet-lecturer-inline {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--text-accent);
+  cursor: pointer;
+  text-align: left;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.cheatsheet-lecturer-inline:hover {
+  text-decoration: underline;
+}
+
+/* Избранное (звёздочка) в списке расписания */
+.sched-dir-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.sched-fav-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--text-dim);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  padding: 0;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.sched-fav-btn:hover {
+  background: var(--dropdown-item-hover);
+  color: #f59e0b;
+}
+
+.sched-fav-btn.active {
+  color: #f59e0b;
+}
+
+/* Опции маршрута («Также через улицу» без подложки вокруг) */
+.route-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 4px;
+  flex-wrap: nowrap;
+}
+
+.route-outdoor-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-bright);
+  cursor: pointer;
+  user-select: none;
+}
+
+.route-outdoor-label-text {
+  line-height: 1.2;
+}
+
+.route-share-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--dropdown-item-bg);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.route-share-btn:hover {
+  background: var(--dropdown-item-hover);
+  color: var(--text-bright);
+  border-color: var(--btn-flr-active);
+}
+
+/* Кнопка сброса поворота карты */
+.map-compass-btn {
+  position: absolute;
+  left: 14px;
+  bottom: 24px;
+  z-index: 950;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--ctrl-bg);
+  color: var(--text-bright);
+  box-shadow: var(--ctrl-shadow);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  transition: background 0.15s ease, color 0.15s ease, bottom 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.15s ease, opacity 0.2s ease;
+}
+
+.map-compass-reset-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.map-compass-btn:hover {
+  background: var(--btn-hover);
+  color: var(--text-accent);
+  transform: scale(1.05);
+}
+
+.map-compass-btn.hidden {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .map-compass-btn {
+    left: 12px;
+    bottom: calc(74px + var(--kb-offset, 0px));
+  }
+
+  body.panel-is-open .map-compass-btn,
+  body.route-mode-active .map-compass-btn {
+    bottom: calc(var(--mobile-sheet-offset, 74px) + 14px);
+  }
+
+  body.panel-is-open:not(.route-mode-active) .map-compass-btn,
+  body.mobile-search-open .map-compass-btn,
+  body.mobile-profile-open .map-compass-btn,
+  body.schedule-is-open .map-compass-btn,
+  body.ai-mode-active .map-compass-btn {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+/* Плавающая подсказка отключена */
+.smart-next-class-pill,
+.smart-next-class-pill.hidden {
+  display: none !important;
+}
+
+/* ===== v1.4 ПРОФИЛЬ, ЗАМЕТКИ, СООБЩЕСТВО, GPS И ШЕРИНГ ===== */
+
+.user-dropdown-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.user-dropdown-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.user-dropdown-icon-btn .user-logout-modern-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  transition: transform 0.18s ease;
+}
+
+.user-dropdown-icon-btn:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--busy-accent);
+}
+
+.user-dropdown-icon-btn:hover .user-logout-modern-icon {
+  transform: translateX(1px);
+}
+
+.user-dropdown-icon-btn.hidden {
+  display: none !important;
+}
+
+.user-quick-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.user-quick-actions-row.single-col {
+  grid-template-columns: 1fr;
+}
+
+.user-quick-actions-row.hidden {
+  display: none;
+}
+
+/* Плавающие кнопки GPS и слоёв на карте */
+.map-floating-tools {
+  position: absolute;
+  right: 14px;
+  bottom: 24px;
+  z-index: 990;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transition: bottom 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.22s ease;
+}
+
+@media (min-width: 769px) {
+  .map-floating-tools {
+    transition: right 0.28s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.22s ease;
+  }
+
+  body.panel-is-open .map-floating-tools {
+    right: 396px;
+  }
+}
+
+body.route-3d-active #map-add-poi-btn,
+body.highlight-3d-active #map-add-poi-btn {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .map-floating-tools {
+    right: 12px;
+    bottom: calc(74px + var(--kb-offset, 0px));
+  }
+
+  body.panel-is-open .map-floating-tools,
+  body.route-mode-active .map-floating-tools {
+    bottom: calc(var(--mobile-sheet-offset, 74px) + 14px);
+  }
+
+  body.panel-is-open:not(.route-mode-active):not(.highlight-3d-active):not(.route-3d-active) .map-floating-tools,
+  body.mobile-search-open .map-floating-tools,
+  body.mobile-profile-open .map-floating-tools,
+  body.schedule-is-open .map-floating-tools,
+  body.ai-mode-active:not(.highlight-3d-active):not(.route-3d-active) .map-floating-tools {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: translateX(140%);
+  }
+
+  body.highlight-3d-active .map-floating-tools,
+  body.route-3d-active .map-floating-tools {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: none !important;
+    bottom: calc(var(--mobile-sheet-offset, 74px) + 14px);
+  }
+}
+
+.map-tool-fab {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--ctrl-bg);
+  color: var(--text-bright);
+  box-shadow: var(--ctrl-shadow);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.map-tool-fab.hidden {
+  display: none !important;
+}
+
+.map-tool-fab .map-tool-fab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-tool-fab:hover {
+  background: var(--btn-hover);
+  color: var(--text-accent);
+  transform: scale(1.05);
+}
+
+.map-tool-fab.active {
+  background: var(--btn-flr-active);
+  color: #ffffff;
+  border-color: var(--btn-flr-active);
+}
+
+.map-gps-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 955;
+  background: var(--ctrl-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px 8px 6px 12px;
+  box-shadow: var(--dropdown-shadow);
+  font-size: 12px;
+  color: var(--text-bright);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100vw - 140px));
+  transition: bottom 0.22s ease, opacity 0.18s ease;
+}
+
+.map-gps-banner-main {
+  display: contents;
+}
+
+.map-gps-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--btn-bld-active);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  flex-shrink: 0;
+  order: 1;
+}
+
+.map-gps-banner-info {
+  order: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.map-gps-banner-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.map-gps-banner-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.map-gps-banner-sub:empty {
+  display: none;
+}
+
+.map-gps-banner-actions {
+  order: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.map-gps-banner-close {
+  order: 4;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.map-gps-banner-close:hover {
+  background: var(--btn-hover);
+  color: var(--text-bright);
+}
+
+.map-gps-banner.hidden {
+  display: none !important;
+}
+
+.map-gps-banner-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-accent);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.map-gps-banner-btn:hover {
+  background: var(--btn-hover);
+}
+
+.map-gps-banner-btn.floor-sync {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--btn-bld-active);
+}
+
+.map-gps-banner-btn.floor-sync:hover {
+  background: rgba(37, 99, 235, 0.20);
+}
+
+.map-gps-banner-btn.hidden {
+  display: none;
+}
+
+.map-gps-banner-btn.active {
+  background: rgba(37, 99, 235, 0.16);
+}
+
+@media (max-width: 768px) {
+  .map-gps-banner {
+    left: 12px;
+    right: 60px;
+    bottom: calc(74px + var(--kb-offset, 0px));
+    transform: none;
+    max-width: none;
+    width: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  body.panel-is-open .map-gps-banner,
+  body.route-mode-active .map-gps-banner {
+    bottom: calc(var(--mobile-sheet-offset, 74px) + 14px);
+  }
+
+  body.panel-is-open:not(.route-mode-active) .map-gps-banner,
+  body.mobile-search-open .map-gps-banner,
+  body.mobile-profile-open .map-gps-banner,
+  body.schedule-is-open .map-gps-banner,
+  body.ai-mode-active .map-gps-banner {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .map-gps-banner-main {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 8px 8px 12px;
+    min-width: 0;
+  }
+
+  .map-gps-banner-dot {
+    order: 0;
+  }
+
+  .map-gps-banner-info {
+    order: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  .map-gps-banner-close {
+    order: 0;
+  }
+
+  .map-gps-banner-actions {
+    order: 0;
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .map-gps-banner-btn {
+    flex: 1;
+    height: 34px;
+    padding: 0 8px;
+    border-radius: 0;
+    font-size: 12px;
+  }
+
+  .map-gps-banner-btn + .map-gps-banner-btn {
+    border-left: 1px solid var(--border);
+  }
+}
+
+/* Панель живой диагностики сигнала GPS и полевой калибровки в 1 клик */
+.map-gps-diag-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 68px;
+  transform: translateX(-50%);
+  z-index: 1275;
+  width: min(390px, calc(100vw - 24px));
+  max-height: calc(100dvh - 180px);
+  overflow-y: auto;
+  background: var(--ctrl-bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: var(--dropdown-shadow);
+  color: var(--text);
+  font-family: 'Onest', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 768px) {
+  .map-gps-diag-panel {
+    bottom: calc(162px + var(--kb-offset, 0px));
+    left: 12px;
+    transform: none;
+    width: calc(100vw - 24px);
+  }
+}
+
+.map-gps-diag-panel.hidden {
+  display: none !important;
+}
+
+.map-gps-diag-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.map-gps-diag-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+.map-gps-diag-close {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
+
+.map-gps-diag-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-gps-diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.map-gps-diag-label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.map-gps-diag-val {
+  color: var(--text-bright);
+  font-weight: 600;
+  text-align: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-gps-diag-mini-btn {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--btn-bg);
+  color: var(--text-accent);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.map-gps-diag-calib {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.map-gps-diag-calib-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.map-gps-diag-calib-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-gps-diag-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-bright);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.map-gps-diag-input:focus {
+  border-color: var(--btn-flr-active);
+}
+
+.map-gps-diag-primary-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: none;
+  background: var(--btn-bld-active);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-gps-diag-primary-btn:hover {
+  background: var(--btn-flr-active);
+}
+
+.map-gps-diag-calib-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-gps-diag-sec-btn {
+  flex: 1;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--btn-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.map-gps-diag-sec-btn:hover {
+  background: var(--btn-hover);
+  color: var(--text-bright);
+}
+
+/* Маркер пользователя GPS на карте */
+.gps-user-dot-wrap {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gps-user-pulse {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: rgba(37, 99, 235, 0.28);
+  animation: gpsPulseAnim 1.8s ease-out infinite;
+}
+
+.gps-user-heading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  margin-top: -19px;
+  border-radius: 50%;
+  background: conic-gradient(from -28deg at 50% 50%, rgba(37, 99, 235, 0.36) 0deg, rgba(37, 99, 235, 0.08) 56deg, transparent 56deg);
+  pointer-events: none;
+}
+
+@keyframes gpsPulseAnim {
+  0% { transform: scale(0.65); opacity: 0.9; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+
+.gps-user-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.55);
+}
+
+/* Пользовательские POI метки на карте (компактные круглые значки в тон меткам аудиторий) */
+.poi-marker-wrap {
+  pointer-events: auto;
+}
+
+.poi-marker-badge,
+.poi-marker-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--label-bg, var(--ctrl-bg));
+  border: 1px solid var(--label-border, var(--border));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.16);
+  font-size: 11px;
+  line-height: 1;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+[data-theme="light"] .poi-marker-badge,
+[data-theme="light"] .poi-marker-pin {
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.poi-marker-badge:hover,
+.poi-marker-pin:hover {
+  transform: translate(-50%, -50%) scale(1.18);
+  border-color: var(--btn-flr-active);
+  z-index: 1000 !important;
+}
+
+.poi-marker-badge[data-cat="socket"], .poi-marker-pin.poi-socket  { border-color: rgba(59, 130, 246, 0.7); }
+.poi-marker-badge[data-cat="coffee"], .poi-marker-pin.poi-coffee  { border-color: rgba(217, 119, 6, 0.7); }
+.poi-marker-badge[data-cat="wifi"],   .poi-marker-pin.poi-wifi    { border-color: rgba(16, 185, 129, 0.7); }
+.poi-marker-badge[data-cat="blocked"],.poi-marker-pin.poi-blocked { border-color: rgba(239, 68, 68, 0.7); }
+.poi-marker-badge[data-cat="info"],   .poi-marker-pin.poi-info    { border-color: rgba(139, 92, 246, 0.7); }
+
+/* Заметки к парам (современная серая иконка в правом нижнем углу ячейки расписания) */
+.wt-note-btn,
+.lesson-note-btn {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 1;
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.58;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.wt-note-btn:hover,
+.lesson-note-btn:hover {
+  opacity: 1;
+  color: var(--text-bright);
+  background: var(--dropdown-item-hover);
+}
+
+.wt-note-btn:active,
+.lesson-note-btn:active {
+  transform: scale(0.92);
+}
+
+.wt-note-btn.has-note,
+.lesson-note-btn.has-note {
+  opacity: 0.95;
+  color: var(--text-accent);
+  background: rgba(59, 130, 246, 0.10);
+}
+
+.wt-user-note-box,
+.lesson-note-box {
+  margin-top: 4px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--lesson-bg);
+  border: 1px solid var(--border);
+  color: var(--text-bright);
+  font-size: 11.5px;
+  line-height: 1.35;
+  word-break: break-word;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.wt-user-note-box:hover,
+.lesson-note-box:hover {
+  border-color: var(--btn-flr-active);
+}
+
+.wt-user-note-box .mdi {
+  color: var(--text-muted);
+  font-size: 14px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* Оценки и отзывы для столовых и буфетов + предложка описаний */
+.room-community-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+
+.room-community-btn {
+  padding: 4px 0;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: color 0.15s ease, opacity 0.15s ease;
+  user-select: none;
+}
+
+.room-community-btn .room-community-btn-icon {
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  transition: color 0.15s ease;
+}
+
+.room-community-btn:hover {
+  background: transparent;
+  color: var(--text-bright);
+}
+
+.room-community-btn:hover .room-community-btn-icon {
+  color: var(--text-accent);
+}
+
+.buffet-reviews-box,
+.buffet-reviews-section {
+  margin: 10px 0 14px;
+  padding: 10px 0 0 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  border-radius: 0;
+  display: block;
+}
+
+.buffet-reviews-header {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px;
+  margin-bottom: 8px;
+  width: 100%;
+}
+
+.buffet-rating-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+.buffet-rating-score {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+.buffet-star-icon {
+  color: #f59e0b;
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+.buffet-summary-sep {
+  color: var(--text-muted);
+  opacity: 0.6;
+  margin: 0 1px;
+}
+
+.buffet-comments-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.buffet-comment-icon {
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+}
+
+.buffet-comment-icon svg {
+  display: block;
+}
+
+.buffet-review-action-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 0;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.buffet-review-action-btn svg {
+  display: block;
+}
+
+.buffet-review-action-btn:hover {
+  background: var(--dropdown-item-hover);
+  color: var(--text-accent);
+  transform: scale(1.08);
+}
+
+.buffet-reviews-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.buffet-review-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--lesson-bg);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.buffet-review-top,
+.buffet-review-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.buffet-review-stars {
+  color: #f59e0b;
+}
+
+.buffet-review-text {
+  color: var(--text-bright);
+  line-height: 1.4;
+}
+
+/* Быстрое мобильное меню «Поделиться» */
+.share-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2400;
+  background: rgba(10, 14, 23, 0.56);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.share-sheet-backdrop.hidden {
+  display: none !important;
+}
+
+.share-sheet-card {
+  width: min(440px, 100%);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: var(--dropdown-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.share-sheet-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.share-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.share-sheet-btn {
+  padding: 12px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--lesson-bg);
+  color: var(--text-bright);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.share-sheet-btn:hover {
+  background: var(--dropdown-item-hover);
+  border-color: var(--btn-flr-active);
+}
+
+.share-sheet-btn .mdi {
+  font-size: 22px;
+  color: var(--text-accent);
+}
+
+/* Модальное окно заметок, отзывов и меток сообщества */
+.community-modal-backdrop {
+  z-index: 2350;
+}
+
+.community-modal-card {
+  max-width: 420px;
+}
+
+.community-modal-body {
+  padding: 14px 18px 16px;
+}
+
+.community-form-field,
+.comm-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 0;
+}
+
+.community-form-label,
+.comm-form-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.community-input,
+.community-textarea,
+.community-select,
+.comm-input,
+.comm-textarea,
+.comm-select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-bright);
+  font-family: inherit;
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.community-input:focus,
+.community-textarea:focus,
+.community-select:focus {
+  border-color: var(--btn-flr-active);
+}
+
+.community-textarea,
+.comm-textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.community-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.community-modal-actions.is-local-detail {
+  justify-content: space-between;
+}
+
+.community-btn,
+.comm-submit-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--btn-bg);
+  color: var(--text-bright);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.community-btn:hover {
+  background: var(--btn-hover);
+}
+
+.community-btn.primary {
+  border-color: var(--btn-flr-active);
+  background: var(--btn-flr-active);
+  color: #ffffff;
+}
+
+.community-btn.primary:hover {
+  filter: brightness(1.06);
+}
+
+.community-btn.danger {
+  margin-right: auto;
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+}
+
+.community-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 20px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.community-icon-btn.danger {
+  color: #ef4444;
+}
+
+.community-icon-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.local-icon-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.local-icon-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.local-icon-chip {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--lesson-bg);
+  color: var(--text-muted);
+  font-size: 18px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.local-icon-chip:hover {
+  color: var(--text-bright);
+  border-color: var(--btn-flr-active);
+}
+
+.local-icon-chip.active {
+  background: rgba(37, 99, 235, 0.14);
+  border-color: var(--btn-flr-active);
+  color: var(--btn-flr-active);
+}
+
+.local-marker-desc-text {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-bright);
+  word-break: break-word;
+}
+
+.local-marker-desc-text.is-empty {
+  color: var(--text-muted);
+}
+
+.star-picker-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+
+.star-picker-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.star-picker-btn:hover {
+  transform: scale(1.15);
+}
+
+.star-picker-svg {
+  width: 22px;
+  height: 22px;
+  fill: var(--border);
+  transition: fill 0.16s ease, filter 0.16s ease, transform 0.14s ease;
+}
+
+[data-theme="light"] .star-picker-svg {
+  fill: #cbd5e1;
+}
+
+.star-picker-btn.active .star-picker-svg {
+  fill: #f59e0b;
+  filter: drop-shadow(0 2px 5px rgba(245, 158, 11, 0.35));
+}
+
+/* ===== Переключатели слоёв карты в профиле ===== */
+.user-layer-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.layers-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.layers-modal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 2px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.layers-modal-row.hidden {
+  display: none !important;
+}
+
+.layers-modal-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
+.user-layer-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--lesson-bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.user-layer-switch-row.hidden {
+  display: none !important;
+}
+
+.user-layer-switch-row:hover {
+  border-color: var(--btn-flr-active);
+}
+
+.user-layer-switch-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+.user-layer-switch-text .mdi {
+  font-size: 16px;
+  color: var(--text-accent);
+}
+
+.user-layer-checkbox {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.user-layer-switch-ui {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--border);
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.user-layer-switch-ui::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.user-layer-checkbox:checked + .user-layer-switch-ui {
+  background: var(--btn-flr-active);
+}
+
+.user-layer-checkbox:checked + .user-layer-switch-ui::after {
+  transform: translateX(16px);
+}
+
+/* ===== Личные локальные метки ===== */
+.poi-marker-badge.is-local {
+  color: var(--text-accent);
+}
+
+.poi-marker-badge .mdi {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.local-marker-detail-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--lesson-bg);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.local-marker-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.local-marker-status-chip.local    { color: #ec4899; }
+.local-marker-status-chip.pending  { color: #d97706; }
+.local-marker-status-chip.approved { color: #16a34a; }
+.local-marker-status-chip.rejected { color: #ef4444; }
+
+/* ===== Двухрежимная система многоэтажных маршрутов (2D | 2.5D) ===== */
+.route-view-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  flex-shrink: 0;
+}
+
+.route-view-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.route-view-btn:hover {
+  background: var(--btn-hover);
+  color: var(--text-bright);
+}
+
+.route-view-btn.active {
+  background: var(--btn-flr-active);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.25);
+}
+
+.route-stages-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--lesson-bg);
+  border: 1px solid var(--border);
+}
+
+.route-stages-counter {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.route-stages-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.route-stage-nav-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--ctrl-bg);
+  color: var(--text-bright);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.route-stage-nav-btn:hover:not(:disabled) {
+  background: var(--btn-hover);
+  border-color: var(--btn-flr-active);
+}
+
+.route-stage-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.route-step.is-stage {
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.route-step.is-stage:hover {
+  background: var(--btn-hover);
+}
+
+.route-step.is-stage.active-stage {
+  border-color: var(--route-color);
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.route-step.is-stair-stage.active-stage {
+  border-color: #a855f7;
+  background: rgba(168, 85, 247, 0.12);
+}
+
+.route-stack-launch-btn {
+  width: 100%;
+  height: 36px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--text-accent);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.route-stack-launch-btn:hover {
+  background: var(--btn-flr-active);
+  color: #ffffff;
+}
+
+/* Анимация направляющего потока маршрута */
+@keyframes routeFlowDash {
+  to { stroke-dashoffset: -28; }
+}
+
+@keyframes routeShaftFlowUp {
+  from { background-position: 0 0; }
+  to { background-position: 0 16px; }
+}
+
+@keyframes routeShaftFlowDown {
+  from { background-position: 0 0; }
+  to { background-position: 0 -16px; }
+}
+
+.route-flow-anim {
+  animation: routeFlowDash 1.15s linear infinite;
+}
+
+.route-stack-shaft-bar {
+  position: absolute;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    #a855f7 0 9px,
+    rgba(255, 255, 255, 0.9) 9px 16px
+  );
+  background-size: 100% 16px;
+  box-shadow: 0 0 8px rgba(168, 85, 247, 0.55);
+  pointer-events: none;
+  animation: routeShaftFlowUp 0.85s linear infinite;
+}
+
+.route-stack-shaft-bar.is-down {
+  animation-name: routeShaftFlowDown;
+}
+
+/* Портал лестницы прямо на 2D карте */
+.route-portal-wrap {
+  pointer-events: auto;
+}
+
+.route-portal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #7c3aed;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.45);
+  font-family: 'Onest', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translate(-50%, -115%) rotate(var(--map-counter-rotation, 0deg));
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.route-portal-badge:hover {
+  background: #6d28d9;
+  transform: translate(-50%, -120%) scale(1.06) rotate(var(--map-counter-rotation, 0deg));
+}
+
+.route-portal-badge .mdi {
+  font-size: 14px;
+}
+
+/* ===== Интерактивный 2.5D-стек этажей ===== */
+.route-stack-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 980;
+  background: var(--map-bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+  transition: padding-right 0.22s ease;
+}
+
+body.stack-3d-with-panel .route-stack-overlay {
+  padding-right: 380px;
+}
+
+.route-stack-overlay.hidden {
+  display: none !important;
+}
+
+.route-stack-viewport {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 5200px;
+  overflow: hidden;
+  padding: 12px;
+  touch-action: none;
+  cursor: grab;
+}
+
+@media (max-width: 768px) {
+  .route-stack-viewport {
+    padding-top: calc(44px + var(--tg-safe-top, 0px));
+    padding-bottom: calc(12px + var(--mobile-sheet-offset, 140px));
+  }
+}
+
+.route-stack-viewport:active {
+  cursor: grabbing;
+}
+
+.route-stack-stage {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.route-stack-stage.is-interacting {
+  transition: none !important;
+}
+
+.route-stack-plane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 14px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  cursor: pointer;
+  transform-style: preserve-3d;
+}
+
+.route-stack-plane.is-intermediate {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+[data-theme="dark"] .route-stack-plane.is-intermediate {
+  background: transparent;
+  border-color: transparent;
+}
+
+.route-stack-plane.is-intermediate .route-stack-plane-svg {
+  opacity: 0.34;
+}
+
+.route-stack-plane.is-intermediate .route-stack-floor-tag {
+  opacity: 0.72;
+}
+
+.route-stack-plane:hover .route-stack-plane-svg {
+  filter: drop-shadow(0 12px 24px rgba(37, 99, 235, 0.28));
+}
+
+.route-stack-plane:hover .route-stack-floor-tag {
+  border-color: var(--btn-flr-active);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.28);
+}
+
+.route-stack-floor-tag {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 16px);
+  right: auto;
+  bottom: auto;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--ctrl-bg);
+  border: 1px solid var(--border);
+  color: var(--text-bright);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  transform-origin: 0% 50%;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  pointer-events: auto;
+}
+
+/* 3D отметки «Отсюда» и «Сюда» на слоях 2.5D-стека */
+.route-stack-pin {
+  position: absolute;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.route-stack-pin-stem {
+  position: absolute;
+  left: -1.5px;
+  top: -10px;
+  width: 3px;
+  height: 20px;
+  border-radius: 999px;
+  transform-style: preserve-3d;
+}
+
+.route-stack-pin-stem.is-start {
+  background: linear-gradient(to top, #16a34a, #4ade80);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.55);
+}
+
+.route-stack-pin-stem.is-end {
+  background: linear-gradient(to top, #dc2626, #f87171);
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.55);
+}
+
+.route-stack-pin-stem.is-hl {
+  background: linear-gradient(to top, #059669, #34d399);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
+}
+
+.route-stack-pin-stem.is-hl.is-rectorate {
+  background: linear-gradient(to top, #ea580c, #fb923c);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.65);
+}
+
+.route-stack-pin-billboard {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-family: 'Onest', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1px;
+  color: #ffffff;
+  white-space: nowrap;
+  border: 2px solid #ffffff;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  transform-origin: 0 0;
+}
+
+.route-stack-pin-billboard.is-start {
+  background: #16a34a;
+}
+
+.route-stack-pin-billboard.is-end {
+  background: #dc2626;
+}
+
+.route-stack-pin-billboard.is-hl {
+  background: #059669;
+  font-size: 10.5px;
+  padding: 3px 8px;
+}
+
+.route-stack-pin-billboard.is-hl.is-rectorate {
+  background: #ea580c;
+}
+
+.route-stack-pins-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-style: preserve-3d;
+}
+
+.route-stack-plane-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.route-stack-plane-svg > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0.9;
+}
+
+.route-stack-route-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.route-stack-top-hud {
+  position: absolute;
+  top: calc(64px + var(--tg-safe-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  max-width: calc(100vw - 32px);
+}
+
+body.stack-3d-with-panel .route-stack-top-hud {
+  left: calc(50% - 190px);
+  max-width: calc(100vw - 412px);
+}
+
+.route-stack-hud-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.route-stack-hud-title .mdi {
+  color: var(--text-accent);
+  font-size: 16px;
+}
+
+.route-stack-close-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--text-accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.route-stack-close-btn:hover {
+  background: var(--btn-bld-active);
+  color: #ffffff;
+}
+
+.route-stack-floor-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stack-hl-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.stack-hl-count-badge.is-rectorate {
+  background: #ea580c;
+}
+
+/* ===== Плавные легковесные анимации интерфейса ===== */
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gpsBannerDesktopIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes gpsBannerMobileIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.share-sheet-backdrop:not(.hidden) {
+  animation: modalBackdropIn 0.18s ease-out;
+}
+
+.share-sheet-backdrop:not(.hidden) .share-sheet-card {
+  animation: sheetSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-gps-banner:not(.hidden) {
+  animation: gpsBannerDesktopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-gps-diag-panel:not(.hidden) {
+  animation: modalCardIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 768px) {
+  .map-gps-banner:not(.hidden) {
+    animation: gpsBannerMobileIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.user-target-input:focus,
+.route-input:focus,
+.sched-filter-input:focus,
+.community-input:focus,
+.community-textarea:focus,
+.community-select:focus,
+.comm-input:focus,
+.comm-textarea:focus,
+.comm-select:focus,
+.map-gps-diag-input:focus {
+  border-color: var(--btn-flr-active);
+  outline: none;
+}
+
+.user-target-suggestions::-webkit-scrollbar,
+.cheatsheet-modal-body::-webkit-scrollbar {
+  width: 6px;
+}
+.user-target-suggestions::-webkit-scrollbar-track,
+.cheatsheet-modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.user-target-suggestions::-webkit-scrollbar-thumb,
+.cheatsheet-modal-body::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+
+.action-btn,
+.map-tool-fab,
+.community-btn,
+.local-icon-chip,
+.omni-ai-btn,
+.user-seg-btn,
+.sched-tab,
+.schedule-action-chip,
+.user-my-schedule-btn,
+.user-logout-btn,
+.room-action-btn,
+.route-build-btn,
+.route-clear-btn,
+.route-view-btn,
+.route-stage-nav-btn,
+.map-gps-diag-primary-btn,
+.map-gps-diag-sec-btn,
+.share-sheet-btn {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.action-btn:active,
+.map-tool-fab:active,
+.community-btn:active,
+.local-icon-chip:active,
+.omni-ai-btn:active,
+.user-seg-btn:active,
+.sched-tab:active,
+.schedule-action-chip:active,
+.user-my-schedule-btn:active,
+.user-logout-btn:active,
+.room-action-btn:active,
+.route-build-btn:active,
+.route-clear-btn:active,
+.route-view-btn:active,
+.route-stage-nav-btn:active,
+.map-gps-diag-primary-btn:active,
+.map-gps-diag-sec-btn:active,
+.share-sheet-btn:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============ Модальное окно инструкции RadikMap (#site-guide-backdrop) ============ */
+
+.site-guide-modal-card {
+  width: min(680px, 94vw);
+  max-height: min(84dvh, 720px);
+}
+
+.site-guide-search-wrap {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+
+.site-guide-search-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-bright);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.site-guide-search-input:focus {
+  border-color: var(--btn-flr-active);
+}
+
+.site-guide-body {
+  padding: 14px 18px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.site-guide-section {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--lesson-bg);
+  border: 1px solid var(--input-border);
+}
+
+.site-guide-sec-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-bright);
+  line-height: 1.3;
+}
+
+.site-guide-sec-text {
+  font-size: 13px;
+  line-height: 1.54;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.site-guide-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}

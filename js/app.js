@@ -134,25 +134,39 @@ import { setupHybridGpsTracking } from './app/gps.js';
     });
   }
 
-  try {
-    appState.roomsMeta = await fetch('data/rooms.json?v=1.6.0', { cache: 'no-cache' }).then(r => r.json());
-  } catch (e) {
-    console.warn('[init] Не удалось загрузить rooms.json:', e.message);
-    appState.roomsMeta = {};
-  }
+  const scheduleIdleTask = (fn, fallbackMs = 650) => {
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(fn, { timeout: 1200 });
+    } else {
+      setTimeout(fn, fallbackMs);
+    }
+  };
 
-  await loadGraph().catch(() => {});
+  // Загружаем критичные справочники параллельно, не блокируя первый рендер этажа лишними шагами
+  const roomsPromise = fetch('data/rooms.json?v=1.6.0')
+    .then(r => r.json())
+    .catch((e) => {
+      console.warn('[init] Не удалось загрузить rooms.json:', e.message);
+      return {};
+    });
+  const graphPromise = loadGraph().catch(() => {});
+  const dbPromise = initOfflineScheduleDB().catch(() => {});
 
-  await initOfflineScheduleDB().catch(() => {});
+  appState.roomsMeta = await roomsPromise;
 
-  // Фоновая загрузка справочника расписания, общей базы пар и меток сообщества (не блокирует показ карты)
   const dirPromise = loadScheduleDirectory().catch(() => {});
-  loadCampusFullScheduleCache().catch(() => {});
-  loadCommunityState().catch(() => {});
+  const warmSecondaryData = () => {
+    scheduleIdleTask(() => {
+      loadCampusFullScheduleCache().catch(() => {});
+      loadCommunityState().catch(() => {});
+      dirPromise.then(() => {
+        dbPromise.then(() => setTimeout(precacheUserScheduleInBackground, 400));
+      });
+    }, 650);
+  };
 
   syncModeUI();
   updateSmartNextClassPill();
-  dirPromise.then(() => setTimeout(precacheUserScheduleInBackground, 400));
 
   const params = new URLSearchParams(location.search);
   const tgStartParam = String(
@@ -193,12 +207,18 @@ import { setupHybridGpsTracking } from './app/gps.js';
   const resolvedRoomId = resolveRoomIdFromParam(rawRoomParam);
 
   if (resolvedFromId && resolvedToId && appState.roomsMeta[resolvedFromId] && appState.roomsMeta[resolvedToId]) {
-    await showFloor(appState.roomsMeta[resolvedFromId].building || 'C', appState.roomsMeta[resolvedFromId].floor ?? 1);
+    await Promise.all([
+      graphPromise,
+      showFloor(appState.roomsMeta[resolvedFromId].building || 'C', appState.roomsMeta[resolvedFromId].floor ?? 1)
+    ]);
     await executeRouteBetween(resolvedFromId, resolvedToId);
+    warmSecondaryData();
   } else if (resolvedRoomId && appState.roomsMeta[resolvedRoomId]) {
+    await dbPromise;
     appState.isPoppingState = true;
     await navigateToRoom(resolvedRoomId);
     appState.isPoppingState = false;
+    warmSecondaryData();
   } else {
     const startBld = (buildingParam && BUILDINGS[buildingParam]) ? buildingParam : 'C';
     const startFlr = (floorParam !== null && BUILDINGS[startBld]?.floors?.[Number(floorParam)])
@@ -208,7 +228,7 @@ import { setupHybridGpsTracking } from './app/gps.js';
     if (viewParam === 'schedule') {
       // Открываем экран расписания сразу, не дожидаясь загрузки тяжёлого SVG карты
       const floorTask = showFloor(startBld, startFlr).catch(() => {});
-      await dirPromise;
+      await Promise.all([dirPromise, dbPromise]);
       if (entityNameParam) {
         const inferredType = entityTypeParam || (/^\d/.test(entityNameParam.trim()) ? 'group' : 'lecturer');
         await openEntitySchedule(inferredType, entityNameParam);
@@ -216,16 +236,20 @@ import { setupHybridGpsTracking } from './app/gps.js';
         await openScheduleDirectory(null, { forceOpen: true, fromDeepLink: true });
       }
       await floorTask;
+      warmSecondaryData();
     } else if (viewParam === 'profile' || viewParam === 'my') {
       openUserDropdown();
       await showFloor(startBld, startFlr);
+      warmSecondaryData();
     } else {
       await showFloor(startBld, startFlr);
+      warmSecondaryData();
       if (viewParam === 'free') {
         if (!appState.freeModeOn) await toggleFreeMode();
       } else if (viewParam === 'ai') {
         openAiPanel(params.get('q') || params.get('query') || null);
       } else if (viewParam === 'route') {
+        await graphPromise;
         openRoutePanel();
       } else if (viewParam === 'guide') {
         await openSiteGuideModal();

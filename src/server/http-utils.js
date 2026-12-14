@@ -7,6 +7,18 @@ const { ROOT, MIME, COMPRESSIBLE_EXTS } = require('./config.js');
 const PNG_EXPORT_TTL_MS = 10 * 60 * 1000;
 const PNG_EXPORT_MAX_ENTRIES = 40;
 const PNG_EXPORT_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+const STATIC_COMPRESSED_MAX_BYTES = 1536 * 1024;
+const STATIC_COMPRESSED_MAX_ENTRIES = 80;
+const compressedStaticCache = new Map();
+
+function saveCompressedStaticCache(cacheKey, buf) {
+  while (compressedStaticCache.size >= STATIC_COMPRESSED_MAX_ENTRIES) {
+    const oldest = compressedStaticCache.keys().next().value;
+    if (!oldest) break;
+    compressedStaticCache.delete(oldest);
+  }
+  compressedStaticCache.set(cacheKey, buf);
+}
 
 function readBody(req, maxBytes = 12 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -161,15 +173,47 @@ function sendStaticFile(req, res, urlPath) {
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME[ext] || 'application/octet-stream';
-    const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
-    const cacheControl = (ext === '.woff' || ext === '.woff2' || ext === '.ttf')
-      ? 'public, max-age=3600'
-      : 'no-cache, no-store, must-revalidate';
+    const mtimeInt = Math.floor(stat.mtimeMs);
+    const etag = `"${stat.size.toString(16)}-${mtimeInt.toString(16)}"`;
+    const reqUrlStr = String((req && req.url) || urlPath || '');
+    const isImmutableAsset =
+      ext === '.woff' || ext === '.woff2' || ext === '.ttf' ||
+      urlPath.startsWith('/vendor/') ||
+      urlPath.startsWith('/css/fonts/') ||
+      urlPath.startsWith('/icons/') ||
+      /[?&]v=/.test(reqUrlStr);
+    const isHtmlOrSw = ext === '.html' || urlPath === '/sw.js';
+    const cacheControl = isImmutableAsset
+      ? 'public, max-age=604800, immutable'
+      : (isHtmlOrSw ? 'no-cache, must-revalidate' : 'public, max-age=300, must-revalidate');
 
-    if (req.headers['if-none-match'] === etag) {
-      res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
+    if (req && req.headers && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl, Vary: 'Accept-Encoding' });
       res.end();
       return;
+    }
+
+    const acceptEncoding = (req && req.headers && req.headers['accept-encoding']) || '';
+    const canCompress = COMPRESSIBLE_EXTS.has(ext) && stat.size > 1024;
+    const enc = canCompress
+      ? (acceptEncoding.includes('br') ? 'br' : (acceptEncoding.includes('gzip') ? 'gzip' : ''))
+      : '';
+    const baseHeaders = {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl,
+      'Vary': 'Accept-Encoding',
+      'Access-Control-Allow-Origin': '*',
+      ETag: etag
+    };
+
+    if (enc && stat.size <= STATIC_COMPRESSED_MAX_BYTES) {
+      const cKey = `${filePath}:${mtimeInt}:${enc}`;
+      const cachedBuf = compressedStaticCache.get(cKey);
+      if (cachedBuf) {
+        res.writeHead(200, { ...baseHeaders, 'Content-Encoding': enc });
+        res.end(cachedBuf);
+        return;
+      }
     }
 
     fs.readFile(filePath, (err, data) => {
@@ -179,29 +223,29 @@ function sendStaticFile(req, res, urlPath) {
         return;
       }
 
-      const headers = {
-        'Content-Type': contentType,
-        'Cache-Control': cacheControl,
-        'Vary': 'Accept-Encoding',
-        'Access-Control-Allow-Origin': '*',
-        ETag: etag
+      if (!enc) {
+        res.writeHead(200, baseHeaders);
+        res.end(data);
+        return;
+      }
+
+      const sendCompressed = (compErr, compressed) => {
+        if (compErr || !compressed) {
+          res.writeHead(200, baseHeaders);
+          res.end(data);
+          return;
+        }
+        if (stat.size <= STATIC_COMPRESSED_MAX_BYTES) {
+          saveCompressedStaticCache(`${filePath}:${mtimeInt}:${enc}`, compressed);
+        }
+        res.writeHead(200, { ...baseHeaders, 'Content-Encoding': enc });
+        res.end(compressed);
       };
 
-      const acceptEncoding = req.headers['accept-encoding'] || '';
-      if (COMPRESSIBLE_EXTS.has(ext) && data.length > 1024 && acceptEncoding.includes('gzip')) {
-        zlib.gzip(data, (gzErr, compressed) => {
-          if (gzErr) {
-            res.writeHead(200, headers);
-            res.end(data);
-            return;
-          }
-          headers['Content-Encoding'] = 'gzip';
-          res.writeHead(200, headers);
-          res.end(compressed);
-        });
+      if (enc === 'br' && typeof zlib.brotliCompress === 'function') {
+        zlib.brotliCompress(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }, sendCompressed);
       } else {
-        res.writeHead(200, headers);
-        res.end(data);
+        zlib.gzip(data, sendCompressed);
       }
     });
   });

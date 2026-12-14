@@ -57,9 +57,8 @@ export function isWeakNetworkSignal() {
   if (!conn) return false;
   const eff = String(conn.effectiveType || '').toLowerCase();
   if (eff === 'slow-2g' || eff === '2g') return true;
-  if (typeof conn.rtt === 'number' && conn.rtt >= 900) return true;
+  if (typeof conn.rtt === 'number' && conn.rtt >= 1800) return true;
   if (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink <= 0.45) return true;
-  if (conn.saveData === true) return true;
   return false;
 }
 
@@ -74,7 +73,7 @@ export function isOfflineModeActive() {
   return false;
 }
 
-export function markWeakNetworkSignal(durationMs = 90000) {
+export function markWeakNetworkSignal(durationMs = 30000) {
   const wasOffline = isOfflineModeActive();
   appState.networkWeakSignalUntil = Math.max(appState.networkWeakSignalUntil, Date.now() + durationMs);
   syncOfflineModeUIState();

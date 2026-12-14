@@ -45,6 +45,39 @@ import { attachLessonNoteListeners, requireTelegramAuthPrompt } from './communit
 
 // ================ ПОЛНОЭКРАННЫЙ РАЗДЕЛ РАСПИСАНИЯ (ГРУППЫ И ПРЕПОДАВАТЕЛИ) ================
 
+function mergeClientAvailableWeeks(currentWeeks = [], incomingWeeks = []) {
+  const byVal = new Map();
+  const scoreLabel = (raw) => {
+    const s = String(raw || '').toLowerCase();
+    let sc = 0;
+    if (s.includes('числ') || s.includes('знам')) sc += 4;
+    if (/\d{2}\.\d{2}\.\d{4}/.test(s)) sc += 2;
+    if (s.trim()) sc += 1;
+    return sc;
+  };
+  for (const list of [currentWeeks, incomingWeeks]) {
+    if (!Array.isArray(list)) continue;
+    for (const w of list) {
+      if (!w || !w.value) continue;
+      const prev = byVal.get(w.value);
+      if (!prev) {
+        byVal.set(w.value, { ...w });
+      } else {
+        const nextRich = scoreLabel(w.rawLabel || w.label);
+        const prevRich = scoreLabel(prev.rawLabel || prev.label);
+        if (nextRich > prevRich) {
+          byVal.set(w.value, { ...prev, ...w });
+        } else {
+          if (w.selected) prev.selected = true;
+          if (w.isDefault) prev.isDefault = true;
+          if (w.isCurrent) prev.isCurrent = true;
+        }
+      }
+    }
+  }
+  return [...byVal.values()].sort((a, b) => String(a.value).localeCompare(String(b.value)));
+}
+
 export async function loadScheduleDirectory() {
   try {
     const res = await fetch('/api/schedule-directory');
@@ -59,8 +92,8 @@ export async function loadScheduleDirectory() {
     try {
       localStorage.setItem('radikmap_offline_directory', JSON.stringify(appState.scheduleDirectory));
     } catch (e) {}
-    if (Array.isArray(data.availableWeeks) && data.availableWeeks.length > 0 && appState.availableScheduleWeeks.length === 0) {
-      appState.availableScheduleWeeks = data.availableWeeks;
+    if (Array.isArray(data.availableWeeks) && data.availableWeeks.length > 0) {
+      appState.availableScheduleWeeks = mergeClientAvailableWeeks(appState.availableScheduleWeeks, data.availableWeeks);
     }
   } catch (e) {
     try {
@@ -310,18 +343,12 @@ export async function selectScheduleEntity(type, name, { switchMobileToDetail = 
       ? `/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&date=${encodeURIComponent(weekDate)}`
       : `/api/entity-schedule?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&bundle=1`;
 
-    const reqStart = Date.now();
-    const res = await fetch(apiUrl, { signal: AbortSignal.timeout(4500) });
+    const res = await fetch(apiUrl, { signal: AbortSignal.timeout(9000) });
     if (reqToken !== appState.scheduleEntityRequestToken) return;
     if (!res.ok) throw new Error('Расписание не найдено');
     const data = await res.json();
     if (reqToken !== appState.scheduleEntityRequestToken) return;
-    const elapsed = Date.now() - reqStart;
-    if (elapsed > 2600) {
-      markWeakNetworkSignal();
-    } else if (elapsed < 1200) {
-      clearWeakNetworkSignal();
-    }
+    clearWeakNetworkSignal();
 
     appState.currentEntityData = data;
     appState.currentEntitySchedule = { type: data.entityType || type, name: data.name || name };
@@ -333,7 +360,7 @@ export async function selectScheduleEntity(type, name, { switchMobileToDetail = 
       appState.currentWeekStatusByEntityKey.set(entityKey, data.days);
     }
     if (Array.isArray(data.availableWeeks) && data.availableWeeks.length > 0) {
-      appState.availableScheduleWeeks = data.availableWeeks;
+      appState.availableScheduleWeeks = mergeClientAvailableWeeks(appState.availableScheduleWeeks, data.availableWeeks);
     }
     if (data.selectedWeek && data.selectedWeek.value) {
       appState.selectedScheduleWeekDate = data.selectedWeek.value;

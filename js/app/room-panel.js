@@ -577,17 +577,11 @@ export async function onRoomClick(id, { pushHistory = true, forceReload = false 
   }
 
   try {
-    const reqStart = Date.now();
-    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(9000) });
     if (token !== appState.roomRequestToken) return;
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const html = await res.text();
-    const elapsed = Date.now() - reqStart;
-    if (elapsed > 2600) {
-      markWeakNetworkSignal();
-    } else if (elapsed < 1200) {
-      clearWeakNetworkSignal();
-    }
+    clearWeakNetworkSignal();
     const data = parseSchedule(html);
     saveRoomScheduleToOfflineStorage(id, isoDate, html, data);
 

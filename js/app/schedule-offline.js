@@ -806,7 +806,7 @@ async function storeUniversityOfflineBundleInIDB(bundle) {
   const weeksList = Array.isArray(bundle.availableWeeks) && bundle.availableWeeks.length > 0
     ? bundle.availableWeeks
     : appState.availableScheduleWeeks;
-  if (weeksList.length > 0 && appState.availableScheduleWeeks.length === 0) {
+  if (weeksList.length > appState.availableScheduleWeeks.length) {
     appState.availableScheduleWeeks = weeksList;
   }
 
