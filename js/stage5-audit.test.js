@@ -688,4 +688,77 @@ describe('Stage 5 Comprehensive Audit Regressions', () => {
     assert.ok(!htmlRes.headers['Cache-Control'].includes('no-store'));
     assert.ok(htmlRes.headers.ETag);
   });
+
+  it('notifications-cron workflow sends explicit JSON POST body to avoid Google Frontend HTTP 411', () => {
+    const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'notifications-cron.yml'), 'utf8');
+    assert.ok(wf.includes('--data \'{}\''), 'POST cron curl must include --data \'{}\' for Content-Length');
+    assert.ok(wf.includes('Content-Type: application/json'));
+    assert.ok(!wf.includes('-X POST "$URL" -H "Accept: application/json")'), 'Must never send bodyless POST');
+  });
+
+  it('handleCronTick sends upcoming notifications immediately without blocking on slow schedule warmup', async () => {
+    const { createNotificationsService } = require('../src/server/notifications-service.js');
+    const order = [];
+    let warmupResolved = false;
+    const svc = createNotificationsService({
+      scheduleService: {
+        getLastSubscribedWarmupAt: () => 0,
+        warmUpSubscribedUsersSchedules: () => new Promise(() => {
+          // Intentionally never resolves during this unit test
+          order.push('warmup-started');
+        }),
+        getMoscowClockNow: () => ({ timeStr: '09:40', todayISO: '2026-12-15' })
+      },
+      userStore: {
+        init: async () => {},
+        getUsersForNotifications: () => [{ id: 'u1' }]
+      },
+      getBotModule: () => ({
+        isBotRunning: () => true,
+        checkUpcomingLessonNotifications: async () => {
+          order.push('notify-checked');
+          return { skipped: false, sentLessonCount: 2, sentNextDayCount: 0 };
+        }
+      })
+    });
+
+    const startedAt = Date.now();
+    const res = await svc.handleCronTick({ force: true });
+    const elapsed = Date.now() - startedAt;
+    assert.equal(res.ok, true);
+    assert.equal(res.sentLessonCount, 2);
+    assert.equal(order[0], 'notify-checked', 'Notifications must be sent BEFORE starting background warmup');
+    assert.equal(warmupResolved, false);
+    assert.ok(elapsed < 500, `Expected immediate cron tick without waiting for warmup, took ${elapsed}ms`);
+  });
+
+  it('resolveFreshDaysForExactDate falls back promptly to cached exact-date days if live fetch hangs', async () => {
+    const schedSvc = createScheduleService({
+      campusData: {
+        getRaspDirectoryMeta: () => ({ availableWeeks: [] }),
+        saveRaspDirectoryMeta: () => {},
+        getRoomsMeta: () => ({}),
+        getRoomScheduleShortName: () => ''
+      },
+      userStore: null
+    });
+    schedSvc.loadEntityCacheFromDisk();
+    const cacheObj = schedSvc.getEntityScheduleCache();
+    const entry = cacheObj['group:546:2026-12-14'];
+    assert.ok(entry && Array.isArray(entry.days) && entry.days.some(d => d.date === '2026-12-15'));
+    const savedFetchedAt = entry.fetchedAt;
+    entry.fetchedAt = 1; // Force staleness to trigger live refresh attempt
+    const origFetch = global.fetch;
+    global.fetch = () => new Promise(() => {}); // Hang indefinitely
+    try {
+      const t0 = Date.now();
+      const days = await schedSvc.resolveFreshDaysForExactDate('group', { id: '546', name: '546' }, '2026-12-15', '2026-12-14', { liveTimeoutMs: 40 });
+      const elapsed = Date.now() - t0;
+      assert.ok(Array.isArray(days) && days.some(d => d.date === '2026-12-15'));
+      assert.ok(elapsed < 500, `Expected fast fallback to cached days, took ${elapsed}ms`);
+    } finally {
+      entry.fetchedAt = savedFetchedAt;
+      global.fetch = origFetch;
+    }
+  });
 });

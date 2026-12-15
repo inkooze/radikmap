@@ -129,13 +129,14 @@ function createNotificationsService({ scheduleService, userStore, getBotModule }
     }
     lastCronTickAt = now;
     await userStore.init().catch(() => {});
-    if (Date.now() - scheduleService.getLastSubscribedWarmupAt() > 3 * 60 * 60 * 1000) {
-      await scheduleService.warmUpSubscribedUsersSchedules().catch(() => {});
-    }
     const botMod = typeof getBotModule === 'function' ? getBotModule() : {};
+    // Проверяем и отправляем срочные уведомления немедленно, не блокируясь прогревом rasp.rsreu.ru
     const stats = typeof botMod.checkUpcomingLessonNotifications === 'function'
       ? await botMod.checkUpcomingLessonNotifications({ source: 'cron-tick' })
       : { skipped: true, sentLessonCount: 0, sentNextDayCount: 0 };
+    if (Date.now() - scheduleService.getLastSubscribedWarmupAt() > 3 * 60 * 60 * 1000) {
+      Promise.resolve(scheduleService.warmUpSubscribedUsersSchedules()).catch(() => {});
+    }
     const clock = scheduleService.getMoscowClockNow();
     return {
       ok: true,

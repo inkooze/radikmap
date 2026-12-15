@@ -1,6 +1,7 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env'), override: true });
 const { Telegraf, Markup } = require('telegraf');
+const { getValidEditorToken } = require('./src/server/config.js');
 const {
   defaultUserStore,
   renderTelegramMarkdownToHtml,
@@ -830,6 +831,14 @@ async function sendAdminTelegramMessage(telegramId, markdownText, variables = {}
 let isSendingNotificationBatch = false;
 const inFlightNotificationKeys = new Set();
 
+async function runInBoundedChunks(items, concurrency, worker) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const size = Math.max(1, concurrency || 4);
+  for (let i = 0; i < items.length; i += size) {
+    await Promise.all(items.slice(i, i + size).map(worker));
+  }
+}
+
 async function checkUpcomingLessonNotifications() {
   if (!bot || isSendingNotificationBatch) {
     return { sentLessonCount: 0, sentNextDayCount: 0, skipped: true };
@@ -845,6 +854,7 @@ async function checkUpcomingLessonNotifications() {
       data = await internalApi.getUpcomingNotifications({ markSent: false });
     } else {
       const res = await fetch(`${API_BASE}/api/internal/upcoming-notifications?markSent=0`, {
+        headers: { 'X-Editor-Token': getValidEditorToken() },
         signal: AbortSignal.timeout(12000)
       });
       if (!res.ok) return { sentLessonCount: 0, sentNextDayCount: 0, skipped: true };
@@ -852,19 +862,40 @@ async function checkUpcomingLessonNotifications() {
     }
     if (!data) return { sentLessonCount: 0, sentNextDayCount: 0, skipped: false };
 
+    const handlePermanentOrRetryError = (sendErr, item, logPrefix) => {
+      const errCode = Number(sendErr?.response?.error_code || sendErr?.error_code || 0);
+      const errMsg = String(sendErr?.response?.description || sendErr?.message || sendErr || '');
+      const isPermanentBlocked = errCode === 403 || errCode === 401
+        || /(?:bot was blocked|user is deactivated|chat not found|forbidden)/i.test(errMsg);
+      if (isPermanentBlocked && item.userId) {
+        userStore.upsertUser(item.userId, {
+          notificationsEnabled: false,
+          lessonRemindersEnabled: false,
+          nextDayRemindersEnabled: false,
+          ...(item.slotKey ? { lastNotifiedSlot: item.slotKey } : {})
+        });
+        dirtyUserIds.add(item.userId);
+        console.warn(`${logPrefix} Пользователь ${item.telegramId} недоступен (${errMsg}), уведомления отключены.`);
+      } else {
+        console.warn(`${logPrefix} Не удалось отправить уведомление ${item.telegramId}:`, sendErr.message);
+      }
+    };
+
+    const NOTIFY_CONCURRENCY = 4;
+
     // 1. Уведомления за 15 минут до начала пары
     if (Array.isArray(data.notifications) && data.notifications.length > 0 && userStore.isBotTemplateEnabled('lesson_reminder')) {
-      for (const item of data.notifications) {
-        if (!item.telegramId || !item.lesson) continue;
+      await runInBoundedChunks(data.notifications, NOTIFY_CONCURRENCY, async (item) => {
+        if (!item.telegramId || !item.lesson) return;
         const u = item.userId ? userStore.getUser(item.userId) : userStore.getUserByTelegramId(item.telegramId);
-        if (u && !resolveUserNotificationFlags(u).lessonRemindersEnabled) continue;
+        if (u && !resolveUserNotificationFlags(u).lessonRemindersEnabled) return;
         if (u && item.slotKey && Array.isArray(u.notifiedSlots)) {
           if (u.notifiedSlots.some(s => s === item.slotKey || String(s).startsWith(item.slotKey + '|'))) {
-            continue;
+            return;
           }
         }
         const flightKey = `${item.userId || item.telegramId}:${item.slotKey || item.lesson.time || ''}`;
-        if (inFlightNotificationKeys.has(flightKey)) continue;
+        if (inFlightNotificationKeys.has(flightKey)) return;
         inFlightNotificationKeys.add(flightKey);
 
         const vars = buildLessonReminderVariables(
@@ -902,39 +933,24 @@ async function checkUpcomingLessonNotifications() {
           }
           sentLessonCount++;
         } catch (sendErr) {
-          const errCode = Number(sendErr?.response?.error_code || sendErr?.error_code || 0);
-          const errMsg = String(sendErr?.response?.description || sendErr?.message || sendErr || '');
-          const isPermanentBlocked = errCode === 403 || errCode === 401
-            || /(?:bot was blocked|user is deactivated|chat not found|forbidden)/i.test(errMsg);
-          if (isPermanentBlocked && item.userId) {
-            userStore.upsertUser(item.userId, {
-              notificationsEnabled: false,
-              lessonRemindersEnabled: false,
-              nextDayRemindersEnabled: false,
-              ...(item.slotKey ? { lastNotifiedSlot: item.slotKey } : {})
-            });
-            dirtyUserIds.add(item.userId);
-            console.warn(`[bot/notify] Пользователь ${item.telegramId} недоступен (${errMsg}), уведомления отключены.`);
-          } else {
-            console.warn(`[bot/notify] Не удалось отправить уведомление ${item.telegramId}:`, sendErr.message);
-          }
+          handlePermanentOrRetryError(sendErr, item, '[bot/notify]');
         } finally {
           inFlightNotificationKeys.delete(flightKey);
         }
-      }
+      });
     }
 
     // 2. Вечерние уведомления о занятиях следующего дня
     if (Array.isArray(data.nextDayNotifications) && data.nextDayNotifications.length > 0 && userStore.isBotTemplateEnabled('next_day_reminder')) {
-      for (const item of data.nextDayNotifications) {
-        if (!item.telegramId || !Array.isArray(item.lessons) || !item.lessons.length) continue;
+      await runInBoundedChunks(data.nextDayNotifications, NOTIFY_CONCURRENCY, async (item) => {
+        if (!item.telegramId || !Array.isArray(item.lessons) || !item.lessons.length) return;
         const u = item.userId ? userStore.getUser(item.userId) : userStore.getUserByTelegramId(item.telegramId);
-        if (u && !resolveUserNotificationFlags(u).nextDayRemindersEnabled) continue;
+        if (u && !resolveUserNotificationFlags(u).nextDayRemindersEnabled) return;
         if (u && item.slotKey && Array.isArray(u.notifiedSlots) && u.notifiedSlots.includes(item.slotKey)) {
-          continue;
+          return;
         }
         const flightKey = `${item.userId || item.telegramId}:${item.slotKey || item.date || ''}`;
-        if (inFlightNotificationKeys.has(flightKey)) continue;
+        if (inFlightNotificationKeys.has(flightKey)) return;
         inFlightNotificationKeys.add(flightKey);
 
         const vars = buildNextDayReminderVariables({
@@ -969,26 +985,11 @@ async function checkUpcomingLessonNotifications() {
           }
           sentNextDayCount++;
         } catch (sendErr) {
-          const errCode = Number(sendErr?.response?.error_code || sendErr?.error_code || 0);
-          const errMsg = String(sendErr?.response?.description || sendErr?.message || sendErr || '');
-          const isPermanentBlocked = errCode === 403 || errCode === 401
-            || /(?:bot was blocked|user is deactivated|chat not found|forbidden)/i.test(errMsg);
-          if (isPermanentBlocked && item.userId) {
-            userStore.upsertUser(item.userId, {
-              notificationsEnabled: false,
-              lessonRemindersEnabled: false,
-              nextDayRemindersEnabled: false,
-              ...(item.slotKey ? { lastNotifiedSlot: item.slotKey } : {})
-            });
-            dirtyUserIds.add(item.userId);
-            console.warn(`[bot/next-day] Пользователь ${item.telegramId} недоступен (${errMsg}), уведомления отключены.`);
-          } else {
-            console.warn(`[bot/next-day] Не удалось отправить вечернее уведомление ${item.telegramId}:`, sendErr.message);
-          }
+          handlePermanentOrRetryError(sendErr, item, '[bot/next-day]');
         } finally {
           inFlightNotificationKeys.delete(flightKey);
         }
-      }
+      });
     }
 
     if (dirtyUserIds.size > 0) {

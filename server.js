@@ -131,13 +131,39 @@ const server = http.createServer(async (req, res) => {
 let roomWarmupTimer = null;
 let subscribedWarmupTimer = null;
 
+// Синхронно поднимаем дисковые кэши и внутренний API бота ДО listen(), чтобы холодный старт не пропускал cron-tick
+scheduleService.loadEntityCacheFromDisk();
+scheduleService.loadCacheFromDisk();
+try {
+  const botModPre = getBotModule();
+  if (typeof botModPre.setBotInternalApi === 'function') {
+    botModPre.setBotInternalApi({
+      getFreeRoomsSnapshot: () => {
+        const snap = scheduleService.computeFreeNowPayload(null);
+        return {
+          ready: snap.status === 200,
+          payload: snap.data,
+          status: snap.status
+        };
+      },
+      getEntitySchedule: async (type, name) => {
+        const entityObj = scheduleService.resolveEntityByTypeAndName(type, name);
+        if (!entityObj) return null;
+        return scheduleService.fetchCompleteEntitySchedule(type, entityObj, '', { lite: true });
+      },
+      queryAiAssistant: async (payload) => aiOrchestrator.processAiQuery(payload),
+      getUpcomingNotifications: async ({ markSent = false } = {}) =>
+        notificationsService.computeUpcomingNotificationsPayload({ markSentImmediately: markSent, forceNextDay: false })
+    });
+  }
+} catch (e) {
+  console.error('[bot] Ошибка преднастройки API:', e.message);
+}
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[server] RadikMap запущен на порту ${PORT}`);
 
   setImmediate(() => {
-    scheduleService.loadEntityCacheFromDisk();
-    scheduleService.loadCacheFromDisk();
-
     userStore.init().then(() => {
       if (campusData.applyRoomVisibilityOverridesFromStore()) {
         aiOrchestrator.invalidateGraphCaches();
@@ -148,26 +174,6 @@ server.listen(PORT, '0.0.0.0', () => {
 
     try {
       const botMod = getBotModule();
-      if (typeof botMod.setBotInternalApi === 'function') {
-        botMod.setBotInternalApi({
-          getFreeRoomsSnapshot: () => {
-            const snap = scheduleService.computeFreeNowPayload(null);
-            return {
-              ready: snap.status === 200,
-              payload: snap.data,
-              status: snap.status
-            };
-          },
-          getEntitySchedule: async (type, name) => {
-            const entityObj = scheduleService.resolveEntityByTypeAndName(type, name);
-            if (!entityObj) return null;
-            return scheduleService.fetchCompleteEntitySchedule(type, entityObj, '', { lite: true });
-          },
-          queryAiAssistant: async (payload) => aiOrchestrator.processAiQuery(payload),
-          getUpcomingNotifications: async ({ markSent = false } = {}) =>
-            notificationsService.computeUpcomingNotificationsPayload({ markSentImmediately: markSent, forceNextDay: false })
-        });
-      }
       if (typeof botMod.startBot === 'function') {
         botMod.startBot();
       }

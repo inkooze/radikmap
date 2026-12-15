@@ -1016,23 +1016,40 @@ function createScheduleService({ campusData, userStore }) {
     return best;
   }
 
-  async function resolveFreshDaysForExactDate(entityType, entityObj, targetISO, targetMondayISO) {
+  async function resolveFreshDaysForExactDate(entityType, entityObj, targetISO, targetMondayISO, options = {}) {
     if (!entityObj || !targetISO) return null;
     const cached = findCachedWeekContainingDate(entityType, entityObj.name, targetISO);
     if (cached && (Date.now() - (cached.fetchedAt || 0)) < NOTIF_SCHEDULE_FRESH_MS) {
       return cached.days;
     }
     const weekCandidates = Array.from(new Set([targetMondayISO, ''].filter(v => v !== undefined && v !== null)));
-    for (const weekParam of weekCandidates) {
-      const sched = await fetchCompleteEntitySchedule(entityType, entityObj, weekParam, { lite: true }).catch(() => null);
-      if (sched && Array.isArray(sched.days) && sched.days.some(d => d && d.date === targetISO)) {
-        return sched.days;
+    const fetchFresh = (async () => {
+      for (const weekParam of weekCandidates) {
+        const sched = await fetchCompleteEntitySchedule(entityType, entityObj, weekParam, { lite: true }).catch(() => null);
+        if (sched && Array.isArray(sched.days) && sched.days.some(d => d && d.date === targetISO)) {
+          return sched.days;
+        }
       }
-    }
+      return null;
+    })();
     if (cached && Array.isArray(cached.days) && cached.days.length > 0) {
+      const liveTimeoutMs = Number.isFinite(Number(options?.liveTimeoutMs)) ? Number(options.liveTimeoutMs) : 4000;
+      let timer = null;
+      try {
+        const freshDays = await Promise.race([
+          fetchFresh,
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve(null), liveTimeoutMs);
+            if (timer && typeof timer.unref === 'function') timer.unref();
+          })
+        ]);
+        if (Array.isArray(freshDays) && freshDays.length > 0) return freshDays;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
       return cached.days;
     }
-    return null;
+    return await fetchFresh;
   }
 
   function getCachedEntityScheduleFast(type, entityObj, dateParam = '', options = {}) {

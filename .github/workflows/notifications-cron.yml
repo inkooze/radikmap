@@ -24,21 +24,22 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          set -e
           URL="https://radikmap.ai.studio/api/internal/cron-tick"
           echo "Pinging $URL ..."
-          for attempt in 1 2; do
+          for attempt in 1 2 3; do
             if [ -n "$CRON_SECRET" ]; then
-              RESP=$(curl -fsS --max-time 25 -X POST "$URL" -H "Accept: application/json" -H "X-Cron-Secret: $CRON_SECRET") || RESP=""
+              RAW=$(curl -sS --max-time 45 -w "\nHTTP_STATUS:%{http_code}" -X POST "$URL" -H "Content-Type: application/json" -H "Accept: application/json" -H "X-Cron-Secret: $CRON_SECRET" --data '{}') || RAW=""
             else
-              RESP=$(curl -fsS --max-time 25 -X POST "$URL" -H "Accept: application/json") || RESP=""
+              RAW=$(curl -sS --max-time 45 -w "\nHTTP_STATUS:%{http_code}" -X POST "$URL" -H "Content-Type: application/json" -H "Accept: application/json" --data '{}') || RAW=""
             fi
-            if [ -n "$RESP" ]; then
-              echo "OK (attempt $attempt): $RESP"
+            STATUS=$(printf '%s' "$RAW" | awk -F: '/^HTTP_STATUS:/{print $2}' | tr -d '\r')
+            BODY=$(printf '%s' "$RAW" | sed '/^HTTP_STATUS:/d')
+            if [ "$STATUS" = "200" ] && [ -n "$BODY" ]; then
+              echo "OK (attempt $attempt, HTTP $STATUS): $BODY"
               exit 0
             fi
-            echo "Attempt $attempt failed (container may be cold-starting), retrying in 4s..."
-            sleep 4
+            echo "Attempt $attempt failed (HTTP ${STATUS:-curl_error}): ${BODY:-no response}"
+            sleep 5
           done
-          echo "Failed to reach $URL after 2 attempts"
+          echo "Failed to reach $URL after 3 attempts"
           exit 1
